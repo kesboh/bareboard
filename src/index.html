@@ -34,7 +34,10 @@
       <div class="layer-controls">
         <label class="search"><span data-icon="search" aria-hidden="true"></span><input type="search" id="layer-search" placeholder="Filter layers…" aria-label="Filter layers"><kbd>/</kbd></label>
         <label class="step-picker" id="step-picker" hidden><span id="step-label">Board step</span><select id="steps"></select></label>
-        <div class="layer-caption"><span>LAYERS</span><span id="visible-count">5 visible</span></div>
+        <div class="layer-caption">
+          <span id="visible-count">5 visible</span>
+          <button type="button" class="layer-visibility" id="layer-visibility" data-action="toggle-all-layers" aria-controls="layers" aria-label="Hide all layers">Hide all</button>
+        </div>
       </div>
       <div id="layers" class="layer-list"></div>
     </aside>
@@ -119,7 +122,7 @@
 
 <input type="file" id="files" multiple hidden>
 <input type="file" id="folder" webkitdirectory multiple hidden>
-<dialog id="dialog">
+<dialog id="dialog" aria-labelledby="dialog-title">
   <div class="dialog-heading"><div><span id="dialog-icon" aria-hidden="true"></span><h2 id="dialog-title"></h2></div><button type="button" class="icon" data-action="close" aria-label="Close dialog"><span data-icon="close" aria-hidden="true"></span></button></div>
   <div id="dialog-content"></div>
 </dialog>

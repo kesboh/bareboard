@@ -123,6 +123,17 @@ test('pad inspection finds aligned hidden drill hits and excludes other layer sp
   assert.deepEqual(matches[0].centre,[32,32]);
 });
 
+test('Gerber drill matching uses a manual copper number even when the endpoint artwork is missing',()=>{
+  const inner={name:'film.gbr',kind:'Copper',side:'Inner',fileFunction:'Copper,L2,Inr'};
+  const reassigned={...inner,manualAssignment:true,copperNumber:4};
+  const blind={format:'Gerber',span:'Top',from:'L1',to:'L2'};
+  const buried={format:'Gerber',span:'Inner',from:'L5',to:'L3'};
+  assert.equal(drillReachesCopper(blind,inner,[inner]),true);
+  assert.equal(drillReachesCopper(buried,inner,[inner]),false);
+  assert.equal(drillReachesCopper(blind,reassigned,[reassigned]),false);
+  assert.equal(drillReachesCopper(buried,reassigned,[reassigned]),true);
+});
+
 test('pan draws cached tiles and asks only for missing tiles; stale work cannot flash',t=>{
   mockBrowser(t);
   const {state,copper,outline}=fixture(), requests=[];

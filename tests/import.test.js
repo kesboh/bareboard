@@ -88,6 +88,34 @@ test('Gerber X2 attributes, interpolation, thermal aperture and repeat',()=>{
   assert.equal(layer.features.length,4);
   assert.ok(boardBounds([layer])[2]>11);
 });
+test('Gerber layer assignments report their source and flag ambiguous or conflicting names',async()=>{
+  const artwork=gerber.replace('%TF.FileFunction,Copper,L1,Top*%','');
+  const manifest={FilesAttributes:[{Path:'job.gbr',FileFunction:'Soldermask,Bot'},
+    {Path:'conflict.gbl',FileFunction:'Copper,L4,Bot'}]};
+  const board=await importBoard([
+    new File([artwork],'unknown.gbr'),new File([artwork],'named.gtl'),new File([artwork],'job.gbr'),
+    new File([gerber],'conflict.gbl'),new File([artwork],'mechanical.gm1'),
+    new File([artwork.replace('%MOMM*%','%MOMM*%\n%TF.FileFunction,Drillmap*%')],'map.gbr'),
+    new File([artwork.replace('%MOMM*%','%MOMM*%\n%TF.FileFunction,Other,Drill notes*%')],'notes.gbr'),
+    new File([JSON.stringify(manifest)],'example.gbrjob')
+  ]);
+  const layers=Object.fromEntries(board.boards[0].layers.map(l=>[l.name,l]));
+  assert.equal(layers['unknown.gbr'].assignmentUnassigned,true);
+  assert.equal(layers['named.gtl'].assignmentSource,'Filename');
+  assert.equal(layers['job.gbr'].assignmentSource,'Gerber job file');
+  assert.equal(layers['job.gbr'].side,'Bottom');
+  assert.equal(layers['conflict.gbl'].assignmentSource,'Gerber attribute');
+  assert.equal(layers['conflict.gbl'].side,'Top');
+  assert.equal(layers['conflict.gbl'].assignmentIssues.length,2);
+  assert.equal(layers['mechanical.gm1'].assignmentIssues.length,1);
+  for(const name of ['map.gbr','notes.gbr']) {
+    assert.equal(layers[name].kind,'Other');
+    assert.equal(layers[name].assignmentUnassigned,false);
+  }
+  const allegro=parseGerber('G04 File Origin: Cadence Allegro*\nG04 Layer: ETCH/TOP*\n'+artwork,'film.art');
+  assert.equal(allegro.assignmentSource,'Allegro header');
+  assert.equal(allegro.side,'Top');
+});
 test('Excellon round hits and G85 slots share millimetres',()=>{
   const layer=parseDrill(drill,'board-PTH.drl');
   assert.deepEqual(layer.warnings,[]);
@@ -246,6 +274,7 @@ test('ODB++ layer profiles, drill spans and rounded rectangular rings survive im
   assert.equal(blind.features[0].ap.id,'r500');
   assert.equal(bend.kind,'Other');
   assert.equal(boards[0].stackup.thickness,1.27);
+  assert.equal(boards[0].stackup.copperCount,3);
   assert.equal(boards[0].stackup.rows[1].kind,'Dielectric');
   assert.equal(boards[0].stackup.rows[1].thickness,.2);
   const {widths,drills}=summarizeBoard(boards[0].layers);
@@ -266,6 +295,13 @@ test('Gerber job metadata keeps declared widths separate from copper and identif
   assert.deepEqual(step.stackup.rules,[{name:'Outer',width:.15}]);
   assert.equal(drills[0].type,'Through via');
   assert.equal(drills[0].finished,.25);
+});
+test('Gerber job copper count is available even when some artwork is missing',async()=>{
+  const manifest={GeneralSpecs:{LayerNumber:6}};
+  const {boards}=await importBoard([new File([gerber],'top.gbr'),
+    new File([JSON.stringify(manifest)],'board.gbrjob')]);
+  assert.equal(boards[0].layers.length,1);
+  assert.equal(boards[0].stackup.copperCount,6);
 });
 test('IPC-2581 XML maps namespaces, dictionary pads, net names and profile',async ()=>{
   const board=await importBoard([new File([ipc],'board.xml')]);
@@ -288,6 +324,7 @@ test('IPC-2581 stackup dimensions and drill span follow the CAD definitions',asy
   const {boards}=await importBoard([new File([xml],'board.xml')]);
   const {stackup,layers}=boards[0];
   assert.equal(stackup.thickness,1.2);
+  assert.equal(stackup.copperCount,2);
   assert.deepEqual(stackup.rows.map(row=>row.name),['F.Cu','B.Cu']);
   assert.equal(stackup.rows[0].thickness,.035);
   const {drills}=summarizeBoard(layers);

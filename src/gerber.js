@@ -122,7 +122,8 @@ export function parseGerber(source,name,jobAttributes={}) {
   let current=[0,0], aperture=0, operation=2, mode=1, multi=true, clear=false;
   let mx=false,my=false,angle=0,scale=1, repeat=null;
   const blocks=[];
-  let paths=null,path=null,negative=false,fileFunction=jobAttributes.FileFunction||'',finished=false;
+  const jobFunction=typeof jobAttributes.FileFunction==='string'?jobAttributes.FileFunction.trim():'';
+  let paths=null,path=null,negative=false,embeddedFunction='',finished=false;
   let apertureFunction='';
   const fileAttributes=Object.create(null);
   if(typeof jobAttributes.FilePolarity==='string') fileAttributes.FilePolarity=jobAttributes.FilePolarity;
@@ -197,7 +198,7 @@ export function parseGerber(source,name,jobAttributes={}) {
       else if (token==='IPNEG'||token==='IPPOS') negative=token==='IPNEG';
       else if ((m=/^TF\.?([^,]+)(?:,(.*))?$/.exec(token))) {
         fileAttributes[m[1]]=m[2] || '';
-        if(m[1]==='FileFunction') fileFunction=m[2] || fileFunction;
+        if(m[1]==='FileFunction') embeddedFunction=m[2]?.trim()||embeddedFunction;
       } else if ((m=/^TA\.AperFunction,([^,]+)/.exec(token))) apertureFunction=m[1];
       else if ((m=/^TO\.?([^,]+)(?:,(.*))?$/.exec(token))) attributes[m[1]]=(m[2]||'').split(',');
       else if (token.startsWith('TD')) {
@@ -232,7 +233,7 @@ export function parseGerber(source,name,jobAttributes={}) {
       const legacy=/^G0?4\s+#@!\s*TF\.(FileFunction|FilePolarity),(.*)$/.exec(token);
       if(legacy) {
         fileAttributes[legacy[1]]=legacy[2];
-        if(legacy[1]==='FileFunction') fileFunction=legacy[2];
+        if(legacy[1]==='FileFunction') embeddedFunction=legacy[2].trim()||embeddedFunction;
       }
       continue;
     }
@@ -282,11 +283,33 @@ export function parseGerber(source,name,jobAttributes={}) {
   if (paths) warn('Unterminated Gerber region');
   if (blocks.length) warn('Unterminated Gerber aperture block');
   if (!definedUnits) warn('Units missing. Assuming millimetres');
-  fileFunction ||= filmFunction;
-  const classified=layerType(name,fileFunction);
+  const fileFunction=embeddedFunction||jobFunction||filmFunction;
+  const isAuxiliary=value=>/^(?:Other(?:Drawing)?|Drillmap|FabricationDrawing|Vcutmap|ArrayDrawing|Vcut|Depthrout|Viafill|Pads|Keep[ -]?out|(?:Heatsink|Peelable|Silver|Tin|Carbon|Gold)mask)(?:,|$)/i.test(value);
+  function classifyFunction(filename,value) {
+    const type=layerType(filename,value);
+    if(isAuxiliary(value)) type.kind='Other';
+    return type;
+  }
+  const classified=classifyFunction(name,fileFunction);
+  const filename=layerType(name);
+  const declaredSide=fileFunction?layerType('',fileFunction).side:'';
+  const assignmentSource=embeddedFunction?'Gerber attribute':jobFunction?'Gerber job file':filmFunction?'Allegro header':
+    classified.kind!=='Other'?'Filename':'';
+  const assignmentUnassigned=classified.kind==='Other'&&!isAuxiliary(fileFunction);
+  const assignmentSideSource=fileFunction&&classified.side&&!declaredSide?'Filename':'';
+  const assignmentIssues=[];
+  const differs=(a,b)=>a.kind!==b.kind||Boolean(a.side&&b.side&&a.side!==b.side);
+  if(embeddedFunction&&jobFunction&&differs(classifyFunction('',embeddedFunction),classifyFunction('',jobFunction))) {
+    assignmentIssues.push('The Gerber attribute and job file disagree.');
+  }
+  if(fileFunction&&filename.kind!=='Other'&&differs(classified,filename)) {
+    assignmentIssues.push('The filename suggests a different assignment.');
+  }
+  if(!fileFunction&&/\.gm1$/i.test(name)) assignmentIssues.push('A .GM1 file can contain mechanical artwork or a board outline.');
   if(classified.kind==='Drill') {
     const plating=/^NonPlated(?:,|$)/i.test(fileFunction)?'Non-plated':/^Plated(?:,|$)/i.test(fileFunction)?'Plated':undefined;
     if(plating) for(const feature of features) feature.plating=plating;
   }
-  return sheet(name,classified.kind,classified.side,features,'Gerber',{negative,fileFunction,fileAttributes,finished,embeddedOutline,warnings:messages.list()});
+  return sheet(name,classified.kind,classified.side,features,'Gerber',{negative,fileFunction,fileAttributes,finished,embeddedOutline,
+    assignmentSource,assignmentUnassigned,assignmentSideSource,assignmentIssues,warnings:messages.list()});
 }

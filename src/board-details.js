@@ -1,4 +1,4 @@
-import {localPoint} from './model.js';
+import {copperLayerNumber, localPoint} from './model.js';
 import {materialInverted} from './materials.js';
 
 export function holeDimensions(feature,layer,scale=1) {
@@ -93,13 +93,22 @@ export function placedFlash(feature,parents=[]) {
 
 export function drillReachesCopper(drill,copper,copperLayers) {
   if(drill.span==='Through') return true;
-  const layerId=layer=>/^Copper,(L\d+),/i.exec(layer.fileFunction)?.[1]||layer.name;
-  const lookup=name=>copperLayers.find(l=>layerId(l).toLowerCase()===name?.toLowerCase());
+  const within=(n,from,to)=>n>=Math.min(from,to)&&n<=Math.max(from,to);
+  const number=copperLayerNumber(copper);
+  if(drill.format==='Gerber'&&number!==undefined) {
+    const from=Number(/^L(\d+)$/i.exec(drill.from)?.[1]),to=Number(/^L(\d+)$/i.exec(drill.to)?.[1]);
+    if(Number.isSafeInteger(from)&&Number.isSafeInteger(to)) return within(number,from,to);
+  }
+  const lookup=name=>copperLayers.find(l=>l.name.toLowerCase()===name?.toLowerCase());
   const from=lookup(drill.from),to=lookup(drill.to);
   if(from&&to) {
-    const order=l=>Number.isFinite(l.order)?l.order:
-      /^L\d+$/i.test(layerId(l))?Number(layerId(l).slice(1)):copperLayers.indexOf(l);
-    return order(copper)>=Math.min(order(from),order(to))&&order(copper)<=Math.max(order(from),order(to));
+    if(copper===from||copper===to) return true;
+    const first=copperLayerNumber(from),last=copperLayerNumber(to);
+    if([number,first,last].every(Number.isFinite)) return within(number,first,last);
+    if([copper,from,to].every(l=>!l.manualAssignment)) {
+      if([copper.order,from.order,to.order].every(Number.isFinite)) return within(copper.order,from.order,to.order);
+      return within(copperLayers.indexOf(copper),copperLayers.indexOf(from),copperLayers.indexOf(to));
+    }
   }
   if(copper.side==='Top') return !['Bottom','Inner'].includes(drill.span);
   if(copper.side==='Bottom') return !['Top','Inner'].includes(drill.span);

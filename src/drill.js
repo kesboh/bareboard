@@ -115,6 +115,7 @@ export function parseDrill(source,name) {
   const edgeRout=/board[_. -]*edge[_. -]*rout(?:e|ing)?\.[^.]+$/i.test(name)&&
     features.length>0&&features.every(f=>f.type==='stroke')&&/^\s*M15\b/m.test(source)&&/^\s*M1[67]\b/m.test(source);
   return sheet(name,edgeRout?'Outline':'Drill',layerType(name).side,features,'Excellon',{
+    assignmentSource:edgeRout?'Excellon route and filename':'Excellon records',assignmentSideSource:'Filename',
     warnings:messages.list(),toolCount:tools.size,toolpath:edgeRout
   });
 }
@@ -137,5 +138,5 @@ export function parseNetlist(source,name) {
       ...(drill?{holeDiameter:+drill[1]*scale,plating:drill[2]==='P'?'Plated':'Non-plated'}:{})
     }));
   }
-  return sheet(name,'Netlist','',features,revisionA?'IPC-D-356A':'IPC-D-356',{warnings:warnings.list()});
+  return sheet(name,'Netlist','',features,revisionA?'IPC-D-356A':'IPC-D-356',{assignmentSource:'Netlist records',warnings:warnings.list()});
 }

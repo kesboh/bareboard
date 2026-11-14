@@ -41,5 +41,5 @@ export function recoverGerberOutline(layers) {
   }
   if(candidates.length!==1) return;
   const [{path,width}]=candidates;
-  layers.push(sheet('Board outline (shared artwork)','Outline','',[stroke(path,width)],'Gerber',{profile:true}));
+  layers.push(sheet('Board outline (shared artwork)','Outline','',[stroke(path,width)],'Gerber',{profile:true,assignmentSource:'Shared artwork'}));
 }

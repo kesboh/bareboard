@@ -173,7 +173,10 @@ export function parseIPC(source,name) {
       let {kind,side}=layerType(ref,description);
       if(/drill|route|slot/i.test(description)) kind='Drill';
       if(/^rout,/i.test(description)) kind='Drill';
+      const declaredKind=kind!=='Other';
       if(kind==='Other') kind=guess.kind;
+      const assignmentSource=declaredKind||kind==='Other'&&def?'IPC-2581 layer definition':kind!=='Other'?'Layer name':'';
+      const assignmentSideSource=layerType('',description).side?'IPC-2581 layer definition':'Layer name';
       const fs=children(entry,'Set').flatMap(e=>convert(e));
       const spanNode=first(def,'Span'), from=a(spanNode,'fromLayer'),to=a(spanNode,'toLayer');
       let span='';
@@ -182,12 +185,13 @@ export function parseIPC(source,name) {
         span=hitsTop&&hitsBottom?'Through':hitsTop?'Top':hitsBottom?'Bottom':'Inner';
         if(span!=='Through') side=span;
       }
-      if(fs.length) layers.push(sheet(ref,kind,side||guess.side,fs,'IPC-2581',{negative:/negative/i.test(a(def,'polarity')),from,to,span}));
+      if(fs.length) layers.push(sheet(ref,kind,side||guess.side,fs,'IPC-2581',{negative:/negative/i.test(a(def,'polarity')),from,to,span,
+        assignmentSource,assignmentSideSource,assignmentUnassigned:kind==='Other'&&!/^(?:OTHER|DOCUMENT)$/i.test(a(def,'layerFunction'))}));
     }
     const profile=first(step,'Profile');
     if(profile) {
       const fs=convert(profile).flatMap(f=>f.type==='region'?f.paths.map(path=>stroke([...path,path[0]],.025)):[f]);
-      if(fs.length) layers.push(sheet('Board profile','Outline','',fs,'IPC-2581'));
+      if(fs.length) layers.push(sheet('Board profile','Outline','',fs,'IPC-2581',{assignmentSource:'IPC-2581 profile'}));
     }
     const components=new Map();
     for(const c of children(step,'Component')) {
@@ -196,8 +200,18 @@ export function parseIPC(source,name) {
       if(!components.has(side)) components.set(side,[]);
       components.get(side).push(flash(x,y,circle(.35),{component:ref}),label(x+.3,y,ref,.8,{component:ref}));
     }
-    for(const [side,fs] of components) layers.push(sheet(side+' components','Components',side,fs,'IPC-2581'));
-    if(layers.length) boards.push({name:a(step,'name','PCB'),layers,stackup:stackupFor(step)});
+    for(const [side,fs] of components) layers.push(sheet(side+' components','Components',side,fs,'IPC-2581',{assignmentSource:'IPC-2581 component records'}));
+    if(layers.length) {
+      const stackup=stackupFor(step);
+      const rows=stackup?.rows.filter(row=>row.kind==='Copper')||[];
+      if(rows[0]?.side==='Top'&&rows.at(-1)?.side==='Bottom'&&rows.every(row=>!row.group)&&
+        new Set(rows.map(row=>row.name)).size===rows.length&&new Set(rows.map(row=>row.order)).size===rows.length) {
+        stackup.copperCount=rows.length;
+        const copperNumbers=new Map(rows.map((row,index)=>[row.name,index+1]));
+        for(const layer of layers) if(layer.kind==='Copper') layer.copperNumber=copperNumbers.get(layer.name);
+      }
+      boards.push({name:a(step,'name','PCB'),layers,stackup});
+    }
   }
   if(!boards.length) throw Error('No supported IPC-2581 layer geometry found');
   return {name,format:'IPC-2581'+(a(root,'revision')?' Rev '+a(root,'revision'):''),boards,initial:boards[0].name,warnings:messages.list()};

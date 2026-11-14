@@ -3,6 +3,7 @@ import {svg} from './icons.js';
 import {Viewer} from './viewer.js';
 import {materialInverted, materialSwatches} from './materials.js';
 import {drillReachesCopper, holeDimensions, holeType, placedFlash, summarizeBoard} from './board-details.js';
+import {compareCopperLayers, copperLayerNumber} from './model.js';
 
 const $=id=>document.getElementById(id);
 const actions=name=>[...document.querySelectorAll('[data-action="'+name+'"]')];
@@ -27,7 +28,21 @@ const length=(v,precision=3)=>n(v/(state.units==='in'?25.4:1),state.units==='in'
 const dimensionPair=(w,h)=>length(w).split(' ')[0]+' × '+length(h);
 const position=(p,d=3)=>p.map(v=>n(v/(state.units==='in'?25.4:1),state.units==='in'?4:d));
 const plural=(number,singular,more=singular+'s')=>countFormat.format(number)+' '+(number===1?singular:more);
-const classification=l=>[l.side,l.kind].filter(Boolean).join(' · ');
+const layerRoles=new Map([['Copper','Copper'],['Solder mask','Solder mask'],['Paste','Paste'],['Silkscreen','Silkscreen'],
+  ['Drill','Drill & Route'],['Outline','Outline'],['Components','Components'],['Netlist','Netlist'],['Other','Other']]);
+const boardFaces=new Map([['Top','Top'],['Bottom','Bottom']]);
+const optionalBoardFaces=new Map([['','Unspecified'],...boardFaces]);
+const requiredBoardFaces=new Map([['','Choose a side'],...boardFaces]);
+const copperSides=new Map([...optionalBoardFaces,['Inner','Inner']]);
+const requiresBoardFace=kind=>['Solder mask','Paste','Silkscreen'].includes(kind);
+const sidedRoles=['Copper','Solder mask','Paste','Silkscreen','Components'];
+const layerGroup=l=>l.assignmentUnassigned?'Unassigned':l.toolpath?'Drill':l.kind;
+const copperLabel=l=>{const n=copperLayerNumber(l);return n===undefined?'':'L'+n;};
+const unnumberedInner=l=>l.kind==='Copper'&&l.side==='Inner'&&copperLayerNumber(l)===undefined;
+const classification=l=>l.assignmentUnassigned?'Unassigned':[copperLabel(l),l.side,l.toolpath?'Routed outline':layerRoles.get(l.kind)].filter(Boolean).join(' · ');
+const hasAssignmentIssue=l=>!l.manualAssignment&&(l.assignmentUnassigned||l.assignmentIssues?.length||unnumberedInner(l)||
+  requiresBoardFace(l.kind)&&!boardFaces.has(l.side)||!l.side&&sidedRoles.includes(l.kind));
+const assignmentSource=l=>l.manualAssignment?'Manual':l.assignmentSource||(state.board.demo?'Demo':'');
 function startsVisible(l) {
   if(l.kind==='Components'||l.kind==='Netlist'||l.kind==='Other'||l.context==='MISC'||l.toolpath) return false;
   if(state.viewSide==='All') return true;
@@ -35,10 +50,23 @@ function startsVisible(l) {
 }
 const colors={Top:'#4aca96',Bottom:'#6b91d4',Inner:'#c37ebc','Solder mask':'#ad86eb',Silkscreen:'#d5e6cc',Drill:'#e6af69',Outline:'#66d4be',Paste:'#d7bd84',Components:'#83b4e7',Netlist:'#f69ac2',Other:'#9eabc4'};
 const innerColors=['#bd91ed','#e2a764','#76bfc5','#da84aa','#8f9ee8'];
+function interpretLayer(original,override,index,inner) {
+  const l={...original,index,opacity:1};
+  if(override) {
+    Object.assign(l,override,{manualAssignment:true,assignmentUnassigned:false});
+    if(l.kind!=='Drill') {delete l.span;delete l.from;delete l.to;}
+    if(l.kind!=='Outline') l.toolpath=false;
+    if(l.kind!==original.kind&&l.context==='MISC') l.context=undefined;
+  }
+  l.visible=startsVisible(l);
+  l.color=l.kind==='Copper'?(l.side==='Inner'?innerColors[inner%innerColors.length]:colors[l.side]||'#51cca5'):colors[l.kind]||colors.Other;
+  return l;
+}
 function setStatus(text) { $('status').textContent=text; }
 
 function installBoard(board) {
   state.board=board;
+  state.assignments=new WeakMap();
   state.viewSide='Top'; state.solo=false; state.tab='board';
   viewer.view.flip=false;
   $('project-name').textContent=board.name;
@@ -63,10 +91,12 @@ function installStep(name) {
   $('project-format').textContent=state.board.demo?'DEMO':format.toUpperCase();
   $('board-subtitle').textContent=state.board.demo?'Gerber demo project':format+' manufacturing data';
   let inner=0;
-  state.layers=board.layers.map((l,index)=>({
-    ...l,index,visible:startsVisible(l),opacity:1,
-    color:l.kind==='Copper'?(l.side==='Inner'?innerColors[inner++%innerColors.length]:colors[l.side]||'#51cca5'):colors[l.kind]||colors.Other
-  }));
+  state.layers=board.layers.map((original,index)=>{
+    const l=interpretLayer(original,state.assignments.get(original),index,inner);
+    if(l.kind==='Copper'&&l.side==='Inner') inner++;
+    return l;
+  });
+  state.summary=state.layers.some(l=>l.manualAssignment)?null:board.summary;
   if(!state.layers.some(l=>l.visible)) state.layers[0].visible=true;
   state.active=state.layers.find(l=>l.visible&&l.kind==='Copper')||state.layers.find(l=>l.visible)||state.layers[0];
   state.selection=null;state.measure=[];state.cursor=null;
@@ -77,36 +107,66 @@ function swatch(layer) {
   const el=node('span','swatch');el.style.setProperty('--swatch',state.realistic?(materialSwatches[layer.kind]||layer.color):layer.color);el.setAttribute('aria-hidden','true');return el;
 }
 
+const layerIsVisible=layer=>state.solo?layer===state.active:layer.visible;
+
 function renderLayers() {
   const term=$('layer-search').value.trim().toLowerCase(), list=$('layers');
   const focused=document.activeElement;
   const previous=focused?.dataset.layer, kind=focused?.dataset.action;
-  const matching=state.layers.filter(l=>!term||(l.name+' '+classification(l)+' '+l.format).toLowerCase().includes(term));
+  const groups=new Map([['Unassigned',[]],...[...layerRoles.keys()].map(kind=>[kind,[]])]);
+  for(const l of state.layers) {
+    const group=layerGroup(l);
+    const searchable=[l.name,classification(l),l.format,assignmentSource(l),layerRoles.get(group),hasAssignmentIssue(l)?'Review':''].join(' ');
+    if(!term||searchable.toLowerCase().includes(term)) groups.get(group).push(l);
+  }
   $('layer-count').textContent=state.layers.length;
-  $('visible-count').textContent=state.layers.filter(l=>state.solo?l===state.active:l.visible).length+' visible';
-  list.replaceChildren(...matching.map(l=>{
-    const isolated=state.solo&&l===state.active;
-    const visible=state.solo?isolated:l.visible;
-    const row=node('div','layer-row'+(l===state.active?' active':'')+(visible?'':' off'));
-    const name=node('button','layer-name');name.type='button';name.dataset.action='active-layer';name.dataset.layer=l.index;
-    name.setAttribute('aria-pressed',String(l===state.active));
-    name.append(swatch(l));
-    const labels=node('span');labels.append(node('strong',null,l.name),node('small',null,classification(l)||l.format));
-    name.append(labels);name.title=l.source||l.name;
-    const buttons=node('div','layer-row-actions');
-    const solo=node('button','icon layer-solo');solo.type='button';solo.dataset.action='solo';solo.dataset.layer=l.index;
-    solo.setAttribute('aria-pressed',String(isolated));
-    solo.setAttribute('aria-label','Isolate '+l.name);
-    solo.title=isolated?'Exit isolation':'Isolate '+l.name;
-    solo.innerHTML=svg('solo');
-    const eye=node('button','icon layer-eye');eye.type='button';eye.dataset.action='toggle-layer';eye.dataset.layer=l.index;
-    eye.setAttribute('aria-pressed',String(visible));
-    eye.setAttribute('aria-label',(visible?'Hide ':'Show ')+l.name);eye.title=eye.getAttribute('aria-label');
-    eye.innerHTML=svg(visible?'eye':'eye-off');
-    buttons.append(solo,eye);row.append(name,buttons);return row;
-  }));
-  if(!matching.length) list.append(node('p','empty-layer','No matching layers.'));
+  const visibleCount=state.layers.filter(layerIsVisible).length;
+  $('visible-count').textContent=visibleCount+' visible';
+  const visibility=$('layer-visibility');
+  visibility.textContent=visibleCount?'Hide all':'Show all';
+  visibility.setAttribute('aria-label',visibility.textContent+' layers');
+  visibility.disabled=!state.layers.length;
+  const sections=[];
+  for(const [group,layers] of groups) {
+    if(!layers.length) continue;
+    if(group==='Copper') layers.sort(compareCopperLayers);
+    const section=node('section','layer-group');
+    const heading=node('h2','layer-group-heading',layerRoles.get(group)||group);
+    heading.append(node('span',null,String(layers.length)));
+    section.append(heading,...layers.map(renderLayerRow));
+    sections.push(section);
+  }
+  list.replaceChildren(...sections);
+  if(!sections.length) list.append(node('p','empty-layer','No matching layers.'));
   if(previous!==undefined) list.querySelector('[data-layer="'+previous+'"][data-action="'+kind+'"]')?.focus({preventScroll:true});
+}
+
+function renderLayerRow(l) {
+  const isolated=state.solo&&l===state.active;
+  const visible=layerIsVisible(l);
+  const row=node('div','layer-row'+(l===state.active?' active':'')+(visible?'':' off'));
+  const name=node('button','layer-name');name.type='button';name.dataset.action='active-layer';name.dataset.layer=l.index;
+  name.setAttribute('aria-pressed',String(l===state.active));
+  name.append(swatch(l));
+  const caption=[copperLabel(l),l.side,l.toolpath?'Routed outline':'',assignmentSource(l)].filter(Boolean).join(' · ');
+  const labels=node('span');labels.append(node('strong',null,l.name),node('small',null,caption||l.format));
+  name.append(labels);name.title=l.source||l.name;
+  const buttons=node('div','layer-row-actions');
+  const solo=node('button','icon layer-solo');solo.type='button';solo.dataset.action='solo';solo.dataset.layer=l.index;
+  solo.setAttribute('aria-pressed',String(isolated));
+  solo.setAttribute('aria-label','Isolate '+l.name);
+  solo.title=isolated?'Exit isolation':'Isolate '+l.name;
+  solo.innerHTML=svg('solo');
+  const eye=node('button','icon layer-eye');eye.type='button';eye.dataset.action='toggle-layer';eye.dataset.layer=l.index;
+  eye.setAttribute('aria-pressed',String(visible));
+  eye.setAttribute('aria-label',(visible?'Hide ':'Show ')+l.name);eye.title=eye.getAttribute('aria-label');
+  eye.innerHTML=svg(visible?'eye':'eye-off');
+  const review=hasAssignmentIssue(l);
+  const assign=node('button','icon layer-assign'+(review?' needs-review':''));
+  assign.type='button';assign.dataset.action='assign-layer';assign.dataset.layer=l.index;
+  assign.setAttribute('aria-label',(review?'Review assignment for ':'Change assignment for ')+l.name);
+  assign.title=review?'Review assignment':'Change assignment';assign.innerHTML=svg('sliders');
+  buttons.append(assign,solo,eye);row.append(name,buttons);return row;
 }
 function details(container,rows) {
   container.replaceChildren(...rows.flatMap(([key,value])=>[node('dt',null,key),node('dd',null,value)]));
@@ -124,12 +184,11 @@ function inspectionList(rows,ordered=false) {
   return list;
 }
 function renderStackup(pane) {
-  const {stackup,summary}=state.step;
+  const {stackup}=state.step;
+  const summary=state.summary??=summarizeBoard(state.layers);
   const {widths,drills}=summary;
-  const copper=state.layers.filter(l=>l.kind==='Copper'&&l.context!=='MISC');
-  const copperNumber=l=>Number(/^Copper,L(\d+),/i.exec(l.fileFunction)?.[1]);
-  const artworkOrder=copper.every(l=>Number.isFinite(copperNumber(l)))?copper.sort((a,b)=>copperNumber(a)-copperNumber(b)):copper;
-  const rows=stackup?.rows?.length?stackup.rows:artworkOrder;
+  const copper=state.layers.filter(l=>l.kind==='Copper'&&l.context!=='MISC').sort(compareCopperLayers);
+  const rows=stackup?.rows||[];
   const b=viewer.bounds;
   const properties=node('dl','property-list');
   const params=[['Board size',dimensionPair(b[2]-b[0],b[3]-b[1])],['Copper layers',String(copper.length)]];
@@ -149,19 +208,20 @@ function renderStackup(pane) {
     pane.append(node('div','section-rule'),node('h3','section-title','EXPORTED MINIMUM TRACE WIDTHS'),
       inspectionList(stackup.rules.map(rule=>({name:rule.name,value:length(+rule.width)}))));
   }
-  pane.append(node('div','section-rule'),node('h3','section-title',stackup?.rows?.length?'LAYER STACKUP':'COPPER ARTWORK'));
-  if(stackup?.rows?.length) {
-    pane.append(node('p','inspection-note',stackup.source+' · Exported order'));
-  } else {
-    pane.append(node('p','inspection-note','No material stackup in this export. The list shows the imported copper artwork.'));
+  if(rows.length) pane.append(node('div','section-rule'),node('h3','section-title','LAYER STACKUP'),
+    node('p','inspection-note',stackup.source+' · Exported order'),inspectionList(rows.map(l=>{
+      const kind=l.kind?.toLowerCase();
+      const color=kind==='copper'?materialSwatches.Copper:kind==='dielectric'?materialSwatches.Laminate:
+        /mask|coverlay/.test(kind)?materialSwatches['Solder mask']:'#8495b0';
+      return {name:l.name,description:[l.side,l.kind,l.material,l.group].filter(Boolean).join(' · '),color,
+        value:l.thickness>0?length(+l.thickness):l.copperWeight>0?n(l.copperWeight,3)+' oz/ft²':'—'};
+    }),true));
+  if(!rows.length||state.layers.some((l,i)=>l.manualAssignment&&(l.kind==='Copper'||state.step.layers[i].kind==='Copper'))) {
+    pane.append(node('div','section-rule'),node('h3','section-title','COPPER ARTWORK'));
+    if(!rows.length) pane.append(node('p','inspection-note','No material stackup in this export.'));
+    if(copper.length) pane.append(inspectionList(copper.map(l=>({name:l.name,description:classification(l),
+      color:materialSwatches.Copper,value:l.manualAssignment?'Manual':''})),true));
   }
-  if(rows.length) pane.append(inspectionList(rows.map(l=>{
-    const kind=l.kind?.toLowerCase();
-    const color=kind==='copper'?materialSwatches.Copper:kind==='dielectric'?materialSwatches.Laminate:
-      /mask|coverlay/.test(kind)?materialSwatches['Solder mask']:'#8495b0';
-    return {name:l.name,description:[l.side,l.kind,l.material,l.group].filter(Boolean).join(' · '),color,
-      value:l.thickness>0?length(+l.thickness):l.copperWeight>0?n(l.copperWeight,3)+' oz/ft²':'—'};
-  }),true));
   pane.append(node('div','section-rule'),node('h3','section-title','DRILLS & VIAS'));
   if(!drills.length) {
     pane.append(node('p','inspection-note','No sized drill hits or slots in this export.'));
@@ -340,6 +400,153 @@ function openDialog(title,type,content) {
   $('dialog-content').replaceChildren(...content);
   if(!$('dialog').open) $('dialog').showModal();
 }
+
+function updateLayerAssignment(original,index,override) {
+  if(override) state.assignments.set(original,override);
+  else state.assignments.delete(original);
+  const previous=state.layers[index];
+  const inner=state.layers.slice(0,index).filter(l=>l.kind==='Copper'&&l.side==='Inner').length;
+  const layer=interpretLayer(original,override,index,inner);
+  const changed=previous.kind!==layer.kind||previous.side!==layer.side;
+  if(!changed||previous.visible!==startsVisible(previous)||!state.layers.some(l=>l.visible)) layer.visible=previous.visible;
+  layer.opacity=previous.opacity;
+  state.layers[index]=layer;
+  if(state.active===previous) state.active=layer;
+  if(state.selection?.layer===previous) state.selection=null;
+  state.summary=state.layers.some(l=>l.manualAssignment)?null:state.step.summary;
+  viewer.reset(state.layers,state.board.backdrop,{fit:false});
+  refresh();
+  const button=$('layers').querySelector('[data-action="assign-layer"][data-layer="'+index+'"]');
+  (button||$('layer-search')).focus();
+  setStatus((override?'Assignment updated · ':'Automatic assignment restored · ')+layer.name);
+}
+
+function setAssignmentOptions(select,choices,value) {
+  select.replaceChildren(...Array.from(choices,([key,text])=>{
+    const option=node('option',null,text);option.value=key;return option;
+  }));
+  select.value=value;
+}
+
+function assignmentField(label,choices,value) {
+  const field=node('label','assignment-field'), select=node('select');
+  setAssignmentOptions(select,choices,value);
+  field.append(node('span',null,label),select);
+  return {field,select};
+}
+
+function editLayerAssignment(button) {
+  const index=Number(button.dataset.layer), layer=state.layers[index], original=state.step.layers[index];
+  const assignments=state.assignments;
+  const otherCopper=state.layers.filter(l=>l!==layer&&l.kind==='Copper'&&l.context!=='MISC');
+  const bottom=state.step.layers.find(l=>l.side==='Bottom'&&l.context!=='MISC'&&copperLayerNumber(l)!==undefined);
+  const copperCount=state.step.stackup?.copperCount??(bottom?copperLayerNumber(bottom):otherCopper.length+1);
+  const lastInner=copperCount-1;
+  const hasInner=lastInner>=2;
+  const innerRange=lastInner===2?'L2':'L2–L'+lastInner;
+  const save=node('button','button primary','Apply assignment');save.type='submit';
+  const form=node('form','assignment-form');
+  const groupChoices=layer.assignmentUnassigned?new Map([['','Choose a role'],...layerRoles]):layerRoles;
+  const role=assignmentField('Layer role',groupChoices,layer.assignmentUnassigned?'':layer.kind);
+  role.select.required=true;
+  role.select.setAttribute('autofocus','');
+  const side=assignmentField('Side',copperSides,copperSides.has(layer.side)?layer.side:'');
+  const drillSpan=original.kind==='Drill'?original.span:'';
+  const fields=node('div','assignment-fields');fields.append(role.field,side.field);
+  const numberField=node('label','assignment-field assignment-number'), number=node('input');
+  number.type='number';number.min='2';number.step='1';
+  if(hasInner) number.max=String(lastInner);
+  if(layer.kind==='Copper'&&layer.side==='Inner') number.value=copperLayerNumber(layer)??'';
+  number.setAttribute('aria-describedby','copper-number-help');
+  const hint=node('small',null,hasInner?innerRange+' for a '+copperCount+'-layer copper stack. L1 is top copper.':
+    'This copper stack has no inner positions.');hint.id='copper-number-help';
+  numberField.append(node('span',null,'Copper layer number (L#)'),number,hint);
+  fields.append(numberField);
+  const error=node('p','assignment-note');error.setAttribute('role','alert');error.hidden=true;
+  const needsNumber=()=>role.select.value==='Copper'&&side.select.value==='Inner';
+  function syncNumberField() {
+    const inner=needsNumber();
+    numberField.hidden=!inner;
+    number.disabled=!inner||!hasInner;
+    number.required=inner&&hasInner;
+    save.disabled=inner&&!hasInner;
+    error.hidden=true;
+  }
+  const manualSideOptions=kind=>kind==='Copper'?copperSides:requiresBoardFace(kind)?requiredBoardFaces:optionalBoardFaces;
+  function syncRole() {
+    const kind=role.select.value, previousSide=side.select.value;
+    side.select.disabled=kind==='Drill'||kind==='Outline';
+    side.select.required=requiresBoardFace(kind);
+    if(side.select.disabled) {
+      const label=kind==='Outline'?'Whole board':drillSpan?'From drill span':'Unspecified';
+      setAssignmentOptions(side.select,[['',label]],'');
+    } else {
+      const choices=manualSideOptions(kind);
+      setAssignmentOptions(side.select,choices,choices.has(previousSide)?previousSide:'');
+    }
+    syncNumberField();
+  }
+  syncRole();
+  role.select.addEventListener('change',syncRole);
+  side.select.addEventListener('change',syncNumberField);
+  number.addEventListener('input',()=>{error.hidden=true;});
+
+  const properties=node('dl','property-list');
+  const source=assignmentSource(original);
+  const automatic=[[layer.manualAssignment?'Automatic assignment':'Current assignment',classification(original)||original.format]];
+  if(source) automatic.push(['Role identified from',source]);
+  const sideSource=original.span&&original.side?'Drill span metadata':original.assignmentSideSource;
+  if(original.side&&sideSource&&sideSource!==source) automatic.push(['Side identified from',sideSource]);
+  if(original.kind==='Drill'&&original.from&&original.to) automatic.push(['Drill span',original.from+' → '+original.to]);
+  if(original.fileFunction) automatic.push(['Gerber file function',original.fileFunction]);
+  details(properties,automatic);
+  const issues=[...(original.assignmentIssues||[])];
+  if(original.assignmentUnassigned) issues.push('Bareboard could not identify a layer role.');
+  else if(requiresBoardFace(original.kind)&&original.side&&!boardFaces.has(original.side)) issues.push('Choose Top or Bottom for this layer.');
+  else if(!original.side&&sidedRoles.includes(original.kind)) issues.push('Bareboard could not identify the board side.');
+  if(unnumberedInner(original)) issues.push('Bareboard could not identify this inner copper layer’s position.');
+  const notices=issues.map(issue=>node('p','assignment-note',issue));
+
+  const apply=(override)=>{
+    $('dialog').close();
+    if(state.assignments===assignments&&state.step.layers[index]===original) updateLayerAssignment(original,index,override);
+  };
+  const controls=node('div','assignment-controls');
+  const occupied=n=>n===undefined?undefined:otherCopper.find(l=>copperLayerNumber(l)===n);
+  const showError=message=>{error.textContent=message;error.hidden=false;};
+  if(layer.manualAssignment) {
+    const reset=node('button','button secondary','Reset to automatic');reset.type='button';
+    reset.addEventListener('click',()=>{
+      const conflict=occupied(copperLayerNumber(original));
+      if(conflict?.manualAssignment) showError('Change the assignment for '+conflict.name+' before restoring '+copperLabel(original)+'.');
+      else apply(null);
+    });
+    controls.append(reset);
+  }
+  controls.append(save);
+  form.append(fields,error,controls);
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    const kind=role.select.value, selectedSide=side.select.value;
+    if(!side.select.disabled&&(!manualSideOptions(kind).has(selectedSide)||requiresBoardFace(kind)&&!selectedSide)) {
+      return showError(requiresBoardFace(kind)?'Choose Top or Bottom.':'Choose a side from the list.');
+    }
+    const face=kind==='Drill'?(drillSpan?original.side:''):kind==='Outline'?'':selectedSide;
+    let copperNumber;
+    if(needsNumber()) {
+      copperNumber=Number(number.value);
+      if(!hasInner) return showError('This copper stack has no inner positions.');
+      if(!Number.isSafeInteger(copperNumber)||copperNumber<2||copperNumber>lastInner) {
+        return showError('Enter an inner layer number in '+innerRange+'.');
+      }
+      const conflict=occupied(copperNumber);
+      if(conflict) return showError('L'+copperNumber+' is already assigned to '+conflict.name+'.');
+    } else if(kind==='Copper') copperNumber=face==='Top'?1:face===original.side?copperLayerNumber(original):undefined;
+    apply({kind,side:face,copperNumber});
+  });
+  openDialog('Change layer assignment','sliders',[node('h3','assignment-name',layer.name),properties,...notices,form]);
+}
+
 function help() {
   const shortcuts=[['Open files','Ctrl / ⌘ O'],['Filter layers','/'],['Inspect / Pan / Measure','V / H / M'],['Fit board / Toggle grid','F / G'],['Zoom / Pan','+ − / Arrow keys'],['Cancel measurement or selection','Esc']];
   const keyboard=shortcuts.map(([t,k])=>{const row=node('div','shortcut-row');row.append(node('span',null,t),node('kbd',null,k));return row;});
@@ -393,6 +600,13 @@ $('opacity').addEventListener('input',event=>{
   $('opacity-value').textContent=event.target.value+'%';viewer.schedule();
 });
 
+function setAllLayersVisible(visible) {
+  for(const layer of state.layers) layer.visible=visible;
+  state.solo=false;
+  if(!visible) state.selection=null;
+  refresh();
+}
+
 const run={
   open:()=>$('files').click(),
   folder:()=>{$('dialog').close();$('folder').click();},
@@ -400,8 +614,10 @@ const run={
   dismiss:()=>{if(importing){finishImport();setStatus('Import cancelled');}$('toast').hidden=true;},
   demo:()=>{finishImport();$('dialog').close();$('toast').hidden=true;installBoard(demo);},
   'layer-menu':()=>{$('layer-menu').hidden=!$('layer-menu').hidden;$('layer-actions').setAttribute('aria-expanded',String(!$('layer-menu').hidden));},
-  'show-all':()=>{for(const l of state.layers) l.visible=true;state.solo=false;refresh();},
-  'hide-all':()=>{for(const l of state.layers) l.visible=false;state.solo=false;state.selection=null;refresh();},
+  'toggle-all-layers':()=>setAllLayersVisible(!state.layers.some(layerIsVisible)),
+  'show-all':()=>setAllLayersVisible(true),
+  'hide-all':()=>setAllLayersVisible(false),
+  'assign-layer':editLayerAssignment,
   'toggle-layer':b=>{
     const l=state.layers[Number(b.dataset.layer)];
     l.visible=state.solo?l!==state.active:!l.visible;

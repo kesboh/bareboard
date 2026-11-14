@@ -169,23 +169,29 @@ export function parseODB(entries,root) {
     const unit=unitOf(step.header,units);
     if(other==='profile') {
       const fs=odbFeatures(source,unit,custom,warn).flatMap(f=>f.type==='region'?f.paths.map(p=>stroke(p,.025)):[f]);
-      if(fs.length) step.layers.push(sheet('Board profile','Outline','',fs,'ODB++',{order:Infinity,source:path,profile:true}));
+      if(fs.length) step.layers.push(sheet('Board profile','Outline','',fs,'ODB++',{order:Infinity,source:path,profile:true,assignmentSource:'ODB++ profile'}));
     } else if(file==='components') {
       const fs=[], factor=unitOf(source,unit);
       for(const row of source.matchAll(/^CMP\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)/gm)) {
         const [x,y,a]=row.slice(2,5).map(Number), ref=row[6];
         fs.push(flash(x*factor,y*factor,circle(.45),{component:ref}),label(x*factor+.4,y*factor,ref,.85,{angle:-a,component:ref}));
       }
-      if(fs.length) step.layers.push(sheet(layer,'Components',layer.includes('bot')?'Bottom':'Top',fs,'ODB++',{order:metadata.get(layer)?.order,source:path}));
+      if(fs.length) step.layers.push(sheet(layer,'Components',layer.includes('bot')?'Bottom':'Top',fs,'ODB++',{
+        order:metadata.get(layer)?.order,source:path,assignmentSource:'ODB++ component records',assignmentSideSource:'Layer name'
+      }));
     } else {
-      let definition=metadata.get(layer)||{};
+      const definition=metadata.get(layer)||{};
       let {kind,side}=layerType(layer,[definition.type,definition.side].filter(Boolean).join(','));
       const guessed=layerType(layer);
+      const matrixKind=definition.type==='MASK'||Boolean(definition.type&&kind!=='Other');
       if(kind==='Other') kind=guessed.kind;
       if(definition.type==='MASK') kind='Other';
+      const assignmentSource=matrixKind||kind==='Other'&&definition.type?'ODB++ matrix':kind!=='Other'?'Layer name':'';
+      let assignmentSideSource=side&&layerType('',definition.side).side?'ODB++ matrix':side||guessed.side?'Layer name':'';
       if(!side) side=guessed.side;
       if(!side&&definition.order&&copperRows.length&&['Copper','Solder mask','Silkscreen','Paste'].includes(kind)) {
         side=definition.order<=copperRows[0]?'Top':definition.order>=copperRows.at(-1)?'Bottom':'Inner';
+        assignmentSideSource='ODB++ matrix order';
       }
       const drillTools=new Map();
       if(kind==='Drill') {
@@ -216,7 +222,10 @@ export function parseODB(entries,root) {
       if(fs.length||emptyMask) {
         const profileData=read('steps/'+name+'/layers/'+layer+'/profile');
         const layerProfile=profileData?odbFeatures(profileData,unit,custom,warn).find(f=>f.type==='region'):undefined;
-        step.layers.push(sheet(layer,kind,side,fs,'ODB++',{...definition,side,span,layerProfile,source:path}));
+        const copperNumber=kind==='Copper'?copperRows.indexOf(definition.order)+1:0;
+        step.layers.push(sheet(layer,kind,side,fs,'ODB++',{...definition,side,span,layerProfile,source:path,assignmentSource,assignmentSideSource,
+          copperNumber:copperNumber||undefined,
+          assignmentUnassigned:kind==='Other'&&!matrixKind&&definition.context!=='MISC'}));
       }
     }
   }
@@ -280,7 +289,7 @@ export function parseODB(entries,root) {
     rows.sort((a,b)=>a.order-b.order);
     const thickness=positiveLength(read(base+'attrlist'),'board_thickness',unit)||
       (!s.repeat.length?positiveLength(jobAttrs,'board_thickness',units):undefined);
-    return {name:s.name,layers:expand(s),stackup:{source:'ODB++ matrix',rows,thickness}};
+    return {name:s.name,layers:expand(s),stackup:{source:'ODB++ matrix',rows,thickness,copperCount:copperRows.length||undefined}};
   }).filter(s=>s.layers.length);
   if(!boards.length) throw Error('No supported ODB++ layer geometry found');
   const initial=boards.find(s=>!used.has(s.name))||boards[0];

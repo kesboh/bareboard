@@ -35,12 +35,14 @@ export class Viewer {
       else this.schedule();
     }
   }
-  reset(layers,backdrop) {
+  reset(layers,backdrop,{fit=true}={}) {
     this.geometry.configure(layers,backdrop);
     const bounds=this.bounds=this.geometry.bounds,profile=this.profile=this.geometry.profile;
     const allBounds=bounds[0]===bounds[2]||bounds[1]===bounds[3]?boardBounds(layers):null;
     this.queue.reset({layers,backdrop,bounds,profile,allBounds});
-    this.pending=null;this.plan=null;this.clearArtwork();this.signature=null;this.layerSignature=null;this.fit();
+    this.pending=null;this.plan=null;this.clearArtwork();this.signature=null;this.layerSignature=null;
+    if(fit) this.fit();
+    else this.schedule();
   }
   fit() {
     const b=this.bounds;

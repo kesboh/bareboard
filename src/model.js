@@ -39,6 +39,20 @@ export function layerType(name, attribute = '') {
   return {kind, side:side || ''};
 }
 
+export function copperLayerNumber(layer) {
+  if(layer.kind!=='Copper') return;
+  if(layer.manualAssignment||layer.copperNumber!==undefined) return layer.copperNumber;
+  const declared=Number(/^Copper,L(\d+)(?:,|$)/i.exec(layer.fileFunction)?.[1]);
+  if(Number.isSafeInteger(declared)&&declared>0) return declared;
+  if(layer.side==='Top') return 1;
+}
+
+export function compareCopperLayers(a,b) {
+  const sideOrder={Top:0,Bottom:2};
+  return (sideOrder[a.side]??1)-(sideOrder[b.side]??1)||
+    (copperLayerNumber(a)??Infinity)-(copperLayerNumber(b)??Infinity)||0;
+}
+
 export function diagnostics() {
   const messages = new Set();
   return {

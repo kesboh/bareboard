@@ -76,7 +76,10 @@ function importArtwork(entries,sourceName,hasPrimary) {
   const manifest=manifests.length===1?manifests[0]:undefined;
   const materials=Array.isArray(manifest?.MaterialStackup)?manifest.MaterialStackup:[];
   const rules=Array.isArray(manifest?.DesignRules)?manifest.DesignRules:[];
+  const declaredCopperCount=manifest?.GeneralSpecs?.LayerNumber;
+  const materialCopperCount=materials.filter(m=>typeof m?.Type==='string'&&m.Type.toLowerCase()==='copper').length;
   const stackup=manifest?{source:'Gerber job file',thickness:manifest.GeneralSpecs?.BoardThickness,
+    copperCount:Number.isSafeInteger(declaredCopperCount)&&declaredCopperCount>0?declaredCopperCount:materialCopperCount||undefined,
     finish:manifest.GeneralSpecs?.Finish,
     rows:materials.filter(m=>typeof m?.Type==='string').map((m,i)=>({
       name:m.Name||m.Type,kind:m.Type,material:m.Material,order:i+1,thickness:m.Thickness
