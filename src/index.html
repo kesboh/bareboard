@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Bareboard — PCB Manufacturing Viewer</title>
+<meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards entirely in your browser.">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" data-icon="brand" aria-hidden="true"></span><span class="wordmark">Bare<span>board</span></span></div>
+    <div class="top-divider"></div>
+    <div class="project"><span data-icon="folder" aria-hidden="true"></span><strong id="project-name">Atlas Controller</strong><span class="format-tag" id="project-format">DEMO</span></div>
+    <div class="top-actions">
+      <span class="local-badge"><span data-icon="shield" aria-hidden="true"></span><span>Local only</span></span>
+      <button type="button" class="button secondary help-button" data-action="help" title="Keyboard shortcuts and formats"><span data-icon="help" aria-hidden="true"></span><span>Help</span></button>
+      <button type="button" class="button primary" data-action="open" title="Open files (Ctrl+O)"><span data-icon="upload" aria-hidden="true"></span><span>Open files</span><kbd>Ctrl O</kbd></button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="layer-panel panel" aria-label="Layer stack">
+      <div class="panel-heading"><div><span data-icon="layers" aria-hidden="true"></span><h1>Layer stack</h1><span id="layer-count" class="count">6</span></div><button type="button" id="layer-actions" class="icon subtle" data-action="layer-menu" title="Layer actions" aria-label="Layer actions" aria-expanded="false" aria-controls="layer-menu"><span data-icon="more" aria-hidden="true"></span></button></div>
+      <div class="layer-menu popup" id="layer-menu" hidden>
+        <button type="button" data-action="show-all">Show all layers</button>
+        <button type="button" data-action="hide-all">Hide all layers</button>
+        <button type="button" data-action="folder">Open ODB++ folder…</button>
+        <button type="button" data-action="demo">Reload demo board</button>
+      </div>
+      <div class="layer-controls">
+        <label class="search"><span data-icon="search" aria-hidden="true"></span><input type="search" id="layer-search" placeholder="Filter layers…" aria-label="Filter layers"><kbd>/</kbd></label>
+        <label class="step-picker" id="step-picker" hidden><span id="step-label">Board step</span><select id="steps"></select></label>
+        <div class="layer-caption"><span>LAYERS</span><span id="visible-count">5 visible</span></div>
+      </div>
+      <div id="layers" class="layer-list"></div>
+    </aside>
+
+    <section class="viewport" id="viewport" aria-label="PCB canvas">
+      <canvas id="board" tabindex="0" aria-label="Board rendering. Use arrow keys to pan, plus or minus to zoom, and F to fit."></canvas>
+      <div class="viewport-head">
+        <span class="view-label"><span data-icon="board" aria-hidden="true"></span> BOARD VIEW</span>
+        <div class="view-controls">
+          <div class="segmented appearance-select" role="group" aria-label="Board appearance">
+            <button type="button" data-action="realistic" aria-pressed="true" title="Realistic materials">Realistic</button>
+            <button type="button" data-action="layer-colors" aria-pressed="false" title="Original layer colors">Layers</button>
+          </div>
+          <div class="segmented side-select" role="group" aria-label="Board side">
+            <button type="button" data-action="top" aria-pressed="true">Top</button>
+            <button type="button" data-action="bottom" aria-pressed="false">Bottom</button>
+            <button type="button" data-action="all" aria-pressed="false">All</button>
+          </div>
+        </div>
+      </div>
+      <div class="tool-rail" role="toolbar" aria-label="Canvas tools">
+        <button type="button" class="icon" data-action="select" title="Inspect feature (V)" aria-label="Inspect feature" aria-pressed="true"><span data-icon="cursor" aria-hidden="true"></span></button>
+        <button type="button" class="icon" data-action="pan" title="Pan (H)" aria-label="Pan" aria-pressed="false"><span data-icon="hand" aria-hidden="true"></span></button>
+        <div class="rail-divider"></div>
+        <button type="button" class="icon" data-action="measure" title="Measure (M)" aria-label="Measure" aria-pressed="false"><span data-icon="ruler" aria-hidden="true"></span></button>
+        <button type="button" class="icon" data-action="grid" title="Toggle grid (G)" aria-label="Toggle grid" aria-pressed="true"><span data-icon="grid" aria-hidden="true"></span></button>
+        <button type="button" class="icon" data-action="fit" title="Fit board (F)" aria-label="Fit board"><span data-icon="fit" aria-hidden="true"></span></button>
+      </div>
+      <div class="tool-message" id="tool-message" hidden></div>
+      <div class="viewport-bottom">
+        <div class="zoom-control" role="group" aria-label="Zoom controls">
+          <button type="button" class="icon" data-action="zoom-out" title="Zoom out (−)" aria-label="Zoom out"><span data-icon="minus" aria-hidden="true"></span></button>
+          <button type="button" id="zoom-level" data-action="fit" title="Fit board">100%</button>
+          <button type="button" class="icon" data-action="zoom-in" title="Zoom in (+)" aria-label="Zoom in"><span data-icon="plus" aria-hidden="true"></span></button>
+        </div>
+        <figure class="minimap">
+          <figcaption><span data-icon="scan" aria-hidden="true"></span> OVERVIEW</figcaption>
+          <canvas id="minimap" width="296" height="156" aria-label="Overview map. Click to recenter viewport."></canvas>
+        </figure>
+      </div>
+      <div id="drop-overlay" class="drop-overlay" hidden><div><span data-icon="upload" aria-hidden="true"></span><strong>Drop to open board</strong><small>Gerber, ODB++, IPC-2581 and drill files</small></div></div>
+    </section>
+
+    <aside class="inspector panel" aria-label="Inspector">
+      <div class="panel-heading"><div><span data-icon="sliders" aria-hidden="true"></span><h2>Inspector</h2></div><button type="button" class="icon subtle inspector-close" data-action="inspector" title="Close inspector" aria-label="Close inspector"><span data-icon="close" aria-hidden="true"></span></button></div>
+      <div class="tabs" role="group" aria-label="Inspector view">
+        <button type="button" data-action="board-tab" aria-controls="board-pane" aria-pressed="true">Board</button>
+        <button type="button" data-action="stackup-tab" aria-controls="stackup-pane" aria-pressed="false">Stackup</button>
+        <button type="button" data-action="feature-tab" aria-controls="feature-pane" aria-pressed="false">Feature</button>
+      </div>
+      <div class="inspector-content">
+        <div id="board-pane">
+          <section class="board-card">
+            <span class="board-card-icon" data-icon="chip" aria-hidden="true"></span>
+            <div><h3 id="board-title">Atlas Controller</h3><p id="board-subtitle">Gerber demo project</p></div>
+          </section>
+          <h3 class="section-title">BOARD DETAILS</h3>
+          <dl class="property-list" id="board-details"></dl>
+          <div class="section-rule"></div>
+          <h3 class="section-title">ACTIVE LAYER</h3>
+          <div class="active-layer" id="active-layer"></div>
+          <label class="opacity"><span>Opacity <output id="opacity-value">100%</output></span><input type="range" min="0" max="100" value="100" id="opacity" aria-label="Layer opacity"></label>
+          <button type="button" class="button warnings-button" id="warnings-button" data-action="warnings" hidden><span data-icon="warning" aria-hidden="true"></span><span id="warning-count"></span><span data-icon="chevron" aria-hidden="true"></span></button>
+        </div>
+        <div id="stackup-pane" hidden></div>
+        <div id="feature-pane" hidden></div>
+      </div>
+      <div class="inspector-foot"><span data-icon="lock" aria-hidden="true"></span><span>Files never leave this device.</span></div>
+    </aside>
+  </main>
+
+  <footer class="statusbar">
+    <div class="status-left"><span class="ready-dot"></span><span id="status" role="status">Demo board ready</span><span class="status-divider"></span><span class="status-features" id="status-features"></span></div>
+    <div class="status-right"><button type="button" class="mobile-panel icon" data-action="layers" title="Toggle layers" aria-label="Toggle layers"><span data-icon="layers" aria-hidden="true"></span></button><button type="button" class="mobile-panel icon" data-action="inspector" title="Toggle inspector" aria-label="Toggle inspector"><span data-icon="sliders" aria-hidden="true"></span></button><span class="coordinates" id="coords">X 0.000&nbsp;&nbsp; Y 0.000</span><span class="status-divider"></span>
+      <div class="unit-toggle" role="group" aria-label="Measurement units">
+        <button type="button" data-action="metric" aria-label="Metric (millimetres)" aria-pressed="true" title="Metric (millimetres)">mm</button>
+        <button type="button" data-action="imperial" aria-label="Imperial (inches)" aria-pressed="false" title="Imperial (inches)">in</button>
+      </div>
+    </div>
+  </footer>
+</div>
+
+<input type="file" id="files" multiple hidden>
+<input type="file" id="folder" webkitdirectory multiple hidden>
+<dialog id="dialog">
+  <div class="dialog-heading"><div><span id="dialog-icon" aria-hidden="true"></span><h2 id="dialog-title"></h2></div><button type="button" class="icon" data-action="close" aria-label="Close dialog"><span data-icon="close" aria-hidden="true"></span></button></div>
+  <div id="dialog-content"></div>
+</dialog>
+<section id="toast" class="toast" hidden aria-live="polite"><span id="toast-icon" aria-hidden="true"></span><div><strong id="toast-title"></strong><p id="toast-text"></p></div><button type="button" class="icon" data-action="dismiss" aria-label="Dismiss message"><span data-icon="close" aria-hidden="true"></span></button></section>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

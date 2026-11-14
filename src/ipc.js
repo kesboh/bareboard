@@ -1,0 +1,204 @@
+import {circle, diagnostics, flash, label, layerType, rectangle, region, sheet, stroke} from './model.js';
+
+const children=(node,type)=>node?.children.filter(e=>e.type===type) || [];
+const first=(node,type)=>children(node,type)[0];
+const a=(node,key,fallback='')=>node?.attrs[key]??fallback;
+function* descendants(node,type) {
+  for (const entry of node.children) {
+    if(entry.type===type) yield entry;
+    yield* descendants(entry,type);
+  }
+}
+const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"};
+function entity(text) {
+  return text.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi,(_,key)=>{
+    if(key[0]!=='#') return entities[key]??'';
+    const value=key[1].toLowerCase()==='x'?parseInt(key.slice(2),16):Number(key.slice(1));
+    return value>0&&value<=0x10FFFF?String.fromCodePoint(value):'\ufffd';
+  });
+}
+function parseXML(source) {
+  if(/<!DOCTYPE|<!ENTITY/i.test(source)) throw Error('XML declarations with DTDs or entities are unsupported');
+  const root={children:[]}, stack=[root];
+  const tags=/<(?:!--[\s\S]*?-->|\?[\s\S]*?\?>|!\[CDATA\[[\s\S]*?\]\]>|(?:[^<>"']|"[^"]*"|'[^']*')+>)/g;
+  let end=0;
+  for(const match of source.matchAll(tags)) {
+    const raw=match[0];
+    if(source.slice(end,match.index).includes('<')) throw Error('Malformed XML tag');
+    end=match.index+raw.length;
+    if(/^<[!?]/.test(raw)) continue;
+    const tag=/^<(\/?)([\w:.-]+)/.exec(raw);
+    if(!tag) throw Error('Malformed XML element');
+    const name=tag[2].split(':').at(-1);
+    if(tag[1]) { if(stack.length<2||stack.pop().type!==name) throw Error('Unbalanced XML element '+name); continue; }
+    const attrs=Object.create(null);
+    for(const m of raw.slice(tag[0].length).matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[m[1]]=entity(m[2]??m[3]);
+    const node={type:name,attrs,children:[]};
+    stack.at(-1).children.push(node);
+    if(!raw.endsWith('/>')) stack.push(node);
+    if(stack.length>128) throw Error('XML nesting exceeds 128 levels');
+  }
+  if(stack.length!==1 || root.children.length!==1 || source.slice(end).includes('<')) throw Error('Incomplete IPC-2581 XML');
+  return root.children[0];
+}
+
+export function parseIPC(source,name) {
+  const root=parseXML(source), messages=diagnostics(), warn=messages.warn;
+  if (root.type!=='IPC-2581') throw Error('Expected an IPC-2581 document');
+  const ecad=first(root,'Ecad');
+  const cad=first(ecad,'CadData');
+  if(!cad) throw Error('IPC-2581 has no CAD data');
+  const content=first(root,'Content'), dictionaries=new Map(), definitions=new Map(), widths=new Map();
+  for (const type of ['EntryStandard','EntryUser']) for(const e of descendants(root,type)) dictionaries.set(a(e,'id'),e);
+  for(const e of descendants(root,'EntryLineDesc')) widths.set(a(e,'id'),first(e,'LineDesc'));
+  for(const e of children(cad,'Layer')) definitions.set(a(e,'name'),e);
+  const units=a(first(ecad,'CadHeader'),'units',a(first(content,'DictionaryStandard'),'units','MILLIMETER'));
+  const unit=/inch/i.test(units)?25.4:/^mil$/i.test(units)?.0254:/micron/i.test(units)?.001:1;
+  const scale=(node,key)=>Number(a(node,key,0))*unit;
+  const stackups=children(cad,'Stackup');
+  function stackupFor(step) {
+    const ref=a(step,'stackupRef',a(first(step,'StackupRef'),'name'));
+    const stack=ref?stackups.find(s=>a(s,'name')===ref):stackups.length===1?stackups[0]:undefined;
+    if(!stack) return;
+    const groups=children(stack,'StackupGroup');
+    const rows=(groups.length?groups:[stack]).flatMap(group=>
+      children(group,'StackupLayer').map((row,index)=>{
+        const name=a(row,'layerOrGroupRef',a(row,'layerRef'));
+        const def=definitions.get(name), fn=a(def,'layerFunction');
+        const classified=layerType(name,fn+','+a(def,'side'));
+        return {name,kind:/^diel/i.test(fn)?'Dielectric':classified.kind==='Other'?fn:classified.kind,
+          side:classified.side,group:groups.length>1?a(group,'name'):undefined,
+          thickness:scale(row,'thickness')||undefined,order:Number(a(row,'sequence',index+1))};
+      }).sort((a,b)=>a.order-b.order)
+    );
+    return {source:'IPC-2581 stackup',rows,thickness:scale(stack,'overallThickness')||undefined};
+  }
+  const p=(node,x='x',y='y')=>[scale(node,x),scale(node,y)];
+  const mirrored=node=>/^(true|1)$/i.test(a(node,'mirror'));
+  function pos(node) { return p(first(node,'Location') || node); }
+  function transform(node) {
+    const xf=first(node,'Xform');
+    const [x,y]=pos(node);
+    return {x,y,angle:Number(a(xf,'rotation',0)),mx:mirrored(xf),scale:Number(a(xf,'scale',1))||1};
+  }
+  const props=node=>({clear:/negative/i.test(a(node,'polarity')),net:a(node,'net')||undefined,component:a(node,'componentRef')||undefined});
+  function width(node) {
+    const ref=first(node,'LineDescRef');
+    return scale(first(node,'LineDesc')||widths.get(a(ref,'id')),'lineWidth');
+  }
+  function poly(node) {
+    const start=first(node,'PolyBegin');
+    if(!start) return [];
+    return [p(start),...node.children.filter(e=>/^(PolyStepSegment|PolyStepCurve)$/.test(e.type)).map(
+      e=>e.type==='PolyStepCurve'?[...p(e),...p(e,'centerX','centerY'),a(e,'clockwise')==='true'] : p(e))];
+  }
+  function primitive(node) {
+    const w=scale(node,'width'),h=scale(node,'height'),d=scale(node,'diameter'),r=scale(node,'radius');
+    if(node.type==='Circle') return circle(d);
+    if(node.type==='RectCenter') return rectangle(w,h);
+    if(node.type==='RectRound') {
+      if(['upperLeft','upperRight','lowerLeft','lowerRight'].some(k=>a(node,k)==='false')) warn('IPC-2581 rounded rectangle corner flags were approximated');
+      return rectangle(w,h,0,r);
+    }
+    if(node.type==='Oval') return rectangle(w,h,0,Math.min(w,h)/2);
+    if(node.type==='Diamond') return {shape:'poly',w,h,n:4,angle:0};
+    if(node.type==='Hexagon') return {shape:'poly',w,h,n:6,angle:0};
+    if(node.type==='Octagon') return {shape:'chamfer',w,h,cut:Math.min(w,h)*.293};
+    if(node.type==='RectCham') return {shape:'chamfer',w,h,cut:scale(node,'chamfer')};
+    if(node.type==='Donut') return circle(scale(node,'outerDiameter'),scale(node,'innerDiameter'));
+  }
+
+  function convert(node,inherited={},depth=0) {
+    if(depth>48) { warn('Nested IPC-2581 geometry exceeded the depth limit'); return []; }
+    const options={...inherited,...Object.fromEntries(Object.entries(props(node)).filter(([key,v])=>key==='clear'?a(node,'polarity')!=='':v!==undefined))};
+    const t=node.type;
+    const ap=primitive(node);
+    if(ap?.w>0 && ap?.h>0) {
+      const w=width(node);
+      if(t==='Circle' && w>0) return [flash(...pos(node),circle(ap.w+w,Math.max(0,ap.w-w)),options)];
+      return [flash(...pos(node),ap,options)];
+    }
+    if(t==='Polyline'||t==='Polygon'||t==='Cutout') {
+      const path=poly(node);
+      const w=t==='Polyline'?width(node):0;
+      return path.length>1 ? [t==='Polyline'?stroke(path,w||.015,w?options:{...options,approximateWidth:true}):region([path],options)] : [];
+    }
+    if(t==='Contour'||t==='SlotCavity') {
+      const paths=node.children.filter(e=>e.type==='Polygon'||e.type==='Cutout').map(poly).filter(path=>path.length>1);
+      return paths.length?[region(paths,options)]:node.children.flatMap(e=>convert(e,options,depth+1));
+    }
+    if(t==='Arc'||t==='Line') {
+      const start=p(node,'startX','startY'), end=p(node,'endX','endY');
+      if(t==='Arc') end.push(...p(node,'centerX','centerY'),a(node,'clockwise')==='true');
+      const w=width(node);
+      return [stroke([start,end],w||.015,w?options:{...options,approximateWidth:true})];
+    }
+    if(t==='Hole') {
+      const d=scale(node,'diameter');
+      const status=a(node,'platingStatus').toUpperCase();
+      const plating={PLATED:'Plated',VIA:'Plated',NONPLATED:'Non-plated',NON_PLATED:'Non-plated'}[status]||status;
+      return d>0 ? [flash(...pos(node),circle(d),{...options,plating,via:status==='VIA',tool:a(node,'name')})] : [];
+    }
+    if(t==='Pad'||t==='Features'||t==='Marking') {
+      const pin=first(node,'PinRef');
+      const info={...options,component:a(pin,'componentRef',options.component),pin:a(pin,'pin')||a(pin,'pinRef')||undefined};
+      const fs=node.children.flatMap(e=>convert(e,{},depth+1));
+      if(t==='Pad' && !fs.length) warn('IPC-2581 pad has no supported inline or referenced shape');
+      if(!fs.length) return [];
+      const xform=transform(node);
+      return [{type:'group',children:fs,...xform,...info}];
+    }
+    if(t==='StandardPrimitiveRef'||t==='UserPrimitiveRef') {
+      const def=dictionaries.get(a(node,'id'));
+      if(!def) { warn('Missing IPC-2581 shape '+a(node,'id')); return []; }
+      const fs=def.children.flatMap(e=>convert(e,{},depth+1));
+      if(!fs.length) return [];
+      return [flash(0,0,{features:fs,id:a(node,'id')},options)];
+    }
+    if(['UserSpecial','Set','Profile'].includes(t)) return node.children.flatMap(e=>convert(e,options,depth+1));
+    if(/Text|Thermal|Primitive|Rect|Circle|Butterfly|Moire/.test(t)) warn('Unsupported IPC-2581 geometry '+t);
+    return [];
+  }
+
+  let boards=[];
+  const copper=[...definitions].map(([ref,def])=>[ref,layerType(ref,a(def,'layerFunction')+','+a(def,'side'))])
+    .filter(([,l])=>l.kind==='Copper');
+  const top=copper.find(([,l])=>l.side==='Top')?.[0],bottom=copper.find(([,l])=>l.side==='Bottom')?.[0];
+  for(const step of children(cad,'Step')) {
+    const layers=[];
+    for(const entry of children(step,'LayerFeature')) {
+      const ref=a(entry,'layerRef'), def=definitions.get(ref);
+      const description=a(def,'layerFunction')+','+a(def,'side');
+      const guess=layerType(ref);
+      let {kind,side}=layerType(ref,description);
+      if(/drill|route|slot/i.test(description)) kind='Drill';
+      if(/^rout,/i.test(description)) kind='Drill';
+      if(kind==='Other') kind=guess.kind;
+      const fs=children(entry,'Set').flatMap(e=>convert(e));
+      const spanNode=first(def,'Span'), from=a(spanNode,'fromLayer'),to=a(spanNode,'toLayer');
+      let span='';
+      if(kind==='Drill'&&from&&to&&top&&bottom) {
+        const hitsTop=[from,to].includes(top),hitsBottom=[from,to].includes(bottom);
+        span=hitsTop&&hitsBottom?'Through':hitsTop?'Top':hitsBottom?'Bottom':'Inner';
+        if(span!=='Through') side=span;
+      }
+      if(fs.length) layers.push(sheet(ref,kind,side||guess.side,fs,'IPC-2581',{negative:/negative/i.test(a(def,'polarity')),from,to,span}));
+    }
+    const profile=first(step,'Profile');
+    if(profile) {
+      const fs=convert(profile).flatMap(f=>f.type==='region'?f.paths.map(path=>stroke([...path,path[0]],.025)):[f]);
+      if(fs.length) layers.push(sheet('Board profile','Outline','',fs,'IPC-2581'));
+    }
+    const components=new Map();
+    for(const c of children(step,'Component')) {
+      const ref=a(c,'refDes'), side=layerType(a(c,'layerRef'),a(definitions.get(a(c,'layerRef')),'side')).side||'Top';
+      const [x,y]=pos(c);
+      if(!components.has(side)) components.set(side,[]);
+      components.get(side).push(flash(x,y,circle(.35),{component:ref}),label(x+.3,y,ref,.8,{component:ref}));
+    }
+    for(const [side,fs] of components) layers.push(sheet(side+' components','Components',side,fs,'IPC-2581'));
+    if(layers.length) boards.push({name:a(step,'name','PCB'),layers,stackup:stackupFor(step)});
+  }
+  if(!boards.length) throw Error('No supported IPC-2581 layer geometry found');
+  return {name,format:'IPC-2581'+(a(root,'revision')?' Rev '+a(root,'revision'):''),boards,initial:boards[0].name,warnings:messages.list()};
+}
