@@ -4,12 +4,14 @@ Bareboard is a browser viewer for PCB manufacturing files. Open Gerber and Excel
 
 ## Run locally
 
-Use Node.js 20 or newer to build the standalone viewer:
+Download the checked-in [standalone viewer](dist/index.html) and open it directly in a browser. On GitHub, use **Download raw file** to save the HTML.
+
+To rebuild after changing the source, use Node.js 20 or newer:
 
 ```sh
 npm run build
 ```
 
-Open `dist/index.html` directly in a browser, or run `npm start` to serve it on `http://127.0.0.1:4173`.
+Open the rebuilt `dist/index.html` in a browser, or run `npm start` to serve it on `http://127.0.0.1:4173`.
 
-Run `npm test` to build and test the viewer. The repository tracks the source and test fixtures. Local board samples, checkpoint archives, and build output are ignored.
+Run `npm test` to build and test the viewer. Commit the regenerated `dist/index.html` with source changes that affect the build. CI rebuilds it and checks that it matches the committed file.

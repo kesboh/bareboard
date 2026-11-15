@@ -3,7 +3,7 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 
 const root=new URL('../src/',import.meta.url);
 const output=new URL('../dist/',import.meta.url);
-const read=name=>readFile(new URL(name,root),'utf8');
+const read=async name=>(await readFile(new URL(name,root),'utf8')).replace(/\r\n/g,'\n');
 
 async function bundle(entry) {
   const modules=new Map();
@@ -11,7 +11,7 @@ async function bundle(entry) {
   async function visit(file) {
     if(modules.has(file)) return;
     let source=await read(file);
-    const imports=[...source.matchAll(/^import \{([^}]+)\} from '\.\/([\w.-]+)';\r?$/gm)];
+    const imports=[...source.matchAll(/^import \{([^}]+)\} from '\.\/([\w.-]+)';$/gm)];
     for(const imp of imports) {
       await visit(imp[2]);
       source=source.replace(imp[0],()=> 'const {'+imp[1]+'} = '+nameFor(imp[2])+';');
@@ -31,7 +31,7 @@ async function bundle(entry) {
 
 const hash=text=>"'sha256-"+createHash('sha256').update(text).digest('base64')+"'";
 const [template,css,app,worker,renderWorker]=await Promise.all([read('index.html'),read('styles.css'),bundle('main.js'),bundle('worker.js'),bundle('render-worker.js')]);
-const safeCode=code=>code.replace(/<\/script/gi,'<\\/script').replace(/\r\n/g,'\n');
+const safeCode=code=>code.replace(/<\/script/gi,'<\\/script');
 const inlineApp=safeCode(app),inlineWorker=safeCode(worker);
 const html=template
   .replace("script-src 'self' 'unsafe-inline';",()=> 'script-src '+hash(inlineApp)+';')
