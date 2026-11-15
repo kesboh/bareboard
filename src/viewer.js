@@ -6,6 +6,7 @@ import {RenderQueue} from './render-queue.js';
 
 const surface=()=>document.createElement('canvas');
 const enabledLayers=st=>st.layers.filter(l=>st.solo?l===st.active:l.visible);
+const overlayAccent='#f1c79b',overlayInk='#24170e';
 
 function releaseArtwork({tiles,preview}) {
   for(const tile of tiles.values()) tile.image?.close?.();
@@ -243,17 +244,20 @@ export class Viewer {
     if(st.measure.length) {
       const [a,end]=st.measure,b=end||st.cursor;
       const [x,y]=this.screen(...a);
-      ctx.lineWidth=1.5;ctx.strokeStyle='#65eac4';ctx.fillStyle='#65eac4';
+      ctx.strokeStyle=ctx.fillStyle=overlayAccent;
+      ctx.lineWidth=1.5;
       if(b) {
         const [xx,yy]=this.screen(...b);
-        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);ctx.stroke();
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);
+        ctx.strokeStyle=overlayInk;ctx.lineWidth=3.5;ctx.stroke();
+        ctx.strokeStyle=overlayAccent;ctx.lineWidth=1.5;ctx.stroke();
         ctx.beginPath();ctx.arc(xx,yy,3.4,0,TAU);ctx.fill();
         const val=Math.hypot(a[0]-b[0],a[1]-b[1])/(st.units==='in'?25.4:1);
         const text=val.toFixed(st.units==='in'?4:3)+' '+st.units;
         ctx.font='12px Consolas,monospace';const w=ctx.measureText(text).width+18;
         const lx=(x+xx-w)/2, ly=(y+yy)/2-23;
-        ctx.beginPath();ctx.roundRect(lx,ly,w,22,5);ctx.fillStyle='#102920';ctx.fill();ctx.stroke();
-        ctx.fillStyle='#a9ffe5';ctx.fillText(text,lx+9,ly+15);
+        ctx.beginPath();ctx.roundRect(lx,ly,w,22,5);ctx.fillStyle=overlayInk;ctx.fill();ctx.stroke();
+        ctx.fillStyle=overlayAccent;ctx.fillText(text,lx+9,ly+15);
       }
       ctx.beginPath();ctx.arc(x,y,3.4,0,TAU);ctx.fill();
     }
@@ -280,9 +284,11 @@ export class Viewer {
     }
     const b=[this.world(0,this.height),this.world(this.width,0)];
     const left=m.w/2+(b[0][0]-m.x)*m.s*m.dir, top=m.h/2-(b[1][1]-m.y)*m.s;
-    c.strokeStyle='#6fe6c5';c.lineWidth=1;
     const x=Math.max(2,left),y=Math.max(2,top),w=Math.min(m.w-2,left+this.width/this.view.s*m.s)-x,h=Math.min(m.h-2,top+this.height/this.view.s*m.s)-y;
-    if(w>0&&h>0) c.strokeRect(x,y,w,h);
+    if(w>0&&h>0) {
+      c.strokeStyle=overlayInk;c.lineWidth=3;c.strokeRect(x,y,w,h);
+      c.strokeStyle=overlayAccent;c.lineWidth=1;c.strokeRect(x,y,w,h);
+    }
   }
   miniPan(x,y) {
     const m=this.miniTransform();

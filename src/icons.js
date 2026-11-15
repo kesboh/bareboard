@@ -1,5 +1,6 @@
 const paths={
-  brand:'<path d="M4 5h8v5h7v8h-8v-3H4z"/><circle cx="4" cy="5" r="1.8" fill="currentColor"/><circle cx="19" cy="18" r="1.8" fill="currentColor"/><path d="M8 5v5h4m-4 5v4"/>',
+  brand:'<path d="M3.7 8.1V3.7h4.4m7.8 0h4.4v4.4m0 7.8v4.4h-4.4m-7.8 0H3.7v-4.4"/>'+
+    '<circle cx="12" cy="12" r="4.2"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
   folder:'<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
   shield:'<path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10z"/><path d="m9 12 2 2 4-4"/>',
   help:'<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.2-3 4m.1 3h.01"/>',
@@ -25,7 +26,6 @@ const paths={
   chip:'<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4" rx=".5"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/>',
   solo:'<circle cx="12" cy="12" r="5"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/>',
   warning:'<path d="M11 3 2 19a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1L13 3a1 1 0 0 0-2 0Z"/><path d="M12 9v4m0 3h.01"/>',
-  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4m-4 4v2"/>',
   check:'<path d="m5 12 4 4L19 6"/>'
 };
 

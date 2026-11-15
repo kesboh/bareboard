@@ -547,6 +547,16 @@ function editLayerAssignment(button) {
   openDialog('Change layer assignment','sliders',[node('h3','assignment-name',layer.name),properties,...notices,form]);
 }
 
+function showPrivacy() {
+  openDialog('File privacy','shield',[
+    node('p',null,'Bareboard reads and renders your design files entirely in your browser. It never uploads the files, their names, or board geometry.'),
+    node('h3',null,'When Bareboard is hosted'),
+    node('p',null,'The host serves the viewer and may log the page request, including your IP address. Use a trusted copy of Bareboard, since a host can change the code it serves.'),
+    node('h3',null,'Using Bareboard offline'),
+    node('p',null,'The standalone HTML contains everything Bareboard needs to open and inspect a board. You can open a trusted copy with your device disconnected from the network.')
+  ]);
+}
+
 function help() {
   const shortcuts=[['Open files','Ctrl / ⌘ O'],['Filter layers','/'],['Inspect / Pan / Measure','V / H / M'],['Fit board / Toggle grid','F / G'],['Zoom / Pan','+ − / Arrow keys'],['Cancel measurement or selection','Esc']];
   const keyboard=shortcuts.map(([t,k])=>{const row=node('div','shortcut-row');row.append(node('span',null,t),node('kbd',null,k));return row;});
@@ -610,6 +620,7 @@ function setAllLayersVisible(visible) {
 const run={
   open:()=>$('files').click(),
   folder:()=>{$('dialog').close();$('folder').click();},
+  privacy:showPrivacy,
   help, close:()=>$('dialog').close(),
   dismiss:()=>{if(importing){finishImport();setStatus('Import cancelled');}$('toast').hidden=true;},
   demo:()=>{finishImport();$('dialog').close();$('toast').hidden=true;installBoard(demo);},
