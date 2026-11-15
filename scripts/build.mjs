@@ -30,10 +30,13 @@ async function bundle(entry) {
 }
 
 const hash=text=>"'sha256-"+createHash('sha256').update(text).digest('base64')+"'";
-const [template,css,app,worker,renderWorker]=await Promise.all([read('index.html'),read('styles.css'),bundle('main.js'),bundle('worker.js'),bundle('render-worker.js')]);
+const [license,template,css,app,worker,renderWorker]=await Promise.all([
+  read('../LICENSE'),read('index.html'),read('styles.css'),bundle('main.js'),bundle('worker.js'),bundle('render-worker.js')
+]);
 const safeCode=code=>code.replace(/<\/script/gi,'<\\/script');
 const inlineApp=safeCode(app),inlineWorker=safeCode(worker);
 const html=template
+  .replace('<!doctype html>',()=> '<!doctype html>\n<!--\n'+license.trimEnd()+'\n-->')
   .replace("script-src 'self' 'unsafe-inline';",()=> 'script-src '+hash(inlineApp)+';')
   .replace('<link rel="stylesheet" href="./styles.css">',()=>'<style>\n'+css+'</style>')
   .replace('<script type="module" src="./main.js"></script>',()=>'<script type="text/plain" id="worker-source">'+inlineWorker+'</script>\n<script type="text/plain" id="render-worker-source">'+safeCode(renderWorker)+'</script>\n<script>'+inlineApp+'</script>');
