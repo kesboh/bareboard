@@ -78,7 +78,7 @@ function installBoard(board) {
   $('steps').replaceChildren(...board.boards.map(b=>{const o=node('option',null,b.name);o.value=b.name;return o;}));
   $('steps').value=board.initial;
   installStep(board.initial);
-  setStatus(board.demo?'Demo board ready':'Board loaded locally');
+  setStatus(board.demo?'Demo board ready':'');
 }
 
 function installStep(name) {
@@ -548,13 +548,19 @@ function editLayerAssignment(button) {
 }
 
 function showPrivacy() {
-  openDialog('File privacy','shield',[
-    node('p',null,'Bareboard reads and renders your design files entirely in your browser. It never uploads the files, their names, or board geometry.'),
+  const content=[
+    node('p',null,'Bareboard reads and renders your design files on this device. It never uploads the files, their names, or board geometry.')
+  ];
+  if(window.chrome?.webview) content.push(
+    node('p',null,'The viewer is built into the Windows app. You can open and inspect boards offline.')
+  );
+  else content.push(
     node('h3',null,'When Bareboard is hosted'),
     node('p',null,'The host serves the viewer and may log the page request, including your IP address. Use a trusted copy of Bareboard, since a host can change the code it serves.'),
     node('h3',null,'Using Bareboard offline'),
     node('p',null,'The standalone HTML contains everything Bareboard needs to open and inspect a board. You can open a trusted copy with your device disconnected from the network.')
-  ]);
+  );
+  openDialog('File privacy','shield',content);
 }
 
 function help() {
@@ -580,7 +586,7 @@ function importFiles(files) {
   if(!files.length) return;
   finishImport();
   importing=true;document.body.setAttribute('aria-busy','true');
-  setStatus('Reading files locally…');
+  setStatus('Reading files…');
   showToast('Opening board',plural(files.length,'file')+' selected.','upload',0);
   try {
     const bundled = $('worker-source')?.textContent;
@@ -594,7 +600,7 @@ function importFiles(files) {
       showToast('Board opened',data.board.name+' · '+plural(state.layers.length,'layer')+(warnings?' · '+plural(warnings,'warning'):''));
     };
     worker.onerror=()=>{
-      finishImport();setStatus('Import could not start');showToast('Could not start the import worker','Open the built index.html in a current Chromium, Firefox or Safari browser.','warning',0);
+      finishImport();setStatus('Import could not start');showToast('Could not start the import worker','Reopen Bareboard in a current desktop build or in Chromium, Firefox or Safari.','warning',0);
     };
     worker.postMessage({files});
   } catch(error) {

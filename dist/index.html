@@ -27,9 +27,9 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cMsQ5Rudj9iVdz4Gawfe4cEPeRbcgjaTgFE5UUZYSqE='; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-rm9TF00O2Q0EwGzTtnadAEPdPcqgBv3vnLLrBsEcz0o='; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
-<meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards entirely in your browser.">
+<meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
 :root {
   color-scheme:dark;
@@ -139,10 +139,9 @@ kbd{font:10px var(--mono);border:1px solid var(--border-strong);border-radius:3p
 #board[data-tool="pan"]{cursor:grab}
 #board[data-dragging="true"]{cursor:grabbing}
 #board[data-tool="measure"]{cursor:crosshair}
-.viewport-head{position:absolute;top:17px;left:17px;right:17px;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
-.view-controls{display:flex;gap:8px;align-items:center;margin-left:auto}
-.view-label,.minimap figcaption{display:flex;align-items:center;gap:6px;color:var(--icon);font:10px var(--mono);letter-spacing:.13em;white-space:nowrap}
-.view-label .svg-icon{width:15px;height:15px;color:var(--icon)}
+.viewport-head{position:absolute;top:17px;left:17px;right:17px;display:flex;justify-content:flex-end;align-items:center;pointer-events:none}
+.view-controls{display:flex;gap:8px;align-items:center}
+.minimap figcaption{display:flex;align-items:center;gap:6px;color:var(--icon);font:10px var(--mono);letter-spacing:.13em;white-space:nowrap}
 .segmented{border:1px solid var(--border);border-radius:7px;background:var(--control);display:flex;gap:3px;padding:3px;pointer-events:auto}
 .segmented button{border:0;border-radius:4px;padding:6px 10px;background:transparent;color:var(--text-control);font-size:11px;font-weight:650;line-height:15px}
 .segmented button[aria-pressed="true"]{background:var(--accent-dim);color:var(--accent-text)}
@@ -199,6 +198,8 @@ kbd{font:10px var(--mono);border:1px solid var(--border-strong);border-radius:3p
 #status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ready-dot{background:var(--accent);width:6px;height:6px;flex:0 0 6px;border-radius:50%}
 .status-divider{display:inline-block;width:1px;height:13px;background:var(--line)}
+.status-left:has(#status:empty){gap:0}
+.status-left:has(#status:empty) :is(.ready-dot,.status-divider){display:none}
 .status-features,.coordinates{font:10px var(--mono);white-space:nowrap}
 .unit-toggle{display:flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:5px}
 .unit-toggle button{padding:2px 5px;border:0;border-radius:3px;background:transparent;color:var(--text-secondary);font:11px var(--mono)}
@@ -249,7 +250,7 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
  .viewport-bottom{inset-inline:9px;bottom:12px}.zoom-control{margin-left:102px}.minimap{width:98px}.minimap figcaption{height:19px}.tool-message{bottom:54px}
  .status-left .status-divider,.status-features{display:none}.statusbar{padding-inline:7px}.status-left,.status-right{gap:5px}
 }
-@media(max-width:490px){.viewport-head .view-label{display:none}.view-controls{gap:5px}.segmented button{padding-inline:8px}}
+@media(max-width:490px){.view-controls{gap:5px}.segmented button{padding-inline:8px}}
 @media(max-height:500px){.minimap{display:none}.panel-heading{height:40px;min-height:40px}.tool-rail{gap:1px}.tool-rail .icon{height:26px;width:26px}}
 </style>
 </head>
@@ -289,7 +290,6 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
     <section class="viewport" id="viewport" aria-label="PCB canvas">
       <canvas id="board" tabindex="0" aria-label="Board rendering. Use arrow keys to pan, plus or minus to zoom, and F to fit."></canvas>
       <div class="viewport-head">
-        <span class="view-label"><span data-icon="board" aria-hidden="true"></span> BOARD VIEW</span>
         <div class="view-controls">
           <div class="segmented appearance-select" role="group" aria-label="Board appearance">
             <button type="button" data-action="realistic" aria-pressed="true" title="Realistic materials">Realistic</button>
@@ -3256,7 +3256,6 @@ const paths={
   down:'<path d="m6 9 6 6 6-6"/>',
   eye:'<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',
   'eye-off':'<path d="M3 3l18 18M9 6.4A10 10 0 0 1 12 6c6.4 0 10 6 10 6a13 13 0 0 1-3.1 3.3M6.4 7.8A14 14 0 0 0 2 12s3.6 6 10 6a10 10 0 0 0 5-1.3"/>',
-  board:'<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M8 8h.01M16 16h.01M8 15l7-6m-7 4v2h2m3-6h2v2"/>',
   cursor:'<path d="m5 3 14 9-6 1.3L10 20 5 3z"/>',
   hand:'<path d="M8 13V6a1.5 1.5 0 1 1 3 0v5-7a1.5 1.5 0 1 1 3 0v7-5a1.5 1.5 0 1 1 3 0v6-3a1.5 1.5 0 1 1 3 0v5c0 5-2 7-6 7h-2c-3 0-4-2-6-5l-2-3a1.5 1.5 0 0 1 2.6-1.5L8 13Z"/>',
   ruler:'<path d="m3 15 12-12 6 6L9 21l-6-6Zm8-8 2 2m-5 1 2 2m-5 1 2 2"/>',
@@ -4552,7 +4551,7 @@ function installBoard(board) {
   $('steps').replaceChildren(...board.boards.map(b=>{const o=node('option',null,b.name);o.value=b.name;return o;}));
   $('steps').value=board.initial;
   installStep(board.initial);
-  setStatus(board.demo?'Demo board ready':'Board loaded locally');
+  setStatus(board.demo?'Demo board ready':'');
 }
 
 function installStep(name) {
@@ -5022,13 +5021,19 @@ function editLayerAssignment(button) {
 }
 
 function showPrivacy() {
-  openDialog('File privacy','shield',[
-    node('p',null,'Bareboard reads and renders your design files entirely in your browser. It never uploads the files, their names, or board geometry.'),
+  const content=[
+    node('p',null,'Bareboard reads and renders your design files on this device. It never uploads the files, their names, or board geometry.')
+  ];
+  if(window.chrome?.webview) content.push(
+    node('p',null,'The viewer is built into the Windows app. You can open and inspect boards offline.')
+  );
+  else content.push(
     node('h3',null,'When Bareboard is hosted'),
     node('p',null,'The host serves the viewer and may log the page request, including your IP address. Use a trusted copy of Bareboard, since a host can change the code it serves.'),
     node('h3',null,'Using Bareboard offline'),
     node('p',null,'The standalone HTML contains everything Bareboard needs to open and inspect a board. You can open a trusted copy with your device disconnected from the network.')
-  ]);
+  );
+  openDialog('File privacy','shield',content);
 }
 
 function help() {
@@ -5054,7 +5059,7 @@ function importFiles(files) {
   if(!files.length) return;
   finishImport();
   importing=true;document.body.setAttribute('aria-busy','true');
-  setStatus('Reading files locally…');
+  setStatus('Reading files…');
   showToast('Opening board',plural(files.length,'file')+' selected.','upload',0);
   try {
     const bundled = $('worker-source')?.textContent;
@@ -5068,7 +5073,7 @@ function importFiles(files) {
       showToast('Board opened',data.board.name+' · '+plural(state.layers.length,'layer')+(warnings?' · '+plural(warnings,'warning'):''));
     };
     worker.onerror=()=>{
-      finishImport();setStatus('Import could not start');showToast('Could not start the import worker','Open the built index.html in a current Chromium, Firefox or Safari browser.','warning',0);
+      finishImport();setStatus('Import could not start');showToast('Could not start the import worker','Reopen Bareboard in a current desktop build or in Chromium, Firefox or Safari.','warning',0);
     };
     worker.postMessage({files});
   } catch(error) {

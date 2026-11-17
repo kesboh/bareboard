@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
-<meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards entirely in your browser.">
+<meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -45,7 +45,6 @@
     <section class="viewport" id="viewport" aria-label="PCB canvas">
       <canvas id="board" tabindex="0" aria-label="Board rendering. Use arrow keys to pan, plus or minus to zoom, and F to fit."></canvas>
       <div class="viewport-head">
-        <span class="view-label"><span data-icon="board" aria-hidden="true"></span> BOARD VIEW</span>
         <div class="view-controls">
           <div class="segmented appearance-select" role="group" aria-label="Board appearance">
             <button type="button" data-action="realistic" aria-pressed="true" title="Realistic materials">Realistic</button>

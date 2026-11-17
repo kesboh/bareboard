@@ -106,10 +106,9 @@ kbd{font:10px var(--mono);border:1px solid var(--border-strong);border-radius:3p
 #board[data-tool="pan"]{cursor:grab}
 #board[data-dragging="true"]{cursor:grabbing}
 #board[data-tool="measure"]{cursor:crosshair}
-.viewport-head{position:absolute;top:17px;left:17px;right:17px;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
-.view-controls{display:flex;gap:8px;align-items:center;margin-left:auto}
-.view-label,.minimap figcaption{display:flex;align-items:center;gap:6px;color:var(--icon);font:10px var(--mono);letter-spacing:.13em;white-space:nowrap}
-.view-label .svg-icon{width:15px;height:15px;color:var(--icon)}
+.viewport-head{position:absolute;top:17px;left:17px;right:17px;display:flex;justify-content:flex-end;align-items:center;pointer-events:none}
+.view-controls{display:flex;gap:8px;align-items:center}
+.minimap figcaption{display:flex;align-items:center;gap:6px;color:var(--icon);font:10px var(--mono);letter-spacing:.13em;white-space:nowrap}
 .segmented{border:1px solid var(--border);border-radius:7px;background:var(--control);display:flex;gap:3px;padding:3px;pointer-events:auto}
 .segmented button{border:0;border-radius:4px;padding:6px 10px;background:transparent;color:var(--text-control);font-size:11px;font-weight:650;line-height:15px}
 .segmented button[aria-pressed="true"]{background:var(--accent-dim);color:var(--accent-text)}
@@ -166,6 +165,8 @@ kbd{font:10px var(--mono);border:1px solid var(--border-strong);border-radius:3p
 #status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ready-dot{background:var(--accent);width:6px;height:6px;flex:0 0 6px;border-radius:50%}
 .status-divider{display:inline-block;width:1px;height:13px;background:var(--line)}
+.status-left:has(#status:empty){gap:0}
+.status-left:has(#status:empty) :is(.ready-dot,.status-divider){display:none}
 .status-features,.coordinates{font:10px var(--mono);white-space:nowrap}
 .unit-toggle{display:flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:5px}
 .unit-toggle button{padding:2px 5px;border:0;border-radius:3px;background:transparent;color:var(--text-secondary);font:11px var(--mono)}
@@ -216,5 +217,5 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
  .viewport-bottom{inset-inline:9px;bottom:12px}.zoom-control{margin-left:102px}.minimap{width:98px}.minimap figcaption{height:19px}.tool-message{bottom:54px}
  .status-left .status-divider,.status-features{display:none}.statusbar{padding-inline:7px}.status-left,.status-right{gap:5px}
 }
-@media(max-width:490px){.viewport-head .view-label{display:none}.view-controls{gap:5px}.segmented button{padding-inline:8px}}
+@media(max-width:490px){.view-controls{gap:5px}.segmented button{padding-inline:8px}}
 @media(max-height:500px){.minimap{display:none}.panel-heading{height:40px;min-height:40px}.tool-rail{gap:1px}.tool-rail .icon{height:26px;width:26px}}

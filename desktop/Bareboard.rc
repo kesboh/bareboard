@@ -1,0 +1,5 @@
+#include "resource.h"
+
+1 24 "Bareboard.manifest"
+IDI_BAREBOARD ICON "Bareboard.ico"
+IDR_VIEWER RCDATA "bareboard-ui.html"
