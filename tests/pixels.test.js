@@ -137,6 +137,62 @@ test('inspection follows dark/clear order, transformed blocks and isolated compo
   assert.equal(hit(4.5).layer,bottom);
 });
 
+test('net picking sees through non-electrical layers and follows active, solo and visible copper',()=>{
+  const top=copper([{type:'group',x:3,y:0,angle:90,net:'SDA',children:[flash(0,2,circle(1))]}]);
+  const bottom={...copper([flash(1,0,circle(1),{net:'GND'})]),side:'Bottom'};
+  const silk={...copper([flash(1,0,circle(3))]),kind:'Silkscreen'};
+  const state={layers:[top,bottom,silk],active:silk,viewSide:'All',realistic:true};
+  const v=new Viewer(surface(),surface(),()=>state);
+  v.view.s=30;
+  const p=v.screen(1,0),pick=()=>v.hit(...p,'net');
+  assert.equal(v.hit(...p).layer,silk);
+  assert.equal(pick().info.net,'SDA');
+  state.active=bottom;
+  assert.equal(pick().info.net,'GND');
+  bottom.opacity=0;
+  assert.equal(pick().info.net,'SDA');
+  top.visible=false;
+  assert.equal(pick(),undefined);
+  state.solo=true;state.active=top;
+  assert.equal(pick().info.net,'SDA');
+  state.active=silk;
+  assert.equal(pick(),undefined);
+});
+
+test('net picking prefers exact copper to adjacent strokes and respects voids and inverted planes',()=>{
+  const top=copper([stroke([[-2,0],[2,0]],.1,{net:'D+'}),stroke([[-2,.23],[2,.23]],.1,{net:'D-'})]);
+  const state={layers:[top],active:top};
+  const v=new Viewer(surface(),surface(),()=>state);
+  v.view.s=10;
+  const pick=(x,y=0)=>v.hit(...v.screen(x,y),'net');
+  assert.equal(pick(0).info.net,'D+');
+  assert.equal(pick(0,.25).info.net,'D-');
+  assert.equal(pick(0,.45).info.net,'D-');
+  assert.equal(pick(0,2),undefined);
+  top.features=[flash(0,0,circle(6)),flash(0,0,circle(2),{clear:true})];
+  assert.equal(pick(0),undefined);
+  assert.deepEqual(pick(2).point,[2,0]);
+  top.negative=true;
+  v.profile=region([[[-4,-4],[4,-4],[4,4],[-4,4]]]);
+  assert.equal(pick(0).layer,top);
+  assert.equal(pick(2),undefined);
+  assert.equal(pick(5),undefined);
+});
+
+test('net picks at via centres resolve drill names or sample copper just outside plated walls',()=>{
+  const top=copper([flash(0,0,circle(1,.4),{net:'VCC'})]);
+  const drill={...copper([flash(0,0,circle(.4),{plating:'Plated'})]),kind:'Drill',span:'Through'};
+  const state={layers:[top,drill],active:top};
+  const v=new Viewer(surface(),surface(),()=>state);
+  const pick=()=>v.hit(...v.screen(0,0),'net');
+  assert.equal(pick().info.net,'VCC');
+  assert.ok(pick().point[0]>.2);
+  drill.features[0].net='VIA_NET';
+  assert.equal(pick().info.net,'VIA_NET');
+  drill.visible=false;
+  assert.equal(pick(),undefined);
+});
+
 test('adjacent tiles at fractional scale preserve a trace across the seam',()=>{
   const layers=[copper([flash(0,0,rectangle(8,4)),stroke([[-8,3],[8,3]],.4)])];
   const s=12.75;

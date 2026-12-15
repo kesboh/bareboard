@@ -1,6 +1,7 @@
 import {boardBounds, featureBounds, overlaps, radians, TAU, transformedBounds} from './model.js';
 import {Artwork, makePath, setLine} from './artwork.js';
-import {placedFlash} from './board-details.js';
+import {placedFlash,drillReachesCopper,holeDimensions} from './board-details.js';
+import {materialInverted} from './materials.js';
 import {GUTTER, TILE, tileCamera, tileRect, viewportTiles} from './tile-renderer.js';
 import {RenderQueue} from './render-queue.js';
 
@@ -330,7 +331,7 @@ export class Viewer {
     return found;
   }
 
-  hit(x,y) {
+  hit(x,y,mode) {
     const p=this.world(x,y), pad=4/this.view.s;
     const st=this.readState(), active=st.active;
     const visited=enabledLayers(st).filter(l=>l.opacity>0)
@@ -372,10 +373,59 @@ export class Viewer {
       const hit=f.type==='stroke'&&!f.ap ? ctx.isPointInStroke(...p) : ctx.isPointInPath(...p,f.type==='stroke'?'nonzero':'evenodd');
       if(hit) return result();
     }
+    if(mode==='net') {
+      const probe=(layer,point,radius=0)=>{
+        const result=search(layer.features,point,[],{},false,radius);
+        return result&&result!==cleared?{...result,layer,point}:undefined;
+      };
+      return netTarget(visited.filter(l=>l.context!=='MISC'),p,pad,probe,st.layers,this.profile,ctx);
+    }
     for(const layer of visited) {
       const result=search(layer.features,p);
       if(result&&result!==cleared) return {...result,layer};
     }
+  }
+}
+
+// Only electrical layers participate. A mask opening, legend or paste flash
+// above the pad must not absorb the click. Prefer exact hits to nearby lines.
+function netTarget(layers,point,pad,probe,all,profile,ctx) {
+  let drill;
+  for(const layer of layers) {
+    if(layer.kind!=='Drill'&&layer.kind!=='Netlist') continue;
+    const hit=probe(layer,point);
+    if(hit?.info.net) return hit;
+    if(layer.kind==='Drill'&&hit) drill??=hit;
+  }
+  const copper=layers.filter(l=>l.kind==='Copper');
+  let points=[point],stack;
+  if(drill&&drill.f.type==='flash'&&drill.info.plating!=='Non-plated'&&
+    (drill.info.plating==='Plated'||drill.f.via||drill.f.microvia)&&drill.layer.subtype!=='BACKDRILL') {
+    // A via centre falls in the drilled void. Probe just beyond the wall.
+    const {centre:[x,y],scale}=placedFlash(drill.f,drill.parents);
+    const {finished,nominal,tool}=holeDimensions(drill.f,drill.layer,scale);
+    const d=(finished||nominal||tool)/2+.003;
+    if(d>0) {
+      points=[[x+d,y],[x-d,y],[x,y+d],[x,y-d]];
+      stack=all.filter(l=>l.kind==='Copper');
+    }
+  }
+  for(const layer of copper) {
+    if(stack&&!drillReachesCopper(drill.layer,layer,stack)) continue;
+    const inverse=materialInverted(layer),mask=layer.layerProfile||profile;
+    for(const p of points) {
+      const hit=probe(layer,p);
+      if(!inverse&&hit) return hit;
+      if(inverse&&!hit&&mask) {
+        makePath(ctx,mask);
+        if(ctx.isPointInPath(...p,'evenodd')) return {layer,point:p};
+      }
+    }
+  }
+  if(!drill) for(const layer of copper) {
+    if(materialInverted(layer)) continue;
+    const near=probe(layer,point,pad);
+    if(near?.info.net) return near;
   }
 }
 
