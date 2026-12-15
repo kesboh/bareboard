@@ -182,6 +182,61 @@ test('the render queue closes a reply from a replaced board',t=>{
   assert.equal(v.preview,null);
 });
 
+test('imported workers receive metadata only and discard stale same-worker replies',t=>{
+  mockBrowser(t);
+  const {state,outline,copper}=fixture(),messages=[];
+  copper.layerProfile=outline;
+  const worker={postMessage(m){messages.push(m);},terminate(){this.stopped=true;}};
+  const v=new Viewer(canvas(800,600),canvas(296,156),()=>state,()=>assert.fail('unexpected new worker'));
+  v.reset(state.layers,outline,{stepIndex:0,importWorker:worker});v.resize();v.draw();
+  const first=messages[0].initialize;
+  assert.equal(first.stepIndex,0);
+  const layer=messages[1].newLayers[0][1];
+  assert.equal('features' in layer,false);
+  assert.equal('layerProfile' in layer,false);
+  assert.equal(layer.kind,'Copper');
+  copper.kind='Silkscreen';
+  v.reset(state.layers,outline,{stepIndex:1});v.draw();
+  assert.equal(worker.stopped,undefined);
+  const second=messages[2].initialize;
+  assert.equal(second.stepIndex,1);
+  assert.equal(messages[3].newLayers[0][1].kind,'Silkscreen');
+  let closed=false;
+  worker.onmessage({data:{epoch:first.epoch,image:{close(){closed=true;}}}});
+  assert.ok(closed);
+  assert.equal(v.preview,null);
+  worker.onmessage({data:{epoch:second.epoch,image:canvas()}});
+  assert.ok(v.preview);
+  v.reset(state.layers,outline,{importWorker:null});
+  assert.ok(worker.stopped);
+});
+
+test('opacity work queues no intermediate frames and displays the final swap',t=>{
+  mockBrowser(t);
+  const frames=[];
+  t.mock.method(globalThis,'requestAnimationFrame',fn=>frames.push(fn));
+  const {state,copper,outline}=fixture();
+  const worker={postMessage(){},terminate(){}};
+  const v=new Viewer(canvas(800,600),canvas(296,156),()=>state,()=>worker);
+  const reply=()=>worker.onmessage({data:{image:canvas()}});
+  v.reset(state.layers,outline);v.resize();frames.shift()();
+  while(v.pending) reply();
+  frames.shift()();
+  const old=v.preview;
+  copper.opacity=.5;v.schedule();frames.shift()();
+  let replies=0;
+  while(v.pending) {
+    assert.equal(frames.length,0);
+    assert.equal(v.preview,old);
+    reply();assert.ok(++replies<40);
+  }
+  assert.ok(replies>2);
+  assert.equal(frames.length,1);
+  frames.shift()();
+  assert.notEqual(v.preview,old);
+  assert.equal(v.preview.signature,v.signature);
+});
+
 test('dragging opacity keeps sharp tiles visible until the entire viewport is ready',t=>{
   mockBrowser(t);
   const {state,copper,outline}=fixture(),requests=[];

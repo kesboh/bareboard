@@ -36,7 +36,7 @@ export function profileRegion(layers) {
   const key=p=>[Math.round(p[0]/tolerance),Math.round(p[1]/tolerance)].join('/');
   function collect(features, transform) {
     return features.flatMap(f=>{
-      if(f.clear) return [];
+      if(f.clear||f.outlineOnly) return [];
       if(f.type==='group') return collect(f.children,p=>{
         const point=localPoint(p[0],p[1],f);
         if(p.length>=5) point.push(...localPoint(p[2],p[3],f),Boolean(p[4])!==(Boolean(f.mx)!==Boolean(f.my)));

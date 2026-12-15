@@ -105,22 +105,21 @@ export function transformedBounds(b,f) {
     f.x+Math.max(ax,bx)+Math.max(ay,by),f.y+Math.max(cx,dx)+Math.max(cy,dy)];
 }
 const boundsCache = new WeakMap();
-const apertureBounds = new WeakMap();
+const localBounds = new WeakMap();
 export function featureBounds(f) {
   const cached=boundsCache.get(f);
   if(cached) return cached;
   let b=emptyBounds();
   if (f.type === 'flash' || f.type === 'group') {
     const a=f.ap;
-    if (f.type==='group') {
-      for (const child of f.children) union(b,featureBounds(child));
-      b=transformedBounds(b,f);
-    } else if(a?.features) {
-      let local=apertureBounds.get(a);
+    const children=f.type==='group'?f.children:a?.features;
+    if(children) {
+      // Panel copies and compound apertures share children, not placement.
+      let local=localBounds.get(children);
       if(!local) {
         local=emptyBounds();
-        for(const child of a.features) union(local,featureBounds(child));
-        apertureBounds.set(a,local);
+        for(const child of children) union(local,featureBounds(child));
+        localBounds.set(children,local);
       }
       b=transformedBounds(local,f);
     } else {
@@ -132,7 +131,7 @@ export function featureBounds(f) {
   } else {
     for (const path of f.paths || [f.path]) pathBounds(path,b);
     if (f.type==='stroke') {
-      const e=(f.ap ? Math.hypot(f.ap.w,f.ap.h)/2 : f.w/2) || 0;
+      const e=(f.ap ? Math.hypot(f.ap.w,f.ap.h)*Math.abs(f.scale??1)/2 : f.w/2) || 0;
       b=[b[0]-e,b[1]-e,b[2]+e,b[3]+e];
     }
   }

@@ -64,7 +64,7 @@ function interpretLayer(original,override,index,inner) {
 }
 function setStatus(text) { $('status').textContent=text; }
 
-function installBoard(board) {
+function installBoard(board,importWorker=null) {
   state.board=board;
   state.assignments=new WeakMap();
   state.viewSide='Top'; state.solo=false; state.tab='board';
@@ -77,11 +77,11 @@ function installBoard(board) {
   $('step-label').textContent=board.boards.some(b=>b.format&&b.format!==board.format)?'Board data':'Board step';
   $('steps').replaceChildren(...board.boards.map(b=>{const o=node('option',null,b.name);o.value=b.name;return o;}));
   $('steps').value=board.initial;
-  installStep(board.initial);
+  installStep(board.initial,importWorker);
   setStatus(board.demo?'Demo board ready':'');
 }
 
-function installStep(name) {
+function installStep(name,importWorker) {
   sceneName=name;
   state.solo=false;
   const board=state.board.boards.find(b=>b.name===name) || state.board.boards[0];
@@ -100,7 +100,7 @@ function installStep(name) {
   if(!state.layers.some(l=>l.visible)) state.layers[0].visible=true;
   state.active=state.layers.find(l=>l.visible&&l.kind==='Copper')||state.layers.find(l=>l.visible)||state.layers[0];
   state.selection=null;state.measure=[];state.cursor=null;
-  viewer.reset(state.layers,state.board.backdrop);
+  viewer.reset(state.layers,state.board.backdrop,{stepIndex:state.board.boards.indexOf(board),importWorker});
   refresh();
 }
 function swatch(layer) {
@@ -413,8 +413,9 @@ function updateLayerAssignment(original,index,override) {
   state.layers[index]=layer;
   if(state.active===previous) state.active=layer;
   if(state.selection?.layer===previous) state.selection=null;
+  else if(state.selection) delete state.selection.flashDetails;
   state.summary=state.layers.some(l=>l.manualAssignment)?null:state.step.summary;
-  viewer.reset(state.layers,state.board.backdrop,{fit:false});
+  viewer.reset(state.layers,state.board.backdrop,{fit:false,stepIndex:state.board.boards.indexOf(state.step)});
   refresh();
   const button=$('layers').querySelector('[data-action="assign-layer"][data-layer="'+index+'"]');
   (button||$('layer-search')).focus();
@@ -593,9 +594,14 @@ function importFiles(files) {
     if(bundled) workerURL=URL.createObjectURL(new Blob([bundled],{type:'text/javascript'}));
     worker=new Worker(workerURL||new URL('./worker.js',document.baseURI),{type:bundled?'classic':'module'});
     worker.onmessage=({data})=>{
+      const imported=data.board&&makeRenderWorker?worker:null;
+      if(imported) {
+        imported.onmessage=imported.onerror=null;
+        worker=null; // Ownership passes to the render queue.
+      }
       finishImport();
       if(data.error) {setStatus('Import could not open these files');showToast('Could not open board',data.error,'warning',0);return;}
-      installBoard(data.board);
+      installBoard(data.board,imported);
       const warnings=data.board.warnings?.length;
       showToast('Board opened',data.board.name+' · '+plural(state.layers.length,'layer')+(warnings?' · '+plural(warnings,'warning'):''));
     };

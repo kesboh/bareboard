@@ -36,11 +36,11 @@ export class Viewer {
       else this.schedule();
     }
   }
-  reset(layers,backdrop,{fit=true}={}) {
+  reset(layers,backdrop,{fit=true,stepIndex,importWorker}={}) {
     this.geometry.configure(layers,backdrop);
     const bounds=this.bounds=this.geometry.bounds,profile=this.profile=this.geometry.profile;
     const allBounds=bounds[0]===bounds[2]||bounds[1]===bounds[3]?boardBounds(layers):null;
-    this.queue.reset({layers,backdrop,bounds,profile,allBounds});
+    this.queue.reset({layers,backdrop,bounds,profile,allBounds,stepIndex},importWorker);
     this.pending=null;this.plan=null;this.clearArtwork();this.signature=null;this.layerSignature=null;
     if(fit) this.fit();
     else this.schedule();
@@ -130,8 +130,10 @@ export class Viewer {
           artwork.tiles.delete(key);
         }
       } else image?.close?.();
-      this.schedule();
       if(current&&(image||result?.empty)) this.fillTiles();
+      // A partial opacity replacement is invisible. Keep filling it without
+      // repainting the old viewport for every incoming tile.
+      if(!update||!current||this.opacityUpdate!==update||!this.pending) this.schedule();
     },wanted);
   }
   fillTiles() {
@@ -321,34 +323,46 @@ export class Viewer {
     const st=this.readState(), active=st.active;
     const visited=enabledLayers(st).filter(l=>l.opacity>0)
       .sort((a,b)=>Number(b===active)-Number(a===active)||this.geometry.paintRank(b,st)-this.geometry.paintRank(a,st));
-    const search=(features,p,ctx,stack,inherited)=>{
-      const clip=[p[0]-pad,p[1]-pad,p[0]+pad,p[1]+pad];
+    // Search backwards in paint order. A clear hit stops this layer only.
+    const cleared=Symbol('cleared');
+    const search=(features,p,stack=[],inherited={},inverted=false,radius=pad)=>{
+      const clip=[p[0]-radius,p[1]-radius,p[0]+radius,p[1]+radius];
       const indices=this.geometry.featureQuery(features,clip);
       for(let i=(indices??features).length-1;i>=0;i--) {
-        const result=recurse(features[indices?indices[i]:i],p,ctx,stack,inherited);
+        const result=recurse(features[indices?indices[i]:i],p,stack,inherited,inverted,radius,clip);
         if(result) return result;
       }
     };
-    function recurse(f,p,ctx,stack=[], inherited={}) {
-      const b=featureBounds(f), query=[p[0]-pad,p[1]-pad,p[0]+pad,p[1]+pad];
-      if(!overlaps(b,query)||f.clear) return;
+    const ctx=this.pick;
+    function recurse(f,p,stack,inherited,inverted,radius,clip) {
+      const b=featureBounds(f);
+      if(!overlaps(b,clip)) return;
+      const clear=Boolean(f.clear)!==inverted;
       const trans=f.type==='group'||f.type==='flash'||f.type==='text';
       const info={...inherited};
       for(const key of ['net','component','pin','plating','tool']) if(f[key]) info[key]=f[key];
       if(trans) p=inversePoint(p,f);
       if(f.type==='group') {
-        return search(f.children,p,ctx,[f,...stack],info);
+        return search(f.children,p,[f,...stack],info,clear,radius/Math.abs(f.scale??1));
       }
-      const result=()=>({f,info,parents:stack,bounds:stack.reduce((bounds,transform)=>transformedBounds(bounds,transform),b)});
-      if(f.type==='text'||f.ap?.features) return result();
+      const result=()=>clear?cleared:{f,info,parents:stack,bounds:stack.reduce((bounds,transform)=>transformedBounds(bounds,transform),b)};
+      if(f.type==='text') return result();
+      if(f.ap?.features) {
+        // Compound apertures are composited in isolation. Their transparent
+        // parts leave any earlier artwork on the layer intact.
+        const coverage=search(f.ap.features,p,[],{},false,0);
+        if(coverage&&coverage!==cleared) return result();
+        return;
+      }
+      if(f.type==='stroke'&&!f.ap&&!f.w) return;
       makePath(ctx,f);
-      if(f.type==='stroke'&&!f.ap) setLine(ctx,{...f,w:f.w+2*pad});
-      const hit=f.type==='stroke'&&!f.ap ? ctx.isPointInStroke(...p) : ctx.isPointInPath(...p,'evenodd');
+      if(f.type==='stroke'&&!f.ap) setLine(ctx,{...f,w:f.w+(clear?0:2*radius)});
+      const hit=f.type==='stroke'&&!f.ap ? ctx.isPointInStroke(...p) : ctx.isPointInPath(...p,f.type==='stroke'?'nonzero':'evenodd');
       if(hit) return result();
     }
     for(const layer of visited) {
-      const result=search(layer.features,p,this.pick);
-      if(result) return {...result,layer};
+      const result=search(layer.features,p);
+      if(result&&result!==cleared) return {...result,layer};
     }
   }
 }

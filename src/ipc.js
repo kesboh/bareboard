@@ -108,6 +108,7 @@ export function parseIPC(source,name) {
     if(node.type==='Donut') return circle(scale(node,'outerDiameter'),scale(node,'innerDiameter'));
   }
 
+  const apertures=new Map(),resolving=new Set();
   function convert(node,inherited={},depth=0) {
     if(depth>48) { warn('Nested IPC-2581 geometry exceeded the depth limit'); return []; }
     const options={...inherited,...Object.fromEntries(Object.entries(props(node)).filter(([key,v])=>key==='clear'?a(node,'polarity')!=='':v!==undefined))};
@@ -149,11 +150,17 @@ export function parseIPC(source,name) {
       return [{type:'group',children:fs,...xform,...info}];
     }
     if(t==='StandardPrimitiveRef'||t==='UserPrimitiveRef') {
-      const def=dictionaries.get(a(node,'id'));
-      if(!def) { warn('Missing IPC-2581 shape '+a(node,'id')); return []; }
-      const fs=def.children.flatMap(e=>convert(e,{},depth+1));
-      if(!fs.length) return [];
-      return [flash(0,0,{features:fs,id:a(node,'id')},options)];
+      const id=a(node,'id'),def=dictionaries.get(id);
+      if(!def) { warn('Missing IPC-2581 shape '+id); return []; }
+      if(resolving.has(id)) { warn('Recursive IPC-2581 shape '+id);return []; }
+      if(!apertures.has(id)) {
+        resolving.add(id);
+        const features=def.children.flatMap(e=>convert(e,{},depth+1));
+        resolving.delete(id);
+        apertures.set(id,features.length?{features,id}:null);
+      }
+      const aperture=apertures.get(id);
+      return aperture?[flash(0,0,aperture,options)]:[];
     }
     if(['UserSpecial','Set','Profile'].includes(t)) return node.children.flatMap(e=>convert(e,options,depth+1));
     if(/Text|Thermal|Primitive|Rect|Circle|Butterfly|Moire/.test(t)) warn('Unsupported IPC-2581 geometry '+t);

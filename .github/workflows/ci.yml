@@ -16,6 +16,7 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - run: npm ci --ignore-scripts
       - run: npm test
       - name: Verify the standalone build is current
         run: git diff --exit-code --stat -- dist/index.html

@@ -5,41 +5,56 @@ export class RenderQueue {
   constructor(makeWorker,createSurface) {
     this.makeWorker=makeWorker;this.createSurface=createSurface;this.epoch=0;
   }
-  reset(geometry) {
+  reset(geometry,importWorker) {
     this.epoch++;
-    this.worker?.terminate();this.worker=null;this.renderer=null;
+    // An imported board can change step or assignment without cloning the
+    // geometry back to its worker. A new board explicitly replaces the worker.
+    if(!geometry||!this.imported||importWorker!==undefined) {
+      this.worker?.terminate();
+      this.worker=importWorker??null;
+      this.imported=Boolean(this.worker);
+    }
+    this.initialized=false;
+    this.renderer=null;
     this.geometry=geometry;
     this.sentLayers=new Set();
   }
   request(request,done,stillWanted) {
     const epoch=this.epoch;
     const fallback=()=>this.renderLocally(request,done,stillWanted,epoch);
-    if(this.makeWorker) {
+    if(this.worker||this.makeWorker) {
       try {
-        if(!this.worker) {
-          this.worker=this.makeWorker();
-          const {backdrop,bounds,profile,allBounds}=this.geometry;
-          this.worker.postMessage({initialize:{backdrop,bounds,profile,allBounds}});
-        }
-        const worker=this.worker;
+        const worker=this.worker??=this.makeWorker();
         const fail=()=>{
           if(epoch!==this.epoch||this.worker!==worker) return;
-          worker.terminate();this.worker=null;this.makeWorker=null;
+          worker.terminate();this.worker=null;this.imported=false;this.makeWorker=null;
           fallback();
         };
         worker.onmessage=({data})=>{
-          if(epoch!==this.epoch||this.worker!==worker) {data.image?.close();return;}
+          if(epoch!==this.epoch||this.worker!==worker||data.epoch!==undefined&&data.epoch!==epoch) {
+            data.image?.close?.();return;
+          }
           if(data.error) fail();
           else done(data);
         };
         worker.onerror=fail;
+        if(!this.initialized) {
+          const {backdrop,bounds,profile,allBounds,stepIndex}=this.geometry;
+          worker.postMessage({initialize:{backdrop,bounds,profile,allBounds,stepIndex,epoch}});
+          this.initialized=true;
+        }
         const newLayers=request.options.visible.filter(([i])=>!this.sentLayers.has(i))
-          .map(([i])=>[i,this.geometry.layers[i]]);
+          .map(([i])=>{
+            const layer=this.geometry.layers[i];
+            if(!this.imported) return [i,layer];
+            const {features,layerProfile,...metadata}=layer;
+            return [i,metadata];
+          });
         worker.postMessage(newLayers.length?{...request,newLayers}:request);
         for(const [i] of newLayers) this.sentLayers.add(i);
         return;
       } catch {
-        this.worker?.terminate();this.worker=null;this.makeWorker=null;
+        this.worker?.terminate();this.worker=null;this.imported=false;this.makeWorker=null;
       }
     }
     fallback();

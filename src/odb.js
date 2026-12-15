@@ -213,7 +213,10 @@ export function parseODB(entries,root) {
       }
       const fs=odbFeatures(source,unit,custom,warn,drillTools);
       const span=kind==='Drill'?drillSpan(definition):'';
-      if(span&&span!=='Through') side=span;
+      if(span) {
+        side=span==='Through'?'':span;
+        assignmentSideSource=side?'ODB++ matrix':'';
+      }
       if(kind==='Drill'&&definition.type==='DRILL') {
         const plating=/non[-_ ]?plated|npth/i.test(layer)?'Non-plated':/plated|pth/i.test(layer)?'Plated':undefined;
         if(plating) for(const f of fs) f.plating ||= plating;
@@ -240,6 +243,7 @@ export function parseODB(entries,root) {
     if(stack.has(step.name)||stack.size>12) { warn('Recursive ODB++ step '+step.name); return []; }
     stack=new Set([...stack,step.name]);
     const layers=new Map(step.layers.map(l=>[l.name,{...l,features:[...l.features]}]));
+    const hasProfile=step.layers.some(l=>l.profile);
     for(const r of step.repeat) {
       const name=kv(r,'NAME')?.toLowerCase(), child=steps.get(name);
       if(!child) { warn('Missing ODB++ step '+name); continue; }
@@ -248,6 +252,7 @@ export function parseODB(entries,root) {
       const nx=v('NX',1), ny=v('NY',1);
       if(!Number.isInteger(nx)||!Number.isInteger(ny)||nx<1||ny<1||nx*ny>5000) { warn('Oversized ODB++ repeat ignored'); continue; }
       const angle=-v('ANGLE'), mx=kv(r,'MIRROR')==='YES';
+      const x=v('X'),y=v('Y'),dx=v('DX'),dy=v('DY');
       if(kv(r,'FLIP')==='YES') warn('ODB++ flipped steps may have incorrect layer assignments');
       const datumX=Number(kv(child.header,'X_DATUM')||0)*inner, datumY=Number(kv(child.header,'Y_DATUM')||0)*inner;
       if(angle!==0 && nx*ny>1) warn('Rotated ODB++ array placement requires verification');
@@ -257,7 +262,10 @@ export function parseODB(entries,root) {
         const features=layers.get(childLayer.name).features;
         const children=datumX||datumY?[{type:'group',x:-datumX,y:-datumY,children:childLayer.features}]:childLayer.features;
         for(let i=0;i<nx;i++) for(let j=0;j<ny;j++) features.push({
-          type:'group',children,x:(v('X')+i*v('DX'))*unit,y:(v('Y')+j*v('DY'))*unit,angle,mx
+          type:'group',children,x:(x+i*dx)*unit,y:(y+j*dy)*unit,angle,mx,
+          // Keep the child outline visible. Only the parent profile defines
+          // the panel body when supplied, otherwise inherit child profiles.
+          outlineOnly:hasProfile&&childLayer.profile
         });
       }
     }

@@ -231,6 +231,14 @@ export class Artwork {
     this.prepare(canvas,ctx,width,height);
     const realistic=st.realistic;
     const profile=realistic?this.profile:st.board.backdrop;
+    // Limit work only for layers that will be clipped with destination-in.
+    // Keep the original camera, mask and antialiasing at the profile edge.
+    let profileClip;
+    if(realistic&&profile) {
+      const [left,bottom,right,top]=featureBounds(profile),pad=2/s;
+      profileClip=[Math.max(clip[0],left-pad),Math.max(clip[1],bottom-pad),
+        Math.min(clip[2],right+pad),Math.min(clip[3],top+pad)];
+    }
     const cutterMask=profile?.toolpath?cutter:null;
     const cutterKey=key+'/'+realistic;
     if(cutterMask&&cache.cutterKey!==cutterKey) {
@@ -271,10 +279,14 @@ export class Artwork {
       const invertArea=invert&&(!maskWithoutProfile||tintOnly);
       const layerProfile=realistic&&l.layerProfile;
       if(layerProfile&&!overlaps(featureBounds(layerProfile),clip)) continue;
+      const masked=profileClip&&(!st.solo||invert&&l.kind==='Copper')&&
+        ['Copper','Solder mask','Paste','Silkscreen'].includes(l.kind);
+      const query=masked?profileClip:clip;
+      if(query[0]>query[2]||query[1]>query[3]) continue;
       let indices=null;
       if(cached?.key!==frame) {
         // An inverse layer can still fill this tile even if it has no openings here.
-        indices=yield* this.renderIndices(l.features,clip);
+        indices=yield* this.renderIndices(l.features,query);
         if(!invertArea&&!(indices??l.features).length) continue;
       }
       const buff=cached?.canvas||pool.pop()||this.createSurface(), layerCtx=buff.getContext('2d');
@@ -288,7 +300,7 @@ export class Artwork {
         if(layerProfile) {
           layerCtx.save();this.applyRegion(layerCtx,layerProfile,'clip');
         }
-        yield* this.paintSlices(layerCtx,l.features,s,clip,false,indices);
+        yield* this.paintSlices(layerCtx,l.features,s,query,false,indices);
         if(invertArea) {
           layerCtx.globalCompositeOperation='xor';
           const area=layerProfile||(realistic&&profile&&['Copper','Solder mask','Paste'].includes(l.kind)?profile:null);
@@ -300,7 +312,7 @@ export class Artwork {
           }
         }
         if(layerProfile) layerCtx.restore();
-        if(realistic&&profile&&(!st.solo||invert&&l.kind==='Copper')&&['Copper','Solder mask','Paste','Silkscreen'].includes(l.kind)) {
+        if(masked) {
           // Fabrication exports can carry registration marks beyond the physical board.
           layerCtx.globalCompositeOperation='destination-in';
           if(cutterMask) {
