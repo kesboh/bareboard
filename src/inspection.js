@@ -1,0 +1,100 @@
+import {featureBounds,localPoint,transformedBounds,emptyBounds,union} from './model.js';
+import {holeDimensions,holeType,placedFlash} from './board-details.js';
+
+export function placedItem(f,layer,parents=[],inherited={},clear=false) {
+  const info={...inherited};
+  for(const k of ['net','component','pin','plating','tool']) if(f[k]) info[k]=f[k];
+  const bounds=parents.reduce(transformedBounds,featureBounds(f));
+  const centre=f.type==='flash'?placedFlash(f,parents).centre:[(bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2];
+  const scale=parents.reduce((s,g)=>s*Math.abs(g.scale??1),Math.abs(f.scale??1));
+  return {f,layer,parents,info,clear,bounds,centre,scale};
+}
+
+export function* items(layer,features=layer.features,parents=[],info={},inverted=false) {
+  for(const f of features) {
+    const clear=Boolean(f.clear)!==inverted;
+    if(f.type==='group') {
+      const next={...info};
+      for(const k of ['net','component','pin','plating','tool']) if(f[k]) next[k]=f[k];
+      yield* items(layer,f.children,[f,...parents],next,clear);
+    } else if(featureBounds(f).every(Number.isFinite)) yield placedItem(f,layer,parents,info,clear);
+  }
+}
+
+export const worldPoint=(p,parents)=>parents.reduce((a,g)=>localPoint(a[0],a[1],g),p);
+export const boundsOf=rows=>rows.reduce((b,r)=>union(b,r.bounds),emptyBounds());
+export function artworkOf({f,parents}) {
+  return parents.reduce((child,{x,y,angle,mx,my,scale})=>({type:'group',x,y,angle,mx,my,scale,children:[child]}),
+    f.clear?{...f,clear:false}:f);
+}
+
+// EDA feature IDs index the raw records, including unsupported symbols.
+// The lookup runs once, when inspection first needs electrical metadata.
+export function attachNets(boards) {
+  for(const step of boards) {
+    if(!step.eda) continue;
+    const byName=new Map(step.layers.map(l=>[l.name.toLowerCase(),l]));
+    const parts={T:[],B:[]};
+    for(const l of step.layers) if(l.kind==='Components') {
+      for(const f of l.features) if(f.type==='flash') parts[l.side==='Bottom'?'B':'T'].push(f);
+    }
+    let layers=[],net,component,pin;
+    for(const line of new TextDecoder().decode(step.eda).split(/\r?\n/)) {
+      if(!/^(LYR|NET|SNT|FID|PKG)\s/.test(line)) continue;
+      const [code,...a]=line.trim().split(/\s+/);
+      if(code==='LYR') layers=a.map(name=>byName.get(name.toLowerCase()));
+      if(code==='NET'||code==='PKG') {
+        net=code==='NET'&&a[0]!=='$NONE$'?a[0]:undefined;
+        component=pin=undefined;
+      }
+      if(code==='SNT') {
+        const part=a[0]==='TOP'?parts[a[1]]?.[+a[2]]:null;
+        component=part?.component;pin=part?.pins?.[a[3]]??(part?a[3]:undefined);
+      }
+      if(code!=='FID') continue;
+      const layer=layers[+a[1]];
+      if(!layer) continue;
+      const id=+a[2],index=layer.featureIds?layer.featureIds[id]:id;
+      const f=layer.features[index];
+      if(!f||f.type==='group') continue;
+      if(net) f.net=net;
+      if(component) {f.component=component;f.pin=pin;}
+    }
+    delete step.eda;
+  }
+}
+
+export function catalog(layers) {
+  const nets=new Map(),parts=new Map(),holes=[],groups=new Map();
+  function add(map,name,r) {
+    if(!name) return;
+    if(!map.has(name)) map.set(name,[]);
+    map.get(name).push(r);
+  }
+  for(const layer of layers) {
+    if(layer.context==='MISC') continue;
+    for(const r of items(layer)) {
+      if(r.clear) continue;
+      const {f,info,scale}=r;
+      if(['Copper','Drill','Netlist'].includes(layer.kind)) add(nets,info.net,r);
+      add(parts,info.component,r);
+      if(layer.kind!=='Drill') continue;
+      const sizes=holeDimensions(f,layer,scale);
+      const diameter=sizes.finished||sizes.nominal||sizes.tool;
+      if(!diameter) continue;
+      const type=holeType(f,layer),span=[layer.from,layer.to].filter(Boolean).join(' → ')||layer.span||'Unknown';
+      Object.assign(r,{...sizes,diameter,type,span});
+      holes.push(r);
+      const key=[type,span,info.plating,...Object.values(sizes).map(n=>n?.toFixed(5))].join('/');
+      add(groups,key,r);
+    }
+  }
+  return {nets,parts,holes,groups:[...groups.values()].sort((a,b)=>a[0].diameter-b[0].diameter)};
+}
+
+export function drillCsv(holes) {
+  const quote=v=>'"'+String(typeof v==='string'&&/^[=+@\-\t\r]/.test(v)?"'"+v:v??'').replaceAll('"','""')+'"';
+  return ['Layer,Type,Plating,Span,Finished mm,Nominal mm,Tool mm,X mm,Y mm,Net,Component,Pin',
+    ...holes.map(r=>[r.layer.name,r.type,r.info.plating,r.span,r.finished,r.nominal,r.tool,...r.centre,
+      r.info.net,r.info.component,r.info.pin].map(quote).join(','))].join('\r\n');
+}

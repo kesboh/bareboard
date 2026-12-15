@@ -4,6 +4,7 @@ import {Viewer} from './viewer.js';
 import {materialInverted, materialSwatches} from './materials.js';
 import {drillReachesCopper, holeDimensions, holeType, placedFlash, summarizeBoard} from './board-details.js';
 import {compareCopperLayers, copperLayerNumber} from './model.js';
+import {inspectionTools} from './tools.js';
 
 const $=id=>document.getElementById(id);
 const actions=name=>[...document.querySelectorAll('[data-action="'+name+'"]')];
@@ -19,6 +20,7 @@ const makeRenderWorker=typeof Worker==='function'&&typeof OffscreenCanvas==='fun
   try {return new Worker(url);} finally {URL.revokeObjectURL(url);}
 }:null;
 const viewer=new Viewer(canvas,$('minimap'),()=>state,makeRenderWorker);
+const tools=inspectionTools({state,viewer,refresh,refreshStatus,changeSide,openDialog,showToast});
 let worker=null,workerURL=null,toastTimer,sceneName='',importing=false;
 
 for(const el of document.querySelectorAll('[data-icon]')) el.innerHTML=svg(el.dataset.icon);
@@ -82,6 +84,8 @@ function installBoard(board,importWorker=null) {
 }
 
 function installStep(name,importWorker) {
+  tools.reset();
+  state.tab='board';
   sceneName=name;
   state.solo=false;
   const board=state.board.boards.find(b=>b.name===name) || state.board.boards[0];
@@ -266,7 +270,9 @@ function renderInspector() {
   const pane=$('feature-pane');
   pane.hidden=state.tab!=='feature';
   $('stackup-pane').hidden=state.tab!=='stackup';
-  for(const tab of ['board','stackup','feature']) press(tab+'-tab',state.tab===tab);
+  $('tools-pane').hidden=state.tab!=='tools';
+  for(const tab of ['board','stackup','feature','tools']) press(tab+'-tab',state.tab===tab);
+  if(state.tab==='tools') return;
   if(state.tab==='stackup') {renderStackup($('stackup-pane'));return;}
   const l=state.active,b=viewer.bounds;
   const copper=state.layers.filter(l=>l.kind==='Copper').length;
@@ -325,6 +331,7 @@ function renderInspector() {
   if(f.text) info.push(['Text',f.text]);
   for (const [key,title] of [['net','Net'],['component','Component'],['pin','Pin'],['plating','Plating']]) if(select.info[key]) info.push([title,select.info[key]]);
   details(props,info);pane.append(card,props);
+  tools.featureActions(pane,select);
   if(flash?.matches.length) {
     const related=flash.matches.map(({f,layer,aperture,scale})=>{
       if(drill) return {name:layer.name,value:apertureSize(aperture,scale)};
@@ -358,8 +365,8 @@ function refreshTool() {
   for(const tool of ['select','pan','measure']) press(tool,tool===state.tool);
   press('grid',state.grid);
   canvas.dataset.tool=state.tool;
-  const text=$('tool-message');text.hidden=state.tool!=='measure';
-  text.textContent=state.measure.length===1?'Click the second point':state.measure.length===2?'Click to start another measurement':'Click the first point';
+  const text=$('tool-message');text.hidden=state.tool!=='measure'&&!tools.cutting;
+  text.textContent=(tools.cutting?'Section · ':'')+(state.measure.length||tools.picking?'Pick the second point':'Pick the first point');
 }
 function refresh() {
   renderLayers();renderInspector();refreshTool();refreshStatus();
@@ -369,6 +376,9 @@ function refresh() {
   viewer.schedule();
 }
 function setTool(tool) {
+  if(tool==='measure') return tools.open('measure');
+  if(state.tab==='tools'&&tool==='select') {tools.leave();state.tab='board';renderInspector();}
+  state.snap=null;
   state.tool=tool;
   if(tool!=='measure') state.measure=[];
   refreshTool();viewer.schedule();
@@ -376,6 +386,7 @@ function setTool(tool) {
 function setUnits(units) {
   if(state.units===units) return;
   state.units=units;
+  tools.updateUnits();
   press('metric',units==='mm');press('imperial',units==='in');
   renderInspector();refreshStatus();viewer.schedule();
 }
@@ -402,6 +413,8 @@ function openDialog(title,type,content) {
 }
 
 function updateLayerAssignment(original,index,override) {
+  if(state.tab==='tools') state.tab='board';
+  tools.reset(true);
   if(override) state.assignments.set(original,override);
   else state.assignments.delete(original);
   const previous=state.layers[index];
@@ -575,7 +588,8 @@ function help() {
     node('p',null,'Import warnings flag geometry that may be missing or approximate. Use the board view for inspection and measurements.'),
     node('h3',null,'Board appearance'),
     node('p',null,'Realistic uses green mask, copper, gray paste and an FR-4-style laminate preview. Hide the solder mask or lower its opacity to inspect the copper underneath. Hide paste to inspect the pads it covers. All overlays both sides. A closed board profile is needed to shade the full laminate area.'),
-    folder,demoButton,node('h3',null,'Keyboard shortcuts'),...keyboard
+    folder,demoButton,node('h3',null,'Keyboard shortcuts'),...keyboard,
+    node('h3',null,'Inspection tools'),node('p',null,'Open Tools to find components and nets, inspect drills, check manufacturing limits, cut a cross-section or compare two board revisions. Press M to measure. Hold Alt for a free point. Escape cancels the current pick or clears a highlight. Export saves a PNG locally.')
   ]);
 }
 function finishImport() {
@@ -648,14 +662,16 @@ const run={
     if(state.selection&&!state.selection.layer.visible) state.selection=null;
     refresh();
   },
-  'active-layer':b=>{state.active=state.layers[Number(b.dataset.layer)];if(state.solo) state.selection=null;state.tab='board';refresh();},
+  'active-layer':b=>{state.active=state.layers[Number(b.dataset.layer)];if(state.solo) state.selection=null;tools.leave();state.tab='board';refresh();},
   top:()=>changeSide('Top'),bottom:()=>changeSide('Bottom'),all:()=>changeSide('All'),
   realistic:()=>{state.realistic=true;refresh();},
   'layer-colors':()=>{state.realistic=false;refresh();},
   select:()=>setTool('select'),pan:()=>setTool('pan'),measure:()=>setTool('measure'),
-  'board-tab':()=>{state.tab='board';renderInspector();},
-  'stackup-tab':()=>{state.tab='stackup';renderInspector();},
-  'feature-tab':()=>{state.tab='feature';renderInspector();},
+  'tools-tab':()=>tools.open(),
+  export:tools.exportDialog,
+  'board-tab':()=>switchTab('board'),
+  'stackup-tab':()=>switchTab('stackup'),
+  'feature-tab':()=>switchTab('feature'),
   fit:()=>{viewer.fit();refreshStatus();},
   grid:()=>{state.grid=!state.grid;refreshTool();viewer.schedule();},
   'zoom-in':()=>{viewer.zoom(1.28);refreshStatus();},'zoom-out':()=>{viewer.zoom(1/1.28);refreshStatus();},
@@ -681,6 +697,10 @@ const run={
     else workspace.classList.toggle('layers-hidden');
   }
 };
+function switchTab(tab) {
+  if(state.tab==='tools') tools.leave();
+  state.tab=tab;renderInspector();refreshTool();
+}
 function closeLayerMenu() {$('layer-menu').hidden=true;$('layer-actions').setAttribute('aria-expanded','false');}
 document.addEventListener('click',event=>{
   const b=event.target.closest('button[data-action]');
@@ -694,7 +714,7 @@ document.addEventListener('keydown',event=>{
   const shortcut={'v':'select','h':'pan','m':'measure','g':'grid','f':'fit','+':'zoom-in','=':'zoom-in','-':'zoom-out'}[event.key.toLowerCase()];
   if(shortcut) {event.preventDefault();run[shortcut]();}
   else if(event.key==='/') {event.preventDefault();if(matchMedia('(max-width:620px)').matches)workspace.classList.add('layers-overlay');$('layer-search').focus();}
-  else if(event.key==='Escape') {state.measure=[];state.selection=null;closeLayerMenu();renderInspector();refreshTool();viewer.schedule();}
+  else if(event.key==='Escape') {tools.cancelPoint();state.measure=[];state.selection=null;closeLayerMenu();renderInspector();refreshTool();viewer.schedule();}
   else if(event.key.startsWith('Arrow')&&!event.target.closest('button')) {
     const delta={ArrowLeft:[35,0],ArrowRight:[-35,0],ArrowUp:[0,35],ArrowDown:[0,-35]}[event.key];
     if(delta){event.preventDefault();viewer.pan(...delta);}
@@ -730,14 +750,14 @@ canvas.addEventListener('pointermove',e=>{
     }
   }
   state.cursor=viewer.world(...p);refreshStatus();
-  if(state.tool==='measure'&&state.measure.length===1) viewer.schedule();
+  if(state.tool==='measure'||tools.cutting) tools.pointer(state.cursor,e.altKey);
 });
-function clickBoard(p) {
-  if(state.tool==='measure') {
-    if(state.measure.length===2) state.measure=[];
-    state.measure.push(viewer.world(...p));refreshTool();
-  } else {
+function clickBoard(p,alt) {
+  if(!tools.clicked(p,alt)) {
+    if(state.tab==='tools') tools.leave();
+    tools.prepare();
     state.selection=viewer.hit(...p)||null;
+    if(state.selection) state.selection.point=viewer.world(...p);
     state.tab='feature';
     if(state.selection&&matchMedia('(max-width:850px)').matches) workspace.classList.add('inspector-overlay');
     else if(state.selection) workspace.classList.remove('inspector-hidden');
@@ -748,14 +768,14 @@ function clickBoard(p) {
 function endPointer(e) {
   if(!pointers.has(e.pointerId)) return;
   pointers.delete(e.pointerId);
-  if(!pinch&&drag&&!drag.moved&&!drag.forcePan&&e.type==='pointerup') clickBoard(pointOnCanvas(e));
+  if(!pinch&&drag&&!drag.moved&&!drag.forcePan&&e.type==='pointerup') clickBoard(pointOnCanvas(e),e.altKey);
   if(!pointers.size) pinch=null;
   drag=null;delete canvas.dataset.dragging;
 }
 canvas.addEventListener('pointerup',endPointer);canvas.addEventListener('pointercancel',endPointer);
 canvas.addEventListener('lostpointercapture',endPointer);
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
-canvas.addEventListener('pointerleave',()=>{state.cursor=null;refreshStatus();if(state.measure.length===1)viewer.schedule();});
+canvas.addEventListener('pointerleave',()=>{state.cursor=null;state.snap=null;refreshStatus();if(state.measure.length||state.tool==='measure'||tools.cutting)viewer.schedule();});
 $('minimap').addEventListener('pointerdown',e=>{
   const el=$('minimap'),r=el.getBoundingClientRect();
   viewer.miniPan((e.clientX-r.left)*el.width/r.width,(e.clientY-r.top)*el.height/r.height);

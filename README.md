@@ -9,6 +9,7 @@ Extract `desktop/dist/Bareboard-WebView2-win-x64.zip` and run `Bareboard.exe`. K
 Build the package in PowerShell with Node.js 20 or newer.
 
 ```powershell
+npm ci
 .\desktop\build.ps1
 ```
 
@@ -21,14 +22,30 @@ Download the checked-in [standalone viewer](dist/index.html) and open it directl
 To rebuild after changing the source, use Node.js 20 or newer:
 
 ```sh
+npm ci
 npm run build
 ```
 
 Open the rebuilt `dist/index.html` in a browser, or run `npm start` to serve it on `http://127.0.0.1:4173`.
 
+## Inspection tools
+
+Open **Tools** in the inspector or use the shortcuts on the Board tab. Check layer assignments and import warnings first. Analysis uses the current board step, including hidden manufacturing layers. Snapping follows the visible layers.
+
+- **Measurements** (`M`) snaps to centres, edges, corners and intersections. Choose a mode for horizontal, vertical, centre-to-edge or minimum feature distance. Hold Alt for a free point. Esc cancels a pick. Completed dimensions can be removed individually and last until you change boards or steps.
+- **Components** searches reference designators and part numbers. Select a component, then a pin to locate it. **Nets** lists named nets and their pins when supplied by the export. You can also select artwork directly to highlight its component or net.
+- **Trace copper islands** in Nets estimates connectivity from plotted copper and hole geometry. It links layers at identified plated holes within their span. Missing plating data, small gaps, slots and incomplete geometry can affect the result. Inferred names come from matching net metadata at pads, drills and test points.
+- **Drill table** groups holes and slots by size, type, plating and span. Isolate holes, colour by diameter or step through individual hits. **Export CSV** saves the selected group or the filtered list, with locations in mm.
+- **Manufacturing checks** screens drawn trace widths, hole sizes and spacing, concentric rings, copper edge margins and mask webs. It also flags missing artwork and possible drill misalignment. Set limits in mm for your fabricator, or enter zero to disable a limit. Results list up to 1,000 locations per finding type. This screening cannot verify production readiness. For example, filled copper regions do not provide drawn trace widths.
+- **Cross-section** takes a line between two points or a cut through a selected hole. Horizontal distances follow the cut. Vertical spacing is schematic. Layer names, reported thicknesses and drill spans depend on the source data.
+- **Compare revisions** opens a separate file set or folder as B. Verify the suggested layer pairing and X/Y translation before comparing. There is no automatic rotation or mirroring. Green shows additions, red shows removals and grey shows unchanged artwork. Step through changes, switch A/B or flicker between revisions. Geometric comparison excludes text and approximates curves with a 0.002 mm target tolerance. Quick raster compares pixels at 1,800 pixels on the longer axis. Small changes may be missed. Drill moves within 1 mm are inferred from nearby unmatched hits.
+- **Export image** renders visible artwork or one layer to PNG at a requested pixel width or DPI. Choose the board or current view, background, grid, scale and dimensions. Images are limited to 64 megapixels and 16,384 pixels per side. Clipboard copying depends on browser permissions.
+
+Polygon analysis runs on demand in a separate worker and can be cancelled. Curves and compound geometry are approximated for analysis. The viewer and PNG export render from the original artwork. The offline bundle includes [Clipper](LICENSE-Boost.txt) and its [JSBN notice](LICENSE-JSBN.txt).
+
 ## Tests and benchmarks
 
-Run `npm ci` once to install the test-only Canvas implementation, then `npm test` to build and test the viewer. Commit the regenerated `dist/index.html` with source changes that affect the build. CI rebuilds it and checks that it matches the committed file.
+Run `npm ci` once to install the polygon library and test-only Canvas implementation, then `npm test` to build and test the viewer. Commit the regenerated `dist/index.html` with source changes that affect the build. CI rebuilds it and checks that it matches the committed file.
 
 `npm run bench` renders a synthetic IPC-2581 board with 1,000 identical pads. Pass file or directory paths to measure your own boards. Use `--loose` to skip subdirectories and archives inside a Gerber directory.
 

@@ -47,7 +47,7 @@ export class RenderQueue {
           .map(([i])=>{
             const layer=this.geometry.layers[i];
             if(!this.imported) return [i,layer];
-            const {features,layerProfile,...metadata}=layer;
+            const {features,layerProfile,featureIds,...metadata}=layer;
             return [i,metadata];
           });
         worker.postMessage(newLayers.length?{...request,newLayers}:request);

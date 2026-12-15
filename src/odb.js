@@ -24,7 +24,7 @@ function orient(fields,index) {
   return {angle:-(code>=8 ? (+fields[index+1]||0) : (code%4)*90),mx:code===9 || (code>=4&&code<=7)};
 }
 
-export function odbFeatures(source,fallback,custom,warn,drillTools) {
+export function odbFeatures(source,fallback,custom,warn,drillTools,ids) {
   const unit=unitOf(source,fallback);
   const features=[], symbols=new Map(), apertures=new Map(), strings=new Map();
   let padUsage,geometry;
@@ -54,9 +54,18 @@ export function odbFeatures(source,fallback,custom,warn,drillTools) {
     return ap;
   }
   for(const raw of source.split(/\r?\n/)) {
+    // Dense surface rings are usually pairs of coordinates with no attributes.
+    if(path&&raw.startsWith('OS ')&&!raw.includes(';')&&!raw.includes('\t')) {
+      const space=raw.indexOf(' ',3);
+      if(space>3) {
+        const p=er(raw.slice(3,space),raw.slice(space+1));
+        if(Number.isFinite(p[1])) {path.push(p);continue;}
+      }
+    }
     const separator=raw.indexOf(';');
-    const fields=(separator<0?raw:raw.slice(0,separator)).trim().split(/\s+/);
-    const [code,...a]=fields;
+    const a=(separator<0?raw:raw.slice(0,separator)).trim().split(/\s+/);
+    const code=a.shift();
+    if(ids&&(code==='P'||code==='L'||code==='A'||code==='S'||code==='T'||code==='B'||code==='BT')) ids.push(features.length);
     if (code.startsWith('$')) { symbols.set(code.slice(1),a); continue; }
     if(code.startsWith('@')) {
       if(a[0]==='.pad_usage') padUsage=code.slice(1);
@@ -172,9 +181,17 @@ export function parseODB(entries,root) {
       if(fs.length) step.layers.push(sheet('Board profile','Outline','',fs,'ODB++',{order:Infinity,source:path,profile:true,assignmentSource:'ODB++ profile'}));
     } else if(file==='components') {
       const fs=[], factor=unitOf(source,unit);
-      for(const row of source.matchAll(/^CMP\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)/gm)) {
-        const [x,y,a]=row.slice(2,5).map(Number), ref=row[6];
-        fs.push(flash(x*factor,y*factor,circle(.45),{component:ref}),label(x*factor+.4,y*factor,ref,.85,{angle:-a,component:ref}));
+      let part;
+      for(const row of source.matchAll(/^(CMP|TOP)\s+([^\r\n;]+)/gm)) {
+        const fields=row[2].trim().split(/\s+/);
+        if(row[1]==='TOP') {
+          if(part&&fields[7]) part.pins[fields[0]]=fields[7];
+          continue;
+        }
+        const [x,y,a]=fields.slice(1,4).map(Number),ref=fields[5];
+        if(!ref||!Number.isFinite(x+y)) {part=null;continue;}
+        part=flash(x*factor,y*factor,circle(.45),{component:ref,part:fields[6],pins:{}});
+        fs.push(part,label(x*factor+.4,y*factor,ref,.85,{angle:-a,component:ref}));
       }
       if(fs.length) step.layers.push(sheet(layer,'Components',layer.includes('bot')?'Bottom':'Top',fs,'ODB++',{
         order:metadata.get(layer)?.order,source:path,assignmentSource:'ODB++ component records',assignmentSideSource:'Layer name'
@@ -211,7 +228,9 @@ export function parseODB(entries,root) {
           if(number&&/^\d+$/.test(number)) drillTools.set(String(Number(number)),data);
         }
       }
-      const fs=odbFeatures(source,unit,custom,warn,drillTools);
+      const ids=contents.has('steps/'+name+'/eda/data')?[]:null;
+      const fs=odbFeatures(source,unit,custom,warn,drillTools,ids);
+      const featureIds=ids&&ids.length!==fs.length?ids.map((n,i)=>n===(ids[i+1]??fs.length)?-1:n):undefined;
       const span=kind==='Drill'?drillSpan(definition):'';
       if(span) {
         side=span==='Through'?'':span;
@@ -227,7 +246,7 @@ export function parseODB(entries,root) {
         const layerProfile=profileData?odbFeatures(profileData,unit,custom,warn).find(f=>f.type==='region'):undefined;
         const copperNumber=kind==='Copper'?copperRows.indexOf(definition.order)+1:0;
         step.layers.push(sheet(layer,kind,side,fs,'ODB++',{...definition,side,span,layerProfile,source:path,assignmentSource,assignmentSideSource,
-          copperNumber:copperNumber||undefined,
+          copperNumber:copperNumber||undefined,featureIds,
           assignmentUnassigned:kind==='Other'&&!matrixKind&&definition.context!=='MISC'}));
       }
     }
@@ -297,7 +316,8 @@ export function parseODB(entries,root) {
     rows.sort((a,b)=>a.order-b.order);
     const thickness=positiveLength(read(base+'attrlist'),'board_thickness',unit)||
       (!s.repeat.length?positiveLength(jobAttrs,'board_thickness',units):undefined);
-    return {name:s.name,layers:expand(s),stackup:{source:'ODB++ matrix',rows,thickness,copperCount:copperRows.length||undefined}};
+    return {name:s.name,layers:expand(s),eda:contents.get(base+'eda/data')?.slice(),
+      stackup:{source:'ODB++ matrix',rows,thickness,copperCount:copperRows.length||undefined}};
   }).filter(s=>s.layers.length);
   if(!boards.length) throw Error('No supported ODB++ layer geometry found');
   const initial=boards.find(s=>!used.has(s.name))||boards[0];

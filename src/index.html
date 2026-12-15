@@ -18,6 +18,7 @@
     <div class="top-actions">
       <button type="button" class="local-badge" data-action="privacy" aria-haspopup="dialog" aria-controls="dialog"><span data-icon="shield" aria-hidden="true"></span><span>Files never leave this device</span></button>
       <button type="button" class="button secondary help-button" data-action="help" title="Keyboard shortcuts and formats"><span data-icon="help" aria-hidden="true"></span><span>Help</span></button>
+      <button type="button" class="button secondary export-button" data-action="export" title="Export image" aria-label="Export image"><span data-icon="download" aria-hidden="true"></span><span>Export</span></button>
       <button type="button" class="button primary" data-action="open" title="Open files (Ctrl+O)"><span data-icon="upload" aria-hidden="true"></span><span>Open files</span><kbd>Ctrl O</kbd></button>
     </div>
   </header>
@@ -86,6 +87,7 @@
         <button type="button" data-action="board-tab" aria-controls="board-pane" aria-pressed="true">Board</button>
         <button type="button" data-action="stackup-tab" aria-controls="stackup-pane" aria-pressed="false">Stackup</button>
         <button type="button" data-action="feature-tab" aria-controls="feature-pane" aria-pressed="false">Feature</button>
+        <button type="button" data-action="tools-tab" aria-controls="tools-pane" aria-pressed="false">Tools</button>
       </div>
       <div class="inspector-content">
         <div id="board-pane">
@@ -100,9 +102,13 @@
           <div class="active-layer" id="active-layer"></div>
           <label class="opacity"><span>Opacity <output id="opacity-value">100%</output></span><input type="range" min="0" max="100" value="100" id="opacity" aria-label="Layer opacity"></label>
           <button type="button" class="button warnings-button" id="warnings-button" data-action="warnings" hidden><span data-icon="warning" aria-hidden="true"></span><span id="warning-count"></span><span data-icon="chevron" aria-hidden="true"></span></button>
+          <div class="section-rule"></div>
+          <h3 class="section-title">INSPECTION TOOLS</h3>
+          <div id="quick-tools" class="tool-links"></div>
         </div>
         <div id="stackup-pane" hidden></div>
         <div id="feature-pane" hidden></div>
+        <div id="tools-pane" hidden></div>
       </div>
     </aside>
   </main>

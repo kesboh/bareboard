@@ -14,5 +14,8 @@
   },
   "devDependencies": {
     "@napi-rs/canvas": "0.1.100"
+  },
+  "dependencies": {
+    "clipper-lib": "6.4.2"
   }
 }

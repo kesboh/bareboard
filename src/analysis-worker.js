@@ -1,0 +1,72 @@
+import {connectivity,checkBoard,section,comparePlots} from './analysis.js';
+import {Artwork} from './artwork.js';
+import {materialInverted} from './materials.js';
+import {featureBounds,boardBounds,union} from './model.js';
+import {shapePaths,asRegion} from './plots.js';
+import {placedItem} from './inspection.js';
+import {drillChanges} from './revisions.js';
+import {minimumPair} from './measure.js';
+
+function raster({a,b,profileA,profileB,shift}) {
+  const extent=(layer,p)=>p?union([...featureBounds(p)],layer.features.length?boardBounds([layer]):null):boardBounds([layer]);
+  const offset=extent(b,profileB).map((n,i)=>n+shift[i%2]);
+  const bounds=union([...extent(a,profileA)],offset);
+  const [x,y,right,top]=bounds;
+  const s=1800/Math.max(.01,right-x,top-y);
+  const w=Math.ceil((right-x)*s)+4,h=Math.ceil((top-y)*s)+4;
+  const make=()=>new OffscreenCanvas(w,h),art=new Artwork(make);
+  function coverage(layer,p,[dx,dy]) {
+    const c=make().getContext('2d');
+    c.setTransform(s,0,0,-s,2+(dx-x)*s,2+(top-dy)*s);
+    c.fillStyle=c.strokeStyle='#fff';
+    art.paintFeatures(c,layer.features,s,null);
+    if(materialInverted(layer)&&p) {
+      c.globalCompositeOperation='xor';art.applyRegion(c,p);
+    }
+    return c.getImageData(0,0,w,h).data;
+  }
+  const old=coverage(a,profileA,[0,0]),next=coverage(b,profileB,shift);
+  const canvases=[make(),make(),make()],images=canvases.map(c=>c.getContext('2d').createImageData(w,h));
+  const [diff,left,rightPixels]=images.map(image=>image.data);
+  const changes=new Map();
+  for(let i=3;i<old.length;i+=4) {
+    if(!old[i]&&!next[i]) continue;
+    const was=old[i]>=128,is=next[i]>=128;
+    if(was!==is) {
+      const col=Math.floor(i/4)%w,row=Math.floor(i/(4*w));
+      const k=[is,col>>5,row>>5].join('/');
+      if(!changes.has(k)) changes.set(k,{type:is?'Added':'Removed',bounds:[Infinity,Infinity,-Infinity,-Infinity]});
+      const px=x+(col-2)/s,py=top-(row-2)/s;
+      union(changes.get(k).bounds,[px,py-1/s,px+1/s,py]);
+    }
+    diff[i-3]=was===is?146:is?70:251;
+    diff[i-2]=was===is?146:is?230:96;
+    diff[i-1]=was===is?146:is?143:96;
+    diff[i]=Math.max(old[i],next[i]);
+    left[i-3]=left[i-2]=left[i-1]=205;left[i]=old[i];
+    rightPixels[i-3]=rightPixels[i-2]=rightPixels[i-1]=205;rightPixels[i]=next[i];
+  }
+  const bitmaps=canvases.map((canvas,i)=>{
+    canvas.getContext('2d').putImageData(images[i],0,0);
+    return canvas.transferToImageBitmap();
+  });
+  return {changes:[...changes.values()],resolution:1/s,bitmaps,rect:[x-2/s,top+2/s,w/s,h/s]};
+}
+
+function measurable(r) {
+  const ap=r.f.ap;
+  if(!ap?.features&&!ap?.hole&&!ap?.rectHole&&!ap?.squareHole) return r;
+  return placedItem(asRegion(shapePaths(r)),{});
+}
+globalThis.ClipperLib.Error=message=>{throw Error(message);};
+self.onmessage=({data})=>{
+  try {
+    const run={connectivity,checks:checkBoard,section,geometry:comparePlots,raster,
+      minimum:({first,second})=>minimumPair(measurable(first),measurable(second))};
+    const result=run[data.task](data,progress=>self.postMessage({progress}));
+    if(data.a?.kind==='Drill'&&data.b?.kind==='Drill') {
+      result.drills=drillChanges([data.a],[data.b],data.shift);
+    }
+    self.postMessage({result},result?.bitmaps||[]);
+  } catch(error) {self.postMessage({error:error.message||String(error)});}
+};

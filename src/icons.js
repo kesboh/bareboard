@@ -1,4 +1,9 @@
 const paths={
+  download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+  nets:'<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v6h5l4 3M9 6h9v6"/>',
+  holes:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
+  section:'<path d="M3 5h18v14H3zM3 10h18M3 14h18M10 3v18M14 3v18"/>',
+  revisions:'<path d="M4 11V4h7M4 4l8 8m8 1v7h-7m7 0-8-8M15 5h6m-3-3v6M3 18h6"/>',
   brand:'<path d="M3.7 8.1V3.7h4.4m7.8 0h4.4v4.4m0 7.8v4.4h-4.4m-7.8 0H3.7v-4.4"/>'+
     '<circle cx="12" cy="12" r="4.2"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
   folder:'<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',

@@ -1,0 +1,188 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+import Clip from 'clipper-lib';
+import {createCanvas,Path2D,loadImage} from '@napi-rs/canvas';
+import {circle,flash,rectangle,region,stroke,sheet} from '../src/model.js';
+import {Artwork} from '../src/artwork.js';
+import {catalog,items,drillCsv,attachNets} from '../src/inspection.js';
+import {distance,minimumPair,snapPoint,constrain} from '../src/measure.js';
+import {align,drillChanges,matchLayers} from '../src/revisions.js';
+import {exportCamera,density,exportPng} from '../src/export.js';
+import {parseODB} from '../src/odb.js';
+
+globalThis.ClipperLib=Clip;
+const {checkBoard,section,comparePlots,connectivity,rules}=await import('../src/analysis.js');
+const {insidePlot,plot}=await import('../src/plots.js');
+const layer=(features,side='Top',kind='Copper')=>({...sheet(side+' '+kind,kind,side,features,'Gerber'),visible:true,opacity:1});
+const hole=(x,y,d=.4,plating='Plated')=>flash(x,y,circle(d),{plating});
+const drills=features=>({...layer(features,'','Drill'),span:'Through'});
+const pad=(x,y,d=2)=>flash(x,y,circle(d));
+const profile=region([[[0,0],[20,0],[20,10],[0,10]]]);
+
+test('snaps to placed centres, edges, line intersections and orthogonal projections',()=>{
+  const viewer={view:{s:100},geometry:new Artwork(()=>null)};
+  const state={measure:[],layers:[layer([{type:'group',x:3,y:1,angle:90,scale:2,children:[pad(1,0)]},
+    stroke([[6,5],[10,5]],.3),stroke([[8,3],[8,7]],.3)])]};
+  const snap=(p,mode)=>snapPoint(viewer,state,p,mode);
+  assert.deepEqual(snap([3.01,3],'Centre').point,[3,3]);
+  assert.deepEqual(snap([4.98,3],'Edge').point,[5,3]);
+  assert.deepEqual(snap([8.04,5.04],'Auto').point,[8,5]);
+  assert.deepEqual(constrain([1,2],[3,4],'Horizontal'),[3,2]);
+  assert.deepEqual(constrain([1,2],[3,4],'Vertical'),[1,4]);
+  state.layers[0].visible=false;
+  assert.equal(snap([3,3],'Centre'),undefined);
+});
+
+test('a partial arc can be snapped at its centre outside its artwork bounds',()=>{
+  const viewer={view:{s:100},geometry:new Artwork(()=>null)};
+  const state={measure:[],layers:[layer([stroke([[5,0],[4,3,0,0,false]],.2)])]};
+  assert.deepEqual(snapPoint(viewer,state,[.01,0],'Centre').point,[0,0]);
+});
+
+test('minimum clearance respects radius, trace width, containment and rotated rectangles',()=>{
+  const [a,b,c,d]=[...items(layer([pad(0,0),stroke([[3,-3],[3,3]],.5),
+    flash(6,0,rectangle(2,4),{angle:90}),pad(.25,0,.1)]))];
+  assert.equal(distance(...minimumPair(a,b)),1.75);
+  assert.ok(Math.abs(distance(...minimumPair(b,c))-.75)<1e-8);
+  assert.equal(distance(...minimumPair(a,d)),0);
+});
+
+test('nested drills have world coordinates, scaled sizes and safe CSV fields',()=>{
+  const l=drills([{type:'group',x:5,y:0,scale:2,children:[{...hole(1,1),net:'=1+2',component:'U1',pin:'1'},pad(2,2)]}]);
+  const {holes,parts,nets,groups}=catalog([l]);
+  assert.deepEqual(holes[0].centre,[7,2]);
+  assert.equal(groups.length,2);
+  assert.equal(parts.get('U1')[0].diameter,.8);
+  assert.equal(nets.get('=1+2').length,1);
+  assert.ok(drillCsv(holes).includes('"\'=1+2"'));
+});
+
+test('ODB++ EDA feature IDs survive skipped records and identify component pins',()=>{
+  const entries={'matrix/matrix':'LAYER {\nTYPE=SIGNAL\nROW=1\nNAME=top\n}',
+    'steps/pcb/eda/data':'LYR top\nNET BAD\nFID C 0 0\nNET GND\nSNT TOP T 0 0\nFID C 0 1',
+    'steps/pcb/layers/top/features':'UNITS=MM\n$0 r500 M\nP 1 2 99 P 0 0\nP 4 2 0 P 0 0',
+    'steps/pcb/layers/comp_+_top/components':'CMP 0 4 2 0 N U1 Chip\nTOP 0 4 2 0 N 1 1 A1'};
+  const {boards}=parseODB(Object.entries(entries).map(([name,text])=>({name,data:Buffer.from(text)})),'');
+  attachNets(boards);attachNets(boards);
+  const {nets}=catalog(boards[0].layers);
+  assert.equal(nets.size,1);
+  const [r]=nets.get('GND');
+  assert.equal(r.info.component,'U1');assert.equal(r.info.pin,'A1');
+});
+
+test('connectivity uses final copper polarity, plating and drill spans',()=>{
+  const top=layer([stroke([[2,5],[18,5]],1),{...pad(10,5),clear:true}]);
+  const lower=layer([pad(2,5)],'Bottom');
+  const mid=layer([pad(2,5)],'Inner');
+  const plated=drills([hole(2,5)]);
+  const count=d=>connectivity({layers:[top,mid,lower,d],profile}).length;
+  assert.equal(count(plated),2);
+  assert.equal(count(drills([hole(2,5,.4,'Non-plated')])),4);
+  assert.equal(count({...plated,span:'Top',from:top.name,to:mid.name}),3);
+  const paths=plot(top,profile);
+  assert.ok(insidePlot([5,5],paths));
+  assert.ok(!insidePlot([10,5],paths));
+});
+
+test('a non-plated hole can sever a drawn trace',()=>{
+  const top=layer([stroke([[1,2],[8,2]],.3)]);
+  assert.equal(connectivity({layers:[top,drills([hole(4,2,.7,'Non-plated')])],profile}).length,2);
+});
+
+test('unit conversion roundoff at the configured minimum does not trigger a finding',()=>{
+  const top=layer([stroke([[1,2],[8,2]],.1-1e-12)]);
+  const mask=layer([pad(5,5),pad(7.1,5)],'Top','Solder mask');
+  assert.equal(checkBoard({layers:[top,mask,drills([hole(3,4,.2-1e-12)])],profile}).total,0);
+});
+
+test('sanity checks report undersized features, missing layers and adjacent openings',()=>{
+  const top=layer([stroke([[.05,2],[.05,3]],.08),pad(2,5,.2)]);
+  const mask=layer([pad(5,5),pad(7.05,5)],'Top','Solder mask');
+  const d=drills([hole(2,5,.15),hole(2.3,5,.2)]);
+  const {findings}=checkBoard({layers:[top,mask,d],profile,declared:2});
+  for(const name of ['Small concentric ring','Small hole or slot','Narrow drawn trace','Drill spacing','Thin mask web','Copper inside edge margin','Missing copper artwork']) {
+    assert.ok(findings.some(r=>r.name===name),name);
+  }
+  const zero=Object.fromEntries(Object.keys(rules).map(k=>[k,0]));
+  assert.equal(checkBoard({layers:[top,mask,d],profile,limits:zero}).total,0);
+});
+
+test('section through a via cuts only the drill span and preserves plane clearances',()=>{
+  const top=layer([pad(5,5)]),middle=layer([pad(5,5)],'Inner'),bottom={...layer([pad(5,5)],'Bottom'),negative:true};
+  const d={...drills([hole(5,5)]),span:'Top',from:top.name,to:middle.name};
+  const result=section({layers:[top,middle,bottom,d],profile,a:[0,5],b:[10,5]});
+  assert.equal(result.holes[0].first,0);assert.equal(result.holes[0].last,1);
+  assert.equal(result.rows[2].intervals.length,2);
+  assert.ok(Math.abs(result.rows[0].intervals[0][0]-4)<.003);
+  assert.ok(Math.abs(result.holes[0].ranges[0][1]-5.2)<.003);
+});
+
+test('revision matching, translation, drill moves and vector differences',()=>{
+  const a=layer([pad(5,4)]),b=layer([pad(7,5)]);
+  const da=drills([hole(1,1),hole(5,1),hole(1,6),hole(7,2),hole(10,4)]);
+  const db=drills([hole(3,2),hole(7,2),hole(3,7),hole(9,3,.7),hole(12.1,5)]);
+  assert.deepEqual(matchLayers([a,da],[db,b]),[[a,b],[da,db]]);
+  const {shift}=align([da],[db]);
+  assert.deepEqual(shift,[-2,-1]);
+  const changes=drillChanges([da],[db],shift);
+  assert.equal(changes.length,2);
+  assert.match(changes[0].type,/Diameter/);assert.match(changes[1].type,/Moved/);
+  assert.equal(comparePlots({a,b,shift}).changes.length,0);
+  const out=comparePlots({a,b,shift:[0,0]});
+  assert.deepEqual(out.changes.map(r=>r.type),['Added','Removed']);
+});
+
+test('export fits physical DPI or viewport, respects flip, bounds size and writes PNG density',async()=>{
+  const v={bounds:[0,0,25.4,12.7],width:300,height:200,view:{x:4,y:9,s:10,flip:true}};
+  const cam=exportCamera(v,'Board',600,'DPI');
+  assert.deepEqual([cam.width,cam.height,cam.flip],[600,300,true]);
+  assert.equal(exportCamera(v,'View',1500,'Width (px)').height,1000);
+  assert.throws(()=>exportCamera(v,'Board',40000,'Width (px)'));
+  const blob=await density(new Blob([createCanvas(4,4).toBuffer('image/png')]),600);
+  const bytes=Buffer.from(await blob.arrayBuffer());
+  assert.equal(bytes.readUInt32BE(bytes.indexOf('pHYs')+4),23622);
+});
+
+test('transparent PNG preserves the artwork across a tile boundary',async t=>{
+  const canvas=()=>{
+    const c=createCanvas(1,1);
+    c.toBlob=fn=>fn(new Blob([c.toBuffer('image/png')]));
+    return c;
+  };
+  globalThis.document={createElement:canvas};
+  globalThis.requestAnimationFrame=setImmediate;
+  globalThis.Path2D=Path2D;
+  t.after(()=>{delete globalThis.document;delete globalThis.requestAnimationFrame;delete globalThis.Path2D;});
+  const top={...layer([flash(10,5,rectangle(6,2))]),color:'#00ff00',index:0};
+  const state={layers:[top],board:{},dimensions:[],units:'mm'};
+  const viewer={bounds:[0,0,20,10],view:{flip:false}};
+  const cam=exportCamera(viewer,'Board',2048,'Width (px)');
+  const blob=await exportPng(state,viewer,cam,{layer:top},new AbortController().signal);
+  const img=await loadImage(Buffer.from(await blob.arrayBuffer()));
+  const c=createCanvas(img.width,img.height).getContext('2d');
+  c.drawImage(img,0,0);
+  assert.deepEqual([img.width,img.height],[2048,1024]);
+  assert.equal(c.getImageData(5,5,1,1).data[3],0);
+  for(const x of [1022,1023,1024,1025]) assert.equal(c.getImageData(x,512,1,1).data[3],255);
+});
+
+test('offline analysis worker handles vector and raster differences without changing base artwork',async()=>{
+  const html=await readFile(new URL('../dist/index.html',import.meta.url),'utf8');
+  const source=/<script type="text\/plain" id="analysis-source">([\s\S]*?)<\/script>/.exec(html)[1];
+  const messages=[];
+  class OffscreenCanvas {
+    constructor(w,h){const c=createCanvas(w,h);c.transferToImageBitmap=()=>c;return c;}
+  }
+  const scope={navigator:{userAgent:'Chrome',appName:'Netscape'},OffscreenCanvas,Path2D,postMessage:m=>messages.push(m)};
+  scope.self=scope;vm.runInNewContext(source,scope);
+  const a=layer([pad(1,1)]),b=layer([pad(4,4)]);
+  for(const task of ['geometry','raster']) {
+    scope.onmessage({data:{task,a,b,profileA:profile,profileB:profile,shift:[0,0]}});
+    const {result,error}=messages.pop();
+    assert.equal(error,undefined);
+    assert.ok(result.changes.some(r=>r.type==='Added'));
+    assert.ok(result.changes.some(r=>r.type==='Removed'));
+  }
+});

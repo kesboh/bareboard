@@ -229,6 +229,7 @@ export class Viewer {
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#191919';ctx.fillRect(0,0,width,height);
     ctx.lineWidth=1;this.grid(ctx,st);
     this.drawArtwork(st);
+    st.decorate?.(this);
     if(st.selection) {
       const b=st.selection.bounds;
       if(b?.every(Number.isFinite)) {
@@ -243,8 +244,10 @@ export class Viewer {
   overlays(st) {
     const {ctx,dpr}=this;
     ctx.setTransform(dpr,0,0,dpr,0,0);
-    if(st.measure.length) {
-      const [a,end]=st.measure,b=end||st.cursor;
+    const completed=st.dimensions?.length||0;
+    for(let i=0;i<completed+(st.measure.length?1:0);i++) {
+      const measure=i===completed?st.measure:st.dimensions[i];
+      const [a,end]=measure,b=end||st.snap?.point||st.cursor;
       const [x,y]=this.screen(...a);
       ctx.strokeStyle=ctx.fillStyle=overlayAccent;
       ctx.lineWidth=1.5;
@@ -263,6 +266,15 @@ export class Viewer {
       }
       ctx.beginPath();ctx.arc(x,y,3.4,0,TAU);ctx.fill();
     }
+    if(st.snap) {
+      const [x,y]=this.screen(...st.snap.point);
+      ctx.strokeStyle='#7af1d1';ctx.lineWidth=1.5;
+      ctx.strokeRect(x-5,y-5,10,10);
+      ctx.font='12px Segoe UI, sans-serif';
+      ctx.fillStyle='#161918';ctx.fillRect(x+10,y-21,ctx.measureText(st.snap.type).width+12,19);
+      ctx.fillStyle='#7af1d1';ctx.fillText(st.snap.type,x+16,y-7);
+    }
+    if(st.hideScale) return;
     const pixelLimit=this.width<590?75:110, unit=st.units==='in'?25.4:1;
     const value=pixelLimit/this.view.s/unit, exp=10**Math.floor(Math.log10(value));
     const n=([5,2,1].find(v=>v*exp<=value)||1)*exp, w=n*this.view.s*unit;

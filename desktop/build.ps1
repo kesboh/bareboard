@@ -70,7 +70,8 @@ try {
     Copy-Item -LiteralPath $linked -Destination $exe
     Copy-Item -LiteralPath (Join-Path $sdk 'build/native/x64/WebView2Loader.dll') -Destination $loader
     $licenseText = Get-Content -Raw -LiteralPath @(
-        (Join-Path $PSScriptRoot '../LICENSE'), (Join-Path $sdk 'LICENSE.txt'), (Join-Path $sdk 'NOTICE.txt'))
+        (Join-Path $PSScriptRoot '../LICENSE'), (Join-Path $PSScriptRoot '../LICENSE-Boost.txt'),
+        (Join-Path $PSScriptRoot '../LICENSE-JSBN.txt'), (Join-Path $sdk 'LICENSE.txt'), (Join-Path $sdk 'NOTICE.txt'))
     Set-Content -Encoding UTF8 -LiteralPath $notices -Value ($licenseText -join "`r`n")
     $zip = Join-Path $dist 'Bareboard-WebView2-win-x64.zip'
     Compress-Archive -LiteralPath $exe, $loader, $notices -DestinationPath $zip -Force

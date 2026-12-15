@@ -34,11 +34,17 @@ const [license,template,css,app,worker,renderWorker]=await Promise.all([
   read('../LICENSE'),read('index.html'),read('styles.css'),bundle('main.js'),bundle('worker.js'),bundle('render-worker.js')
 ]);
 const safeCode=code=>code.replace(/<\/script/gi,'<\\/script');
+const analysis=await bundle('analysis-worker.js');
+const clipping=await read('../node_modules/clipper-lib/clipper.js');
+const notices=await Promise.all(['../LICENSE-Boost.txt','../LICENSE-JSBN.txt'].map(read));
+const analysisSource=notices.map(s=>s.split('\n').map(line=>'// '+line.trimEnd()).join('\n')).join('\n')+
+  '\n'+clipping+'\n'+analysis;
 const inlineApp=safeCode(app),inlineWorker=safeCode(worker);
 const html=template
   .replace('<!doctype html>',()=> '<!doctype html>\n<!--\n'+license.trimEnd()+'\n-->')
   .replace("script-src 'self' 'unsafe-inline';",()=> 'script-src '+hash(inlineApp)+';')
   .replace('<link rel="stylesheet" href="./styles.css">',()=>'<style>\n'+css+'</style>')
+  .replace('</body>',()=>'<script type="text/plain" id="analysis-source">'+safeCode(analysisSource).replace(/[ \t]+$/gm,'')+'</script>\n</body>')
   .replace('<script type="module" src="./main.js"></script>',()=>'<script type="text/plain" id="worker-source">'+inlineWorker+'</script>\n<script type="text/plain" id="render-worker-source">'+safeCode(renderWorker)+'</script>\n<script>'+inlineApp+'</script>');
 await mkdir(output,{recursive:true});
 await writeFile(new URL('index.html',output),html,'utf8');
