@@ -1,5 +1,5 @@
 import {decode} from './archive.js';
-import {circle, diagnostics, flash, label, layerType, rectangle, region, sheet, stroke} from './model.js';
+import {circle, diagnostics, flash, label, layerType, rectangle, region, sheet, stroke, emptyBounds, union} from './model.js';
 
 function kv(source,key) {
   return new RegExp('^[ \\t]*'+key+'[ \\t]*=[ \\t]*([^\\r\\n]*)','im').exec(source)?.[1].trim();
@@ -185,7 +185,11 @@ export function parseODB(entries,root) {
       for(const row of source.matchAll(/^(CMP|TOP)\s+([^\r\n;]+)/gm)) {
         const fields=row[2].trim().split(/\s+/);
         if(row[1]==='TOP') {
-          if(part&&fields[7]) part.pins[fields[0]]=fields[7];
+          if(!part) continue;
+          if(fields[7]) part.pins[fields[0]]=fields[7];
+          // Pin positions are in step coordinates even when EDA feature links are absent.
+          const x=fields[1]*factor,y=fields[2]*factor;
+          if(Number.isFinite(x+y)) union(part.pinBounds??=emptyBounds(),[x,y,x,y]);
           continue;
         }
         const [x,y,a]=fields.slice(1,4).map(Number),ref=fields[5];
@@ -281,7 +285,7 @@ export function parseODB(entries,root) {
         const features=layers.get(childLayer.name).features;
         const children=datumX||datumY?[{type:'group',x:-datumX,y:-datumY,children:childLayer.features}]:childLayer.features;
         for(let i=0;i<nx;i++) for(let j=0;j<ny;j++) features.push({
-          type:'group',children,x:(x+i*dx)*unit,y:(y+j*dy)*unit,angle,mx,
+          type:'group',children,x:(x+i*dx)*unit,y:(y+j*dy)*unit,angle,mx,repeat:true,
           // Keep the child outline visible. Only the parent profile defines
           // the panel body when supplied, otherwise inherit child profiles.
           outlineOnly:hasProfile&&childLayer.profile

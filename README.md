@@ -30,10 +30,11 @@ Open the rebuilt `dist/index.html` in a browser, or run `npm start` to serve it 
 
 ## Inspection tools
 
-Open **Tools** in the inspector or use the shortcuts on the Board tab. Check layer assignments and import warnings first. Analysis uses the current board step, including hidden manufacturing layers. Snapping follows the visible layers.
+Open **Tools** in the inspector. Check layer assignments and import warnings first. Analysis uses the current board step, including hidden manufacturing layers. Snapping follows the visible layers.
 
 - **Measurements** (`M`) snaps to centres, edges, corners and intersections. Choose a mode for horizontal, vertical, centre-to-edge or minimum feature distance. Hold Alt for a free point. Esc cancels a pick. Completed dimensions can be removed individually and last until you change boards or steps.
-- **Components** searches reference designators and part numbers. Select a component, then a pin to locate it. **Nets** lists named nets and their pins when supplied by the export. You can also select artwork directly to highlight its component or net.
+- **Components** lets you click a pad or the space between pads to inspect a footprint without changing the view. An identified feature takes priority over the estimated footprint bounds. Click empty space to clear the selection. You can also search by reference or part number and choose a result to zoom in, then select a pin to locate it. Picking requires component metadata in the export.
+- **Nets** lists named nets and their pins when supplied by the export. You can also select artwork directly to highlight its component or net.
 - **Trace copper islands** in Nets estimates connectivity from plotted copper and hole geometry. It links layers at identified plated holes within their span. Missing plating data, small gaps, slots and incomplete geometry can affect the result. Inferred names come from matching net metadata at pads, drills and test points.
 - **Drill table** groups holes and slots by size, type, plating and span. Isolate holes, colour by diameter or step through individual hits. **Export CSV** saves the selected group or the filtered list, with locations in mm.
 - **Manufacturing checks** screens drawn trace widths, hole sizes and spacing, concentric rings, copper edge margins and mask webs. It also flags missing artwork and possible drill misalignment. Set limits in mm for your fabricator, or enter zero to disable a limit. Results list up to 1,000 locations per finding type. This screening cannot verify production readiness. For example, filled copper regions do not provide drawn trace widths.

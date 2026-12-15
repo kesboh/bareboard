@@ -6,7 +6,7 @@ import Clip from 'clipper-lib';
 import {createCanvas,Path2D,loadImage} from '@napi-rs/canvas';
 import {circle,flash,rectangle,region,stroke,sheet} from '../src/model.js';
 import {Artwork} from '../src/artwork.js';
-import {catalog,items,drillCsv,attachNets} from '../src/inspection.js';
+import {catalog,items,drillCsv,attachNets,componentPicker} from '../src/inspection.js';
 import {distance,minimumPair,snapPoint,constrain} from '../src/measure.js';
 import {align,drillChanges,matchLayers} from '../src/revisions.js';
 import {exportCamera,density,exportPng} from '../src/export.js';
@@ -70,6 +70,58 @@ test('ODB++ EDA feature IDs survive skipped records and identify component pins'
   assert.equal(nets.size,1);
   const [r]=nets.get('GND');
   assert.equal(r.info.component,'U1');assert.equal(r.info.pin,'A1');
+});
+
+test('component picks cover BGA gaps, prioritise direct hits and ignore remote labels',()=>{
+  const pads=[[1,1],[1,9],[9,1],[9,9]].map(([x,y])=>({...pad(x,y,1),component:'U1'}));
+  const label={type:'text',text:'U1',x:20,y:5,h:1,component:'U1'};
+  const top=layer([...pads,label,{...pad(5,5),component:'R1'}]);
+  const state={layers:[top],viewSide:'Top'};
+  const pick=componentPicker(catalog(state.layers).parts);
+  assert.equal(pick([3,5],state).name,'U1');
+  assert.equal(pick([5,5],state).name,'R1');
+  const hit={info:{component:'U1'},parents:[],layer:top};
+  assert.equal(pick([5,5],state,hit).name,'U1');
+  assert.equal(pick([15,5],state),undefined);
+  assert.equal(pick([20,5],state,hit).name,'U1');
+  top.opacity=0;
+  assert.equal(pick([3,5],state),undefined);
+});
+
+test('component picks follow visible faces, solo layers and individual repeated copies',()=>{
+  const group=x=>({type:'group',repeat:true,x,y:0,angle:90,children:[1,5].map(u=>({
+    type:'group',x:u,y:0,component:'U1',children:[pad(0,0,1)]}))});
+  const top=layer([group(2),group(22)]);
+  const bottom=layer([{...pad(2,3),component:'C1'}],'Bottom');
+  const state={layers:[top,bottom],viewSide:'All'};
+  const pick=componentPicker(catalog(state.layers).parts);
+  assert.equal(pick([2,3],state).name,'U1');
+  assert.equal(pick([12,3],state),undefined);
+  const copy=pick([22,3],state);
+  assert.equal(copy.members.length,2);
+  assert.equal(copy.members[0].parents[1].x,22);
+  state.viewSide='Bottom';
+  assert.equal(pick([2,3],state).name,'C1');
+  state.solo=true;state.active=top;
+  assert.equal(pick([2,3],state).name,'U1');
+  state.solo=false;bottom.visible=false;
+  assert.equal(pick([2,3],state).name,'U1');
+});
+
+test('hidden ODB++ placement pins allow board picking without EDA feature links',()=>{
+  const entries={'matrix/matrix':'LAYER {\nTYPE=SIGNAL\nROW=1\nNAME=top\n}',
+    'steps/pcb/layers/top/features':'UNITS=MM\n$0 r500 M\nP 1 2 0 P 0 0',
+    'steps/pcb/layers/comp_+_top/components':'UNITS=MM\nCMP 0 5 5 0 N U1 BGA\nTOP 0 1 2 0 N 1 1 A1\nTOP 1 9 8 0 N 2 1 J9'};
+  const {boards}=parseODB(Object.entries(entries).map(([name,text])=>({name,data:Buffer.from(text)})),'');
+  const layers=boards[0].layers;
+  const top=layers.find(l=>l.kind==='Copper');
+  Object.assign(top,{visible:true,opacity:1,side:'Top'});
+  const pick=componentPicker(catalog(layers).parts);
+  const state={layers,viewSide:'Top'};
+  assert.equal(pick([2,3],state).name,'U1');
+  assert.equal(pick([11,3],state),undefined);
+  top.visible=false;
+  assert.equal(pick([2,3],state),undefined);
 });
 
 test('connectivity uses final copper polarity, plating and drill spans',()=>{

@@ -27,7 +27,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-38INUoG8a5L7BchFNtTjp6Tx1DpfM4CdtY9YFhhnvdY='; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fcqTA2ey5N3AjzuZxyNAgVyTlkcOLO1G/LpFex9snZw='; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
 <meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
@@ -217,7 +217,7 @@ kbd{font:10px var(--mono);border:1px solid var(--border-strong);border-radius:3p
 .tool-detail:not(:empty){padding:10px;background:var(--panel-deep);border:1px solid var(--accent-border);border-radius:6px}
 .tool-detail:empty,.tool-list:empty,.revision-output:empty{display:none}
 .tool-list{gap:4px}
-.tool-list .tool-list,.tool-detail .tool-list{max-height:225px;overflow-y:auto;scrollbar-width:thin}
+.tool-list .tool-list,.tool-detail .tool-list{max-height:225px;overflow-y:auto;scrollbar-width:thin;grid-auto-rows:max-content}
 .limit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .revision-output{border-top:1px solid var(--line);padding-top:10px}
 .added{color:#55e69a}.removed{color:#ff8484}
@@ -384,9 +384,6 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
           <div class="active-layer" id="active-layer"></div>
           <label class="opacity"><span>Opacity <output id="opacity-value">100%</output></span><input type="range" min="0" max="100" value="100" id="opacity" aria-label="Layer opacity"></label>
           <button type="button" class="button warnings-button" id="warnings-button" data-action="warnings" hidden><span data-icon="warning" aria-hidden="true"></span><span id="warning-count"></span><span data-icon="chevron" aria-hidden="true"></span></button>
-          <div class="section-rule"></div>
-          <h3 class="section-title">INSPECTION TOOLS</h3>
-          <div id="quick-tools" class="tool-links"></div>
         </div>
         <div id="stackup-pane" hidden></div>
         <div id="feature-pane" hidden></div>
@@ -846,7 +843,7 @@ function parseGerber(source,name,jobAttributes={}) {
   function endRepeat() {
     if (!repeat) return;
     for(let x=0;x<repeat.x;x++) for(let y=0;y<repeat.y;y++) {
-      features.push(group(repeat.features,x*repeat.i,y*repeat.j));
+      features.push(group(repeat.features,x*repeat.i,y*repeat.j,{repeat:true}));
     }
     repeat=null;
   }
@@ -1152,7 +1149,7 @@ return {parseDrill,parseNetlist};
 
 const module_odb_js = (()=>{
 const {decode} = module_archive_js;
-const {circle, diagnostics, flash, label, layerType, rectangle, region, sheet, stroke} = module_model_js;
+const {circle, diagnostics, flash, label, layerType, rectangle, region, sheet, stroke, emptyBounds, union} = module_model_js;
 
 function kv(source,key) {
   return new RegExp('^[ \\t]*'+key+'[ \\t]*=[ \\t]*([^\\r\\n]*)','im').exec(source)?.[1].trim();
@@ -1338,7 +1335,11 @@ function parseODB(entries,root) {
       for(const row of source.matchAll(/^(CMP|TOP)\s+([^\r\n;]+)/gm)) {
         const fields=row[2].trim().split(/\s+/);
         if(row[1]==='TOP') {
-          if(part&&fields[7]) part.pins[fields[0]]=fields[7];
+          if(!part) continue;
+          if(fields[7]) part.pins[fields[0]]=fields[7];
+          // Pin positions are in step coordinates even when EDA feature links are absent.
+          const x=fields[1]*factor,y=fields[2]*factor;
+          if(Number.isFinite(x+y)) union(part.pinBounds??=emptyBounds(),[x,y,x,y]);
           continue;
         }
         const [x,y,a]=fields.slice(1,4).map(Number),ref=fields[5];
@@ -1434,7 +1435,7 @@ function parseODB(entries,root) {
         const features=layers.get(childLayer.name).features;
         const children=datumX||datumY?[{type:'group',x:-datumX,y:-datumY,children:childLayer.features}]:childLayer.features;
         for(let i=0;i<nx;i++) for(let j=0;j<ny;j++) features.push({
-          type:'group',children,x:(x+i*dx)*unit,y:(y+j*dy)*unit,angle,mx,
+          type:'group',children,x:(x+i*dx)*unit,y:(y+j*dy)*unit,angle,mx,repeat:true,
           // Keep the child outline visible. Only the parent profile defines
           // the panel body when supplied, otherwise inherit child profiles.
           outlineOnly:hasProfile&&childLayer.profile
@@ -5276,6 +5277,59 @@ function artworkOf({f,parents}) {
     f.clear?{...f,clear:false}:f);
 }
 
+// A reference can occur in several panel copies. Group only repeat transforms,
+// since other groups can represent individual pads within a single footprint.
+function placementKey(parents) {
+  return parents.filter(g=>g.repeat).map(g=>[g.x,g.y,g.angle||0,!!g.mx,!!g.my,g.scale??1].join(',')).join('/');
+}
+
+function componentPicker(parts) {
+  const placements=[];
+  for(const [name,records] of parts) {
+    const copies=new Map();
+    for(const r of records) {
+      const key=placementKey(r.parents);
+      let part=copies.get(key);
+      if(!part) {
+        part={name,key,members:[],layers:new Map(),bounds:emptyBounds()};
+        copies.set(key,part);placements.push(part);
+      }
+      part.members.push(r);
+      // A reference label can be well outside the package. It is only a
+      // target when directly hit, never part of the space between pads.
+      if(r.f.type==='text') continue;
+      let box=part.layers.get(r.layer);
+      if(!box) {box=emptyBounds();part.layers.set(r.layer,box);}
+      union(box,r.bounds);
+      if(r.f.pinBounds) union(box,r.parents.reduce(transformedBounds,r.f.pinBounds));
+      union(part.bounds,box);
+    }
+  }
+  return ([x,y],state,hit)=>{
+    const direct=hit?.info.component;
+    const key=direct&&placementKey(hit.parents);
+    const visible=new Set(state.layers.filter(l=>l.opacity>0&&(state.solo?state.active===l:l.visible)));
+    const faces=new Set([...visible].filter(l=>['Copper','Paste','Solder mask','Silkscreen'].includes(l.kind)).map(l=>l.side));
+    const face=state.viewSide==='Bottom'?'Bottom':'Top';
+    let best,area=Infinity,rank=-1;
+    for(const part of placements) {
+      if(direct===part.name&&key===part.key&&visible.has(hit.layer)) return part;
+      const [left,bottom,right,top]=part.bounds;
+      if(x<left||x>right||y<bottom||y>top) continue;
+      for(const [layer,[l,b,r,t]] of part.layers) {
+        if(x<l||x>r||y<b||y>t) continue;
+        // Placement markers are normally hidden. Use their pin extents on
+        // the displayed face, even if the artwork has no component IDs.
+        if(!visible.has(layer)&&!(layer.kind==='Components'&&faces.has(layer.side))) continue;
+        const priority=layer.side===face?2:layer.side?1:0;
+        const size=(right-left)*(top-bottom);
+        if(priority>rank||priority===rank&&size<area) {best=part;rank=priority;area=size;}
+      }
+    }
+    return best;
+  };
+}
+
 // EDA feature IDs index the raw records, including unsupported symbols.
 // The lookup runs once, when inspection first needs electrical metadata.
 function attachNets(boards) {
@@ -5347,7 +5401,7 @@ function drillCsv(holes) {
       r.info.net,r.info.component,r.info.pin].map(quote).join(','))].join('\r\n');
 }
 
-return {placedItem,items,worldPoint,boundsOf,artworkOf,attachNets,catalog,drillCsv};
+return {placedItem,items,worldPoint,boundsOf,artworkOf,componentPicker,attachNets,catalog,drillCsv};
 })();
 
 const module_measure_js = (()=>{
@@ -5885,7 +5939,7 @@ return {revisionPanel,sectionView};
 
 const module_tools_js = (()=>{
 const {element,note,row,button,choice,field,number,toggle,result,list} = module_controls_js;
-const {catalog,artworkOf,boundsOf,drillCsv,attachNets} = module_inspection_js;
+const {catalog,artworkOf,boundsOf,drillCsv,attachNets,componentPicker} = module_inspection_js;
 const {snapPoint,constrain,distance} = module_measure_js;
 const {featureBounds,emptyBounds,union} = module_model_js;
 const {saveBlob,exportCamera,exportPng} = module_export_js;
@@ -5906,7 +5960,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,openDial
   const pane=document.getElementById('tools-pane'),dialog=document.getElementById('dialog');
   const content=element('div','tool-content');
   let current='',index,worker,overlay,first,mode='Auto',sectionStart,cutting=false;
-  let connections=null,findings=null,revision={},dispose,sectionResult;
+  let connections=null,findings=null,revision={},dispose,sectionResult,pickPart;
   const format=v=>state.units==='in'?(v/25.4).toFixed(4)+' in':size(v);
   const data=()=>{attachNets(state.board.boards);return index??=catalog(state.layers);};
   const sources=()=>({layers:state.layers,profile:viewer.profile});
@@ -5987,7 +6041,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,openDial
     current='';state.tool='select';
   }
   function leave() {
-    cancel();dispose?.();dispose=null;clearOverlay();
+    cancel();dispose?.();dispose=null;pickPart=null;clearOverlay();
     state.snap=null;state.measure=[];first=sectionStart=null;cutting=false;
     if(state.tool==='measure') state.tool='select';
   }
@@ -6033,15 +6087,28 @@ function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,openDial
     const rows=element('div','tool-list'),detail=element('div','tool-detail');
     const all=grouped(parts?model.parts:model.nets);
     const count=element('p','inspection-note');
+    if(parts&&all.length) body.append(note('Click a footprint on the board to inspect it, or choose a component below to zoom in.'));
     body.append(search,count,detail,rows);
-    function select(name,members) {
+    function clear() {detail.replaceChildren();clearOverlay();}
+    if(parts) {
+      const pick=componentPicker(model.parts);
+      pickPart=p=>{
+        const target=p&&pick(viewer.world(...p),state,viewer.hit(...p));
+        if(!target) return clear();
+        select(target.name,target.members,target.bounds);
+        if(matchMedia('(max-width:850px)').matches) document.querySelector('.workspace').classList.add('inspector-overlay');
+        pane.parentElement.scrollTop=0;
+      };
+    }
+    function select(name,members,pickedBounds) {
       const part=members.find(r=>r.layer.kind==='Components'&&r.f.part);
       const top=members.find(r=>r.layer.kind==='Components'&&r.layer.side)||members.find(r=>r.layer.kind==='Silkscreen')||members[0];
-      if(parts&&['Top','Bottom'].includes(top.layer.side)&&state.viewSide!==top.layer.side) changeSide(top.layer.side);
-      const bounds=boundsOf(members);
-      highlight([[accent,members.map(artworkOf)]],.74,parts?bounds:null);
-      focus(bounds,parts?4:2);
-      detail.replaceChildren(row(element('strong',null,name),link('Clear',()=>{detail.replaceChildren();clearOverlay();})));
+      if(!pickedBounds&&parts&&['Top','Bottom'].includes(top.layer.side)&&state.viewSide!==top.layer.side) changeSide(top.layer.side);
+      const bounds=pickedBounds?.every(Number.isFinite)?pickedBounds:boundsOf(members);
+      const artwork=parts?members.filter(r=>r.layer.kind!=='Components'&&r.f.type!=='text'):members;
+      highlight([[accent,(artwork.length?artwork:members).map(artworkOf)]],pickedBounds ? .45 : .74,parts?bounds:null);
+      if(!pickedBounds) focus(bounds,parts?4:2);
+      detail.replaceChildren(row(element('strong',null,name),link('Clear',clear)));
       if(part) detail.append(note(part.f.part));
       const pins=new Map();
       for(const r of members) {
@@ -6176,6 +6243,10 @@ function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,openDial
     viewer.schedule();
   }
   function clicked(p,alt) {
+    if(pickPart) {
+      viewer.canvas.focus({preventScroll:true});
+      pickPart(p);return true;
+    }
     if(state.tool!=='measure'&&!cutting) return false;
     if(worker) return true;
     const point=viewer.world(...p);pointer(point,alt);
@@ -6311,12 +6382,10 @@ function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,openDial
       },'tool-result'));
     }
   }
-  const quick=menu();
-  document.getElementById('quick-tools').replaceWith(quick);
   content.append(status,body);pane.append(content);
   return {open,reset,leave,pointer,clicked,featureActions,exportDialog,
     prepare:()=>attachNets(state.board.boards),
-    cancelPoint(){state.snap=null;first=sectionStart=null;cutting=false;clearOverlay();},
+    cancelPoint(){state.snap=null;first=sectionStart=null;cutting=false;if(pickPart) pickPart();else clearOverlay();},
     get cutting(){return cutting;},
     get picking(){return !!first;},
     get active(){return current;},
@@ -15232,6 +15301,59 @@ function artworkOf({f,parents}) {
     f.clear?{...f,clear:false}:f);
 }
 
+// A reference can occur in several panel copies. Group only repeat transforms,
+// since other groups can represent individual pads within a single footprint.
+function placementKey(parents) {
+  return parents.filter(g=>g.repeat).map(g=>[g.x,g.y,g.angle||0,!!g.mx,!!g.my,g.scale??1].join(',')).join('/');
+}
+
+function componentPicker(parts) {
+  const placements=[];
+  for(const [name,records] of parts) {
+    const copies=new Map();
+    for(const r of records) {
+      const key=placementKey(r.parents);
+      let part=copies.get(key);
+      if(!part) {
+        part={name,key,members:[],layers:new Map(),bounds:emptyBounds()};
+        copies.set(key,part);placements.push(part);
+      }
+      part.members.push(r);
+      // A reference label can be well outside the package. It is only a
+      // target when directly hit, never part of the space between pads.
+      if(r.f.type==='text') continue;
+      let box=part.layers.get(r.layer);
+      if(!box) {box=emptyBounds();part.layers.set(r.layer,box);}
+      union(box,r.bounds);
+      if(r.f.pinBounds) union(box,r.parents.reduce(transformedBounds,r.f.pinBounds));
+      union(part.bounds,box);
+    }
+  }
+  return ([x,y],state,hit)=>{
+    const direct=hit?.info.component;
+    const key=direct&&placementKey(hit.parents);
+    const visible=new Set(state.layers.filter(l=>l.opacity>0&&(state.solo?state.active===l:l.visible)));
+    const faces=new Set([...visible].filter(l=>['Copper','Paste','Solder mask','Silkscreen'].includes(l.kind)).map(l=>l.side));
+    const face=state.viewSide==='Bottom'?'Bottom':'Top';
+    let best,area=Infinity,rank=-1;
+    for(const part of placements) {
+      if(direct===part.name&&key===part.key&&visible.has(hit.layer)) return part;
+      const [left,bottom,right,top]=part.bounds;
+      if(x<left||x>right||y<bottom||y>top) continue;
+      for(const [layer,[l,b,r,t]] of part.layers) {
+        if(x<l||x>r||y<b||y>t) continue;
+        // Placement markers are normally hidden. Use their pin extents on
+        // the displayed face, even if the artwork has no component IDs.
+        if(!visible.has(layer)&&!(layer.kind==='Components'&&faces.has(layer.side))) continue;
+        const priority=layer.side===face?2:layer.side?1:0;
+        const size=(right-left)*(top-bottom);
+        if(priority>rank||priority===rank&&size<area) {best=part;rank=priority;area=size;}
+      }
+    }
+    return best;
+  };
+}
+
 // EDA feature IDs index the raw records, including unsupported symbols.
 // The lookup runs once, when inspection first needs electrical metadata.
 function attachNets(boards) {
@@ -15303,7 +15425,7 @@ function drillCsv(holes) {
       r.info.net,r.info.component,r.info.pin].map(quote).join(','))].join('\r\n');
 }
 
-return {placedItem,items,worldPoint,boundsOf,artworkOf,attachNets,catalog,drillCsv};
+return {placedItem,items,worldPoint,boundsOf,artworkOf,componentPicker,attachNets,catalog,drillCsv};
 })();
 
 const module_spatial_js = (()=>{

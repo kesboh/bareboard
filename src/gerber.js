@@ -160,7 +160,7 @@ export function parseGerber(source,name,jobAttributes={}) {
   function endRepeat() {
     if (!repeat) return;
     for(let x=0;x<repeat.x;x++) for(let y=0;y<repeat.y;y++) {
-      features.push(group(repeat.features,x*repeat.i,y*repeat.j));
+      features.push(group(repeat.features,x*repeat.i,y*repeat.j,{repeat:true}));
     }
     repeat=null;
   }

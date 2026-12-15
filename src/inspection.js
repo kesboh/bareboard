@@ -28,6 +28,59 @@ export function artworkOf({f,parents}) {
     f.clear?{...f,clear:false}:f);
 }
 
+// A reference can occur in several panel copies. Group only repeat transforms,
+// since other groups can represent individual pads within a single footprint.
+function placementKey(parents) {
+  return parents.filter(g=>g.repeat).map(g=>[g.x,g.y,g.angle||0,!!g.mx,!!g.my,g.scale??1].join(',')).join('/');
+}
+
+export function componentPicker(parts) {
+  const placements=[];
+  for(const [name,records] of parts) {
+    const copies=new Map();
+    for(const r of records) {
+      const key=placementKey(r.parents);
+      let part=copies.get(key);
+      if(!part) {
+        part={name,key,members:[],layers:new Map(),bounds:emptyBounds()};
+        copies.set(key,part);placements.push(part);
+      }
+      part.members.push(r);
+      // A reference label can be well outside the package. It is only a
+      // target when directly hit, never part of the space between pads.
+      if(r.f.type==='text') continue;
+      let box=part.layers.get(r.layer);
+      if(!box) {box=emptyBounds();part.layers.set(r.layer,box);}
+      union(box,r.bounds);
+      if(r.f.pinBounds) union(box,r.parents.reduce(transformedBounds,r.f.pinBounds));
+      union(part.bounds,box);
+    }
+  }
+  return ([x,y],state,hit)=>{
+    const direct=hit?.info.component;
+    const key=direct&&placementKey(hit.parents);
+    const visible=new Set(state.layers.filter(l=>l.opacity>0&&(state.solo?state.active===l:l.visible)));
+    const faces=new Set([...visible].filter(l=>['Copper','Paste','Solder mask','Silkscreen'].includes(l.kind)).map(l=>l.side));
+    const face=state.viewSide==='Bottom'?'Bottom':'Top';
+    let best,area=Infinity,rank=-1;
+    for(const part of placements) {
+      if(direct===part.name&&key===part.key&&visible.has(hit.layer)) return part;
+      const [left,bottom,right,top]=part.bounds;
+      if(x<left||x>right||y<bottom||y>top) continue;
+      for(const [layer,[l,b,r,t]] of part.layers) {
+        if(x<l||x>r||y<b||y>t) continue;
+        // Placement markers are normally hidden. Use their pin extents on
+        // the displayed face, even if the artwork has no component IDs.
+        if(!visible.has(layer)&&!(layer.kind==='Components'&&faces.has(layer.side))) continue;
+        const priority=layer.side===face?2:layer.side?1:0;
+        const size=(right-left)*(top-bottom);
+        if(priority>rank||priority===rank&&size<area) {best=part;rank=priority;area=size;}
+      }
+    }
+    return best;
+  };
+}
+
 // EDA feature IDs index the raw records, including unsupported symbols.
 // The lookup runs once, when inspection first needs electrical metadata.
 export function attachNets(boards) {

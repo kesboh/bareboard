@@ -184,7 +184,7 @@ kbd{font:10px var(--mono);border:1px solid var(--border-strong);border-radius:3p
 .tool-detail:not(:empty){padding:10px;background:var(--panel-deep);border:1px solid var(--accent-border);border-radius:6px}
 .tool-detail:empty,.tool-list:empty,.revision-output:empty{display:none}
 .tool-list{gap:4px}
-.tool-list .tool-list,.tool-detail .tool-list{max-height:225px;overflow-y:auto;scrollbar-width:thin}
+.tool-list .tool-list,.tool-detail .tool-list{max-height:225px;overflow-y:auto;scrollbar-width:thin;grid-auto-rows:max-content}
 .limit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .revision-output{border-top:1px solid var(--line);padding-top:10px}
 .added{color:#55e69a}.removed{color:#ff8484}

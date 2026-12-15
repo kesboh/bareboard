@@ -1,5 +1,5 @@
 import {element,note,row,button,choice,field,number,toggle,result,list} from './controls.js';
-import {catalog,artworkOf,boundsOf,drillCsv,attachNets} from './inspection.js';
+import {catalog,artworkOf,boundsOf,drillCsv,attachNets,componentPicker} from './inspection.js';
 import {snapPoint,constrain,distance} from './measure.js';
 import {featureBounds,emptyBounds,union} from './model.js';
 import {saveBlob,exportCamera,exportPng} from './export.js';
@@ -20,7 +20,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,o
   const pane=document.getElementById('tools-pane'),dialog=document.getElementById('dialog');
   const content=element('div','tool-content');
   let current='',index,worker,overlay,first,mode='Auto',sectionStart,cutting=false;
-  let connections=null,findings=null,revision={},dispose,sectionResult;
+  let connections=null,findings=null,revision={},dispose,sectionResult,pickPart;
   const format=v=>state.units==='in'?(v/25.4).toFixed(4)+' in':size(v);
   const data=()=>{attachNets(state.board.boards);return index??=catalog(state.layers);};
   const sources=()=>({layers:state.layers,profile:viewer.profile});
@@ -101,7 +101,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,o
     current='';state.tool='select';
   }
   function leave() {
-    cancel();dispose?.();dispose=null;clearOverlay();
+    cancel();dispose?.();dispose=null;pickPart=null;clearOverlay();
     state.snap=null;state.measure=[];first=sectionStart=null;cutting=false;
     if(state.tool==='measure') state.tool='select';
   }
@@ -147,15 +147,28 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,o
     const rows=element('div','tool-list'),detail=element('div','tool-detail');
     const all=grouped(parts?model.parts:model.nets);
     const count=element('p','inspection-note');
+    if(parts&&all.length) body.append(note('Click a footprint on the board to inspect it, or choose a component below to zoom in.'));
     body.append(search,count,detail,rows);
-    function select(name,members) {
+    function clear() {detail.replaceChildren();clearOverlay();}
+    if(parts) {
+      const pick=componentPicker(model.parts);
+      pickPart=p=>{
+        const target=p&&pick(viewer.world(...p),state,viewer.hit(...p));
+        if(!target) return clear();
+        select(target.name,target.members,target.bounds);
+        if(matchMedia('(max-width:850px)').matches) document.querySelector('.workspace').classList.add('inspector-overlay');
+        pane.parentElement.scrollTop=0;
+      };
+    }
+    function select(name,members,pickedBounds) {
       const part=members.find(r=>r.layer.kind==='Components'&&r.f.part);
       const top=members.find(r=>r.layer.kind==='Components'&&r.layer.side)||members.find(r=>r.layer.kind==='Silkscreen')||members[0];
-      if(parts&&['Top','Bottom'].includes(top.layer.side)&&state.viewSide!==top.layer.side) changeSide(top.layer.side);
-      const bounds=boundsOf(members);
-      highlight([[accent,members.map(artworkOf)]],.74,parts?bounds:null);
-      focus(bounds,parts?4:2);
-      detail.replaceChildren(row(element('strong',null,name),link('Clear',()=>{detail.replaceChildren();clearOverlay();})));
+      if(!pickedBounds&&parts&&['Top','Bottom'].includes(top.layer.side)&&state.viewSide!==top.layer.side) changeSide(top.layer.side);
+      const bounds=pickedBounds?.every(Number.isFinite)?pickedBounds:boundsOf(members);
+      const artwork=parts?members.filter(r=>r.layer.kind!=='Components'&&r.f.type!=='text'):members;
+      highlight([[accent,(artwork.length?artwork:members).map(artworkOf)]],pickedBounds ? .45 : .74,parts?bounds:null);
+      if(!pickedBounds) focus(bounds,parts?4:2);
+      detail.replaceChildren(row(element('strong',null,name),link('Clear',clear)));
       if(part) detail.append(note(part.f.part));
       const pins=new Map();
       for(const r of members) {
@@ -290,6 +303,10 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,o
     viewer.schedule();
   }
   function clicked(p,alt) {
+    if(pickPart) {
+      viewer.canvas.focus({preventScroll:true});
+      pickPart(p);return true;
+    }
     if(state.tool!=='measure'&&!cutting) return false;
     if(worker) return true;
     const point=viewer.world(...p);pointer(point,alt);
@@ -425,12 +442,10 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,o
       },'tool-result'));
     }
   }
-  const quick=menu();
-  document.getElementById('quick-tools').replaceWith(quick);
   content.append(status,body);pane.append(content);
   return {open,reset,leave,pointer,clicked,featureActions,exportDialog,
     prepare:()=>attachNets(state.board.boards),
-    cancelPoint(){state.snap=null;first=sectionStart=null;cutting=false;clearOverlay();},
+    cancelPoint(){state.snap=null;first=sectionStart=null;cutting=false;if(pickPart) pickPart();else clearOverlay();},
     get cutting(){return cutting;},
     get picking(){return !!first;},
     get active(){return current;},
