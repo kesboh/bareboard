@@ -30,7 +30,7 @@ export function artworkOf({f,parents}) {
 
 // A reference can occur in several panel copies. Group only repeat transforms,
 // since other groups can represent individual pads within a single footprint.
-function placementKey(parents) {
+export function placementKey(parents) {
   return parents.filter(g=>g.repeat).map(g=>[g.x,g.y,g.angle||0,!!g.mx,!!g.my,g.scale??1].join(',')).join('/');
 }
 

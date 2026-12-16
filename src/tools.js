@@ -1,10 +1,9 @@
 import {element,note,row,button,choice,field,number,toggle,result,list} from './controls.js';
-import {catalog,artworkOf,boundsOf,drillCsv,attachNets,componentPicker} from './inspection.js';
+import {catalog,artworkOf,drillCsv,attachNets} from './inspection.js';
 import {snapPoint,constrain,distance} from './measure.js';
-import {featureBounds,emptyBounds,union} from './model.js';
+import {selectionController} from './selection.js';
 import {saveBlob,exportCamera,exportPng} from './export.js';
 import {svg} from './icons.js';
-import {makePath} from './artwork.js';
 import {revisionPanel,sectionView} from './review.js';
 
 const entries=[['parts','Components','chip'],['nets','Nets','nets'],['drills','Drill table','holes'],
@@ -13,19 +12,26 @@ const entries=[['parts','Components','chip'],['nets','Nets','nets'],['drills','D
 const accent='#73efcf',palette=['#6ce0cc','#ffbe75','#92b7ff','#ed93de','#f8df76','#a7e883','#ff967d'];
 const size=v=>Number(v.toFixed(4))+' mm';
 const link=(text,click)=>button(text,click,'link-button');
-const grouped=rows=>[...rows].sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true}));
-const layerName=l=>[l.side,l.name].filter(Boolean).join(' · ');
 
-export function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,openDialog,showToast}) {
+export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,changeSide,openDialog,showToast}) {
   const pane=document.getElementById('tools-pane'),dialog=document.getElementById('dialog');
   const content=element('div','tool-content');
   let current='',index,worker,overlay,first,mode='Auto',sectionStart,cutting=false;
-  let connections=null,findings=null,revision={},dispose,sectionResult,pickBoard;
+  let findings=null,revision={},dispose,sectionResult;
   const format=v=>state.units==='in'?(v/25.4).toFixed(4)+' in':size(v);
-  const data=()=>{attachNets(state.board.boards);return index??=catalog(state.layers);};
+  function data() {
+    if(!index) {attachNets(state.board.boards);index=catalog(state.layers);}
+    return index;
+  }
   const sources=()=>({layers:state.layers,profile:viewer.profile});
   const status=element('div','tool-progress');status.hidden=true;
   const body=element('div','tool-body');
+  const selection=selectionController({state,viewer,data,enter,refreshSelection,highlight,clearOverlay,focus,
+    changeSide,open,run,cancel,sources,showToast});
+  function enter(mode) {
+    if(state.tab==='tools') {leave();state.selection=null;}
+    state.selectionMode=mode;state.tab='selection';state.tool='select';
+  }
   state.dimensions=[];
   function clearOverlay() {
     overlay=null;state.decorate=null;viewer.schedule();
@@ -72,13 +78,15 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,o
   }
   function run(task,params,done,source='analysis-source') {
     cancel();
+    (state.tab==='selection'?document.getElementById('selection-pane'):content).prepend(status);
     status.hidden=false;body.inert=true;
     const label=element('span',null,'Working…');
-    status.replaceChildren(label,link('Cancel',cancel));
+    function stop() {selection.cancelTrace();cancel();}
+    status.replaceChildren(label,link('Cancel',stop));
     const bundled=document.getElementById(source)?.textContent;
     const url=bundled?URL.createObjectURL(new Blob([bundled],{type:'text/javascript'})):
       new URL(source==='worker-source'?'./worker.js':'./analysis-entry.js',document.baseURI);
-    const fail=message=>{cancel();showToast('Could not finish',message,'warning',0);};
+    const fail=message=>{stop();showToast('Could not finish',message,'warning',0);};
     try {
       worker=new Worker(url,{type:bundled?'classic':'module'});
       const pending=worker;
@@ -96,20 +104,22 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,o
   function reset(keepDimensions=false) {
     leave();
     body.replaceChildren();redrawMeasures=null;
-    index=connections=findings=sectionResult=null;
+    selection.reset();index=findings=sectionResult=null;
     revision.output?.bitmaps?.forEach(b=>b.close());revision={};
     if(!keepDimensions) state.dimensions=[];
     current='';state.tool='select';
   }
   function leave() {
-    cancel();dispose?.();dispose=null;pickBoard=null;clearOverlay();
+    cancel();dispose?.();dispose=null;clearOverlay();
+    if(first) state.selection=null;
     state.snap=null;state.measure=[];first=sectionStart=null;cutting=false;
     if(state.tool==='measure') state.tool='select';
   }
   function open(id='',initial) {
     if(id==='export') return exportDialog();
-    leave();current=id;
-    state.selection=null;state.tab='tools';state.tool=id==='measure'?'measure':'select';
+    leave();selection.clear();current=id;
+    if(id==='parts'||id==='nets') state.selectionMode=id==='parts'?'component':'net';
+    state.tab='tools';state.tool=id==='measure'?'measure':'select';
     const workspace=document.querySelector('.workspace');
     workspace.classList.remove('inspector-hidden');
     if(matchMedia('(max-width:850px)').matches) workspace.classList.add('inspector-overlay');
@@ -119,7 +129,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,o
     const title=entries.find(e=>e[0]===id)[1];
     body.append(row(link('‹ Tools',()=>open()),element('h3','tool-title',title)));
     if(id==='measure') measurePanel();
-    if(id==='parts'||id==='nets') findPanel(id,initial);
+    if(id==='parts'||id==='nets') selection.browser(body,id);
     if(id==='drills') drillPanel();
     if(id==='checks') checkPanel();
     if(id==='section') sectionPanel(initial);
@@ -133,148 +143,6 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,o
       b.insertAdjacentHTML('beforeend',svg('chevron'));el.append(b);
     }
     return el;
-  }
-  function showRecord(r) {
-    const side=r.layer.side;
-    if(['Top','Bottom'].includes(side)&&state.viewSide!==side) changeSide(side);
-    focus(r.bounds);
-    highlight([[accent,[artworkOf(r)]]],.6,r.bounds);
-  }
-  function findPanel(id,initial) {
-    const parts=id==='parts',model=data();
-    const search=element('input','tool-search');search.type='search';
-    search.placeholder=parts?'Reference or part number…':'Filter net names…';
-    search.setAttribute('aria-label',search.placeholder);
-    const rows=element('div','tool-list'),detail=element('div','tool-detail');
-    const all=grouped(parts?model.parts:model.nets);
-    const count=element('p','inspection-note');
-    if(parts&&all.length) body.append(note('Click a footprint on the board to inspect it, or choose a component below to zoom in.'));
-    if(!parts) body.append(note('Click a pad, via or trace to highlight its net on visible layers. Unnamed copper is traced on first click.'));
-    body.append(search,count,detail,rows);
-    function clear() {cancel();detail.replaceChildren();clearOverlay();}
-    function reveal() {
-      if(matchMedia('(max-width:850px)').matches) document.querySelector('.workspace').classList.add('inspector-overlay');
-      pane.parentElement.scrollTop=0;
-    }
-    if(parts) {
-      const pick=componentPicker(model.parts);
-      pickBoard=p=>{
-        const target=p&&pick(viewer.world(...p),state,viewer.hit(...p));
-        if(!target) return clear();
-        select(target.name,target.members,target);
-      };
-    }
-    function select(name,members,pick) {
-      const part=parts&&members.find(r=>r.layer.kind==='Components'&&r.f.part);
-      if(!pick&&parts) {
-        const top=members.find(r=>r.layer.kind==='Components'&&r.layer.side)||members.find(r=>r.layer.kind==='Silkscreen')||members[0];
-        if(['Top','Bottom'].includes(top.layer.side)&&state.viewSide!==top.layer.side) changeSide(top.layer.side);
-      }
-      if(!parts&&pick) {
-        // Keep pads and traces distinct from wide pours. Retain the layer
-        // reference so visibility and opacity changes apply without re-picking.
-        const fills=new Map(),lines=new Map();
-        for(const r of members) {
-          const map=r.f.type==='region'?fills:lines;
-          if(!map.has(r.layer)) map.set(r.layer,[]);
-          map.get(r.layer).push(artworkOf(r));
-        }
-        const groups=(map,alpha)=>[...map].map(([layer,features])=>[accent,features,alpha,layer]);
-        highlight([...groups(fills,.38),...groups(lines,1)],.45);
-      } else {
-        const bounds=pick?.bounds?.every(Number.isFinite)?pick.bounds:boundsOf(members);
-        const artwork=parts?members.filter(r=>r.layer.kind!=='Components'&&r.f.type!=='text'):members;
-        highlight([[accent,(artwork.length?artwork:members).map(artworkOf)]],pick ? .45 : .74,parts?bounds:null);
-        if(!pick) focus(bounds,parts?4:2);
-      }
-      detail.replaceChildren(row(element('strong',null,name),link('Clear',clear)));
-      if(part) detail.append(note(part.f.part));
-      const pins=new Map();
-      for(const r of members) {
-        const key=parts?r.info.pin:[r.info.component,r.info.pin].filter(Boolean).join(' · ');
-        if(key&&(!pins.has(key)||r.info.net)) pins.set(key,r);
-      }
-      detail.append(note([...new Set(members.map(r=>r.layer.name))].join(', ')));
-      if(pins.size) {
-        const pinList=element('div','tool-list');
-        list(pinList,grouped(pins),([pin,r])=>result((parts?'Pin ':'')+pin,parts?r.info.net:layerName(r.layer),()=>showRecord(r)));
-        detail.append(pinList);
-      }
-      if(pick) reveal();
-      else detail.scrollIntoView({block:'nearest'});
-    }
-    function render() {
-      const term=search.value.trim().toLowerCase();
-      const filtered=all.filter(([name,records])=>name.toLowerCase().includes(term)||
-        parts&&records.some(r=>r.f.part?.toLowerCase().includes(term)));
-      count.textContent=filtered.length+(parts?' component':' named net')+(filtered.length===1?'':'s')+' · All layers';
-      list(rows,filtered,([name,members])=>result(name,parts?
-        members.find(r=>r.f.part)?.f.part||members[0].layer.side:members.length+' features',()=>select(name,members)),
-        all.length?'No matches':parts?'No reference designators in this step.':'No named nets. Click visible copper to trace an island.');
-    }
-    if(!parts) {
-      const trace=button('Trace copper islands',()=>traceBoard(),'primary');
-      const islands=element('div','tool-list');
-      body.insertBefore(trace,search);body.insertBefore(islands,rows);
-      let pending;
-      pickBoard=p=>{
-        const hit=p&&viewer.hit(...p,'net');
-        if(!hit) return clear();
-        const name=hit.info?.net;
-        if(model.nets.has(name)) {
-          cancel();
-          select(name,model.nets.get(name),hit);
-        } else if(hit.layer.kind==='Copper') {
-          reveal();traceBoard(hit,true);
-        } else clear();
-      };
-      function traceBoard(target,fromBoard=false) {
-        pending={target,fromBoard};
-        if(worker) return; // Finish the current analysis and use the latest click.
-        clear();
-        const done=res=>{
-          connections=res;
-          const {target:selection,fromBoard}=pending;
-          if(!selection) return showIslands();
-          const match=res.find(g=>g.features.some((f,i)=>{
-            if(g.sources[i]!==selection.layer.index) return false;
-            const [x,y]=selection.point,[l,b,r,t]=featureBounds(f);
-            if(x<l||x>r||y<b||y>t) return false;
-            makePath(viewer.pick,f);
-            return viewer.pick.isPointInPath(x,y,'evenodd');
-          }));
-          if(match) showGroup(match,fromBoard);
-          else if(!fromBoard) showToast('No copper found','Pick inside a filled area on the copper layer.','warning');
-        };
-        if(connections) done(connections);
-        else run('connectivity',sources(),done);
-      }
-      function showGroup(g,fromBoard=false) {
-        const bounds=g.features.reduce((b,f)=>union(b,featureBounds(f)),emptyBounds());
-        if(fromBoard) highlight(g.features.map((f,i)=>[accent,[f],.65,state.layers[g.sources[i]]]),.45);
-        else highlight([[accent,g.features]],.8,bounds);
-        detail.replaceChildren(row(element('strong',null,g.name),link('Clear',clear)),
-          note(g.nets.length?'Inferred names · '+g.nets.join(' / '):'Unnamed copper'),
-          note(g.layers.join(', ')),note('Estimated connectivity · Only known plated holes link layers.'));
-        if(fromBoard) reveal();
-        else {focus(bounds);detail.scrollIntoView({block:'nearest'});}
-      }
-      function showIslands() {
-        if(!connections) return;
-        const term=search.value.trim().toLowerCase();
-        const matches=connections.filter(g=>[g.name,...g.nets].join(' ').toLowerCase().includes(term));
-        const browse=element('div','tool-list');
-        list(browse,matches,g=>result(g.name+' · '+(g.nets.join(' / ')||'Unnamed'),g.layers.join(', '),()=>showGroup(g)));
-        islands.replaceChildren(note(matches.length+' estimated island'+(matches.length===1?'':'s')+' · Names are inferred from pads and test points.'),browse);
-      }
-      search.addEventListener('input',()=>showIslands());showIslands();
-      if(initial?.point) traceBoard(initial);
-    }
-    search.oninput=render;render();
-    if(initial) {
-      const match=all.find(([name])=>name===initial);
-      if(match) select(...match);
-    } else search.focus();
   }
 
   function drillPanel() {
@@ -344,10 +212,6 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,o
     viewer.schedule();
   }
   function clicked(p,alt) {
-    if(pickBoard) {
-      viewer.canvas.focus({preventScroll:true});
-      pickBoard(p);return true;
-    }
     if(state.tool!=='measure'&&!cutting) return false;
     if(worker) return true;
     const point=viewer.world(...p);pointer(point,alt);
@@ -469,14 +333,14 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,o
       toggle('Dimensions',true,v=>opts.dimensions=v)),info,row(copy,save)]);
   }
 
-  function featureActions(container,selection) {
-    const {f,layer}=selection;
-    const net=selection.info.net||f.net,part=selection.info.component||f.component;
-    if(net) container.append(button('Highlight '+net,()=>open('nets',net),'tool-result'));
-    if(layer.kind==='Copper'&&selection.point) container.append(button('Trace connected copper',()=>open('nets',selection),'tool-result'));
-    if(part) container.append(button('Find '+part,()=>open('parts',part),'tool-result'));
-    if(layer.kind==='Drill'||f.via||selection.flashDetails?.matches.length) {
-      const centre=selection.flashDetails?.placed.centre;
+  function featureActions(container,hit) {
+    const {f,layer}=hit;
+    const net=hit.info.net||f.net,part=hit.info.component||f.component;
+    if(net) container.append(button('Highlight '+net,()=>selection.choose('net',net),'tool-result'));
+    if(layer.kind==='Copper'&&hit.point) container.append(button('Trace connected copper',()=>selection.trace(hit,true),'tool-result'));
+    if(part) container.append(button('Find '+part,()=>selection.choose('component',part,{source:hit,zoom:true}),'tool-result'));
+    if(layer.kind==='Drill'||f.via||hit.flashDetails?.matches.length) {
+      const centre=hit.flashDetails?.placed.centre;
       if(centre) container.append(button('Cross-section through pad',()=>{
         const h=data().holes.find(h=>distance(h.centre,centre)<.005);
         open('section',h||{centre,diameter:f.ap?.w||.5});
@@ -484,9 +348,9 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,changeSide,o
     }
   }
   content.append(status,body);pane.append(content);
-  return {open,reset,leave,pointer,clicked,featureActions,exportDialog,
-    prepare:()=>attachNets(state.board.boards),
-    cancelPoint(){state.snap=null;first=sectionStart=null;cutting=false;if(pickBoard) pickBoard();else clearOverlay();},
+  return {open,reset,leave,pointer,clicked,featureActions,exportDialog,selection,
+    pick(p){attachNets(state.board.boards);selection.pick(p);},
+    cancelPoint(){state.snap=null;first=sectionStart=null;cutting=false;if(state.tab==='tools') clearOverlay();else selection.clear();},
     get cutting(){return cutting;},
     get picking(){return !!first;},
     get active(){return current;},

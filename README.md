@@ -28,13 +28,26 @@ npm run build
 
 Open the rebuilt `dist/index.html` in a browser, or run `npm start` to serve it on `http://127.0.0.1:4173`.
 
+## Selection
+
+Use the arrow beside the first button on the left toolbar to choose a selection mode. Clicking the main button resumes that mode after panning or measuring. The **Selection** tab shows the current item. Click empty space or press Esc to clear it while keeping the mode.
+
+| Key | Mode | What to click |
+| --- | --- | --- |
+| V | Inspect feature | A pad, trace, hole or other feature to see its geometry and source information |
+| N | Select net | A pad, via, trace or copper fill to highlight its net on visible layers |
+| C | Select component | A pad or the space between pads to inspect a footprint |
+
+In **Selection**, follow a net name in a component's pin list or a component reference in a net's connection list. The toolbar mode follows the link. Use the target button beside a row to zoom to that pin. Long lists have a filter. **Fit net** shows the full net across layers, and **Fit component** centres the footprint.
+
+Component picking requires reference data. An identified feature takes priority over estimated footprint bounds. Clicking unnamed copper starts a cancellable connectivity analysis and selects the estimated island. Subsequent picks reuse that analysis for the current step.
+
 ## Inspection tools
 
 Open **Tools** in the inspector. Check layer assignments and import warnings first. Analysis uses the current board step, including hidden manufacturing layers. Snapping follows the visible layers.
 
 - **Measurements** (`M`) snaps to centres, edges, corners and intersections. Choose a mode for horizontal, vertical, centre-to-edge or minimum feature distance. Hold Alt for a free point. Esc cancels a pick. Completed dimensions can be removed individually and last until you change boards or steps.
-- **Components** lets you click a pad or the space between pads to inspect a footprint without changing the view. An identified feature takes priority over the estimated footprint bounds. Click empty space to clear the selection. You can also search by reference or part number and choose a result to zoom in, then select a pin to locate it. Picking requires component metadata in the export.
-- **Nets** lets you click a pad, trace, via or copper fill to highlight its net on visible layers and inspect the associated pins. Board clicks preserve your view and search filter. Click empty space or press Esc to clear the selection. Selecting a named net from the list zooms to the whole net across layers. Clicking unnamed copper starts a cancellable connectivity analysis and selects the estimated island. Subsequent picks reuse that analysis for the current step.
+- **Components** and **Nets** let you search by reference, part number or net name. Choose a result to zoom in and open it in **Selection**. Use **Browse components** or **Browse nets** to return to your filtered results.
 - **Trace copper islands** in Nets estimates connectivity from plotted copper and hole geometry. It links layers at identified plated holes within their span. Missing plating data, small gaps, slots and incomplete geometry can affect the result. Inferred names come from matching net metadata at pads, drills and test points.
 - **Drill table** groups holes and slots by size, type, plating and span. Isolate holes, colour by diameter or step through individual hits. **Export CSV** saves the selected group or the filtered list, with locations in mm.
 - **Manufacturing checks** screens drawn trace widths, hole sizes and spacing, concentric rings, copper edge margins and mask webs. It also flags missing artwork and possible drill misalignment. Set limits in mm for your fabricator, or enter zero to disable a limit. Results list up to 1,000 locations per finding type. This screening cannot verify production readiness. For example, filled copper regions do not provide drawn trace widths.

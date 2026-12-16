@@ -59,7 +59,11 @@
         </div>
       </div>
       <div class="tool-rail" role="toolbar" aria-label="Canvas tools">
-        <button type="button" class="icon" data-action="select" title="Inspect feature (V)" aria-label="Inspect feature" aria-pressed="true"><span data-icon="cursor" aria-hidden="true"></span></button>
+        <div class="select-split" id="select-split">
+          <button type="button" class="icon" id="select-current" data-action="select" title="Inspect feature (V)" aria-label="Inspect feature" aria-pressed="true"><span data-icon="cursor" aria-hidden="true"></span></button>
+          <button type="button" class="icon" id="select-options" aria-expanded="false" aria-controls="select-menu" title="Selection mode" aria-label="Selection mode"><span data-icon="down" aria-hidden="true"></span></button>
+          <div id="select-menu" class="popup" role="group" aria-label="Selection mode" hidden></div>
+        </div>
         <button type="button" class="icon" data-action="pan" title="Pan (H)" aria-label="Pan" aria-pressed="false"><span data-icon="hand" aria-hidden="true"></span></button>
         <div class="rail-divider"></div>
         <button type="button" class="icon" data-action="measure" title="Measure (M)" aria-label="Measure" aria-pressed="false"><span data-icon="ruler" aria-hidden="true"></span></button>
@@ -86,7 +90,7 @@
       <div class="tabs" role="group" aria-label="Inspector view">
         <button type="button" data-action="board-tab" aria-controls="board-pane" aria-pressed="true">Board</button>
         <button type="button" data-action="stackup-tab" aria-controls="stackup-pane" aria-pressed="false">Stackup</button>
-        <button type="button" data-action="feature-tab" aria-controls="feature-pane" aria-pressed="false">Feature</button>
+        <button type="button" data-action="selection-tab" aria-controls="selection-pane" aria-pressed="false">Selection</button>
         <button type="button" data-action="tools-tab" aria-controls="tools-pane" aria-pressed="false">Tools</button>
       </div>
       <div class="inspector-content">
@@ -104,7 +108,10 @@
           <button type="button" class="button warnings-button" id="warnings-button" data-action="warnings" hidden><span data-icon="warning" aria-hidden="true"></span><span id="warning-count"></span><span data-icon="chevron" aria-hidden="true"></span></button>
         </div>
         <div id="stackup-pane" hidden></div>
-        <div id="feature-pane" hidden></div>
+        <div id="selection-pane" hidden>
+          <div id="feature-pane"></div>
+          <div id="selection-details" class="tool-body" hidden></div>
+        </div>
         <div id="tools-pane" hidden></div>
       </div>
     </aside>

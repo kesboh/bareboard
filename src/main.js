@@ -5,13 +5,14 @@ import {materialInverted, materialSwatches} from './materials.js';
 import {drillReachesCopper, holeDimensions, holeType, placedFlash, summarizeBoard} from './board-details.js';
 import {compareCopperLayers, copperLayerNumber} from './model.js';
 import {inspectionTools} from './tools.js';
+import {selectionModes} from './selection.js';
 
 const $=id=>document.getElementById(id);
 const actions=name=>[...document.querySelectorAll('[data-action="'+name+'"]')];
 const press=(name,on)=>actions(name).forEach(b=>b.setAttribute('aria-pressed',String(on)));
 const node=(tag,cls,text)=>{const el=document.createElement(tag);if(cls) el.className=cls;if(text!==undefined)el.textContent=text;return el;};
 const countFormat=new Intl.NumberFormat();
-const state={board:demo,layers:[],active:null,viewSide:'Top',realistic:true,tab:'board',tool:'select',grid:true,units:'mm',solo:false,selection:null,measure:[],cursor:null};
+const state={board:demo,layers:[],active:null,viewSide:'Top',realistic:true,tab:'board',tool:'select',selectionMode:'feature',grid:true,units:'mm',solo:false,selection:null,measure:[],cursor:null};
 const canvas=$('board'), viewport=$('viewport'), workspace=document.querySelector('.workspace');
 const makeRenderWorker=typeof Worker==='function'&&typeof OffscreenCanvas==='function'?()=>{
   const source=$('render-worker-source')?.textContent;
@@ -20,10 +21,43 @@ const makeRenderWorker=typeof Worker==='function'&&typeof OffscreenCanvas==='fun
   try {return new Worker(url);} finally {URL.revokeObjectURL(url);}
 }:null;
 const viewer=new Viewer(canvas,$('minimap'),()=>state,makeRenderWorker);
-const tools=inspectionTools({state,viewer,refresh,refreshStatus,changeSide,openDialog,showToast});
+const tools=inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,changeSide,openDialog,showToast});
 let worker=null,workerURL=null,toastTimer,sceneName='',importing=false;
 
 for(const el of document.querySelectorAll('[data-icon]')) el.innerHTML=svg(el.dataset.icon);
+const modeButton=$('select-current'),options=$('select-options'),modeMenu=$('select-menu');
+function toggleModes(show) {
+  modeMenu.hidden=!show;options.setAttribute('aria-expanded',String(show));
+  if(show) modeMenu.querySelector('[aria-pressed="true"]').focus();
+}
+function selectMode(mode) {
+  toggleModes(false);
+  tools.selection.activate(mode);
+  canvas.focus({preventScroll:true});
+}
+for(const {id,name,icon,key} of selectionModes) {
+  const item=node('button');item.type='button';item.dataset.mode=id;
+  item.innerHTML=svg(icon);item.append(name,node('kbd',null,key));
+  item.setAttribute('aria-keyshortcuts',key);
+  item.onclick=()=>selectMode(id);
+  modeMenu.append(item);
+}
+options.onclick=()=>toggleModes(modeMenu.hidden);
+options.onkeydown=e=>{
+  if(e.key==='ArrowDown'||e.key==='ArrowUp') {e.preventDefault();toggleModes(true);}
+};
+modeMenu.onkeydown=e=>{
+  if(e.key!=='ArrowDown'&&e.key!=='ArrowUp') return;
+  e.preventDefault();
+  const buttons=[...modeMenu.children],delta=e.key==='ArrowDown'?1:-1;
+  buttons[(buttons.indexOf(e.target)+delta+buttons.length)%buttons.length].focus();
+};
+$('select-split').addEventListener('focusout',e=>{
+  if(!e.currentTarget.contains(e.relatedTarget)) toggleModes(false);
+});
+document.addEventListener('pointerdown',e=>{
+  if(!modeMenu.hidden&&!$('select-split').contains(e.target)) toggleModes(false);
+});
 const count=l=>l.features.length;
 const n=(v,precision=0)=>Number.isFinite(v)?v.toFixed(precision):'—';
 const length=(v,precision=3)=>n(v/(state.units==='in'?25.4:1),state.units==='in'?precision+1:precision)+' '+state.units;
@@ -69,7 +103,7 @@ function setStatus(text) { $('status').textContent=text; }
 function installBoard(board,importWorker=null) {
   state.board=board;
   state.assignments=new WeakMap();
-  state.viewSide='Top'; state.solo=false; state.tab='board';
+  state.viewSide='Top'; state.solo=false; state.tab='board';state.selectionMode='feature';
   viewer.view.flip=false;
   $('project-name').textContent=board.name;
   $('project-name').title=board.name;
@@ -265,13 +299,19 @@ function addHoleRows(rows,f,layer,scale) {
 function apertureSize(ap,scale) {
   return ap.shape==='circle'?length(ap.w*scale):dimensionPair(ap.w*scale,ap.h*scale);
 }
+function refreshSelection() {
+  renderInspector();refreshTool();viewer.schedule();
+  workspace.classList.remove('inspector-hidden');
+  if(matchMedia('(max-width:850px)').matches) workspace.classList.add('inspector-overlay');
+  $('selection-pane').parentElement.scrollTop=0;
+}
 function renderInspector() {
   $('board-pane').hidden=state.tab!=='board';
   const pane=$('feature-pane');
-  pane.hidden=state.tab!=='feature';
+  $('selection-pane').hidden=state.tab!=='selection';
   $('stackup-pane').hidden=state.tab!=='stackup';
   $('tools-pane').hidden=state.tab!=='tools';
-  for(const tab of ['board','stackup','feature','tools']) press(tab+'-tab',state.tab===tab);
+  for(const tab of ['board','stackup','selection','tools']) press(tab+'-tab',state.tab===tab);
   if(state.tab==='tools') return;
   if(state.tab==='stackup') {renderStackup($('stackup-pane'));return;}
   const l=state.active,b=viewer.bounds;
@@ -297,10 +337,12 @@ function renderInspector() {
   const warnings=state.board.warnings?.length||0;
   $('warnings-button').hidden=!warnings;
   $('warning-count').textContent=plural(warnings,'import warning');
-  if(state.tab!=='feature') return;
+  if(state.tab!=='selection') return;
+  tools.selection.render();
+  if(state.selectionMode!=='feature') return;
   pane.replaceChildren();
   const select=state.selection;
-  if(!select) {pane.append(node('p','feature-placeholder','Choose the inspect tool and click a pad, trace, drill hit or other board feature.'));return;}
+  if(!select) {pane.append(node('h3','section-title','FEATURE'),node('p','feature-placeholder','Click a pad, trace, drill hit or other board feature to inspect it.'));return;}
   const {f,layer}=select;
   const drill=layer.kind==='Drill';
   const flash=f.type==='flash'?(select.flashDetails??=selectedFlashDetails(select)):null;
@@ -363,6 +405,12 @@ function refreshStatus() {
 }
 function refreshTool() {
   for(const tool of ['select','pan','measure']) press(tool,tool===state.tool);
+  if(modeButton.dataset.mode!==state.selectionMode) {
+    const {id,icon,name,key}=selectionModes.find(m=>m.id===state.selectionMode);
+    modeButton.dataset.mode=id;modeButton.innerHTML=svg(icon);
+    modeButton.title=name+' ('+key+')';modeButton.setAttribute('aria-label',name);
+    for(const b of modeMenu.children) b.setAttribute('aria-pressed',String(b.dataset.mode===id));
+  }
   press('grid',state.grid);
   canvas.dataset.tool=state.tool;
   const text=$('tool-message');text.hidden=state.tool!=='measure'&&!tools.cutting;
@@ -377,7 +425,7 @@ function refresh() {
 }
 function setTool(tool) {
   if(tool==='measure') return tools.open('measure');
-  if(state.tab==='tools'&&tool==='select') {tools.leave();state.tab='board';renderInspector();}
+  if(tool==='select') return selectMode(state.selectionMode);
   state.snap=null;
   state.tool=tool;
   if(tool!=='measure') state.measure=[];
@@ -578,7 +626,7 @@ function showPrivacy() {
 }
 
 function help() {
-  const shortcuts=[['Open files','Ctrl / ⌘ O'],['Filter layers','/'],['Inspect / Pan / Measure','V / H / M'],['Fit board / Toggle grid','F / G'],['Zoom / Pan','+ − / Arrow keys'],['Cancel measurement or selection','Esc']];
+  const shortcuts=[['Open files','Ctrl / ⌘ O'],['Filter layers','/'],['Feature / Net / Component','V / N / C'],['Pan / Measure','H / M'],['Fit board / Toggle grid','F / G'],['Zoom / Pan','+ − / Arrow keys'],['Cancel measurement or selection','Esc']];
   const keyboard=shortcuts.map(([t,k])=>{const row=node('div','shortcut-row');row.append(node('span',null,t),node('kbd',null,k));return row;});
   const folder=node('button','button secondary','Open ODB++ folder');folder.type='button';folder.dataset.action='folder';
   const demoButton=node('button','button secondary','Reload demo board');demoButton.type='button';demoButton.dataset.action='demo';demoButton.style.marginLeft='8px';
@@ -588,6 +636,7 @@ function help() {
     node('p',null,'Import warnings flag geometry that may be missing or approximate. Use the board view for inspection and measurements.'),
     node('h3',null,'Board appearance'),
     node('p',null,'Realistic uses green mask, copper, gray paste and an FR-4-style laminate preview. Hide the solder mask or lower its opacity to inspect the copper underneath. Hide paste to inspect the pads it covers. All overlays both sides. A closed board profile is needed to shade the full laminate area.'),
+    node('h3',null,'Selection'),node('p',null,'Use the arrow beside the selection button to choose Feature, Net or Component. Click a footprint or connection to inspect it. In Selection, follow a net or component name to switch modes, or use the target button to zoom to a pin.'),
     folder,demoButton,node('h3',null,'Keyboard shortcuts'),...keyboard,
     node('h3',null,'Inspection tools'),node('p',null,'Open Tools to find components and nets, inspect drills, check manufacturing limits, cut a cross-section or compare two board revisions. Press M to measure. Hold Alt for a free point. Escape cancels the current pick or clears a highlight. Export saves a PNG locally.')
   ]);
@@ -662,7 +711,7 @@ const run={
     if(state.selection&&!state.selection.layer.visible) state.selection=null;
     refresh();
   },
-  'active-layer':b=>{state.active=state.layers[Number(b.dataset.layer)];if(state.solo) state.selection=null;tools.leave();state.tab='board';refresh();},
+  'active-layer':b=>{state.active=state.layers[Number(b.dataset.layer)];if(state.solo) state.selection=null;if(state.tab==='tools') tools.leave();state.tab='board';refresh();},
   top:()=>changeSide('Top'),bottom:()=>changeSide('Bottom'),all:()=>changeSide('All'),
   realistic:()=>{state.realistic=true;refresh();},
   'layer-colors':()=>{state.realistic=false;refresh();},
@@ -671,7 +720,7 @@ const run={
   export:tools.exportDialog,
   'board-tab':()=>switchTab('board'),
   'stackup-tab':()=>switchTab('stackup'),
-  'feature-tab':()=>switchTab('feature'),
+  'selection-tab':()=>tools.selection.activate(),
   fit:()=>{viewer.fit();refreshStatus();},
   grid:()=>{state.grid=!state.grid;refreshTool();viewer.schedule();},
   'zoom-in':()=>{viewer.zoom(1.28);refreshStatus();},'zoom-out':()=>{viewer.zoom(1/1.28);refreshStatus();},
@@ -710,9 +759,14 @@ document.addEventListener('click',event=>{
 document.addEventListener('keydown',event=>{
   if($('dialog').open) return;
   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='o') {event.preventDefault();run.open();return;}
-  if(event.ctrlKey||event.metaKey||event.altKey||/^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
-  const shortcut={'v':'select','h':'pan','m':'measure','g':'grid','f':'fit','+':'zoom-in','=':'zoom-in','-':'zoom-out'}[event.key.toLowerCase()];
-  if(shortcut) {event.preventDefault();run[shortcut]();}
+  if(event.ctrlKey||event.metaKey||event.altKey) return;
+  if(event.key==='Escape'&&event.target.closest('#selection-details input[type=search]')&&!event.target.value) canvas.focus();
+  else if(/^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+  if(event.key==='Escape'&&!modeMenu.hidden) {toggleModes(false);options.focus();return;}
+  const mode=selectionModes.find(m=>m.key===event.key.toUpperCase());
+  if(mode) {event.preventDefault();selectMode(mode.id);return;}
+  const shortcut={'h':'pan','m':'measure','g':'grid','f':'fit','+':'zoom-in','=':'zoom-in','-':'zoom-out'}[event.key.toLowerCase()];
+  if(shortcut) {event.preventDefault();toggleModes(false);run[shortcut]();}
   else if(event.key==='/') {event.preventDefault();if(matchMedia('(max-width:620px)').matches)workspace.classList.add('layers-overlay');$('layer-search').focus();}
   else if(event.key==='Escape') {tools.cancelPoint();state.measure=[];state.selection=null;closeLayerMenu();renderInspector();refreshTool();viewer.schedule();}
   else if(event.key.startsWith('Arrow')&&!event.target.closest('button')) {
@@ -753,16 +807,7 @@ canvas.addEventListener('pointermove',e=>{
   if(state.tool==='measure'||tools.cutting) tools.pointer(state.cursor,e.altKey);
 });
 function clickBoard(p,alt) {
-  if(!tools.clicked(p,alt)) {
-    if(state.tab==='tools') tools.leave();
-    tools.prepare();
-    state.selection=viewer.hit(...p)||null;
-    if(state.selection) state.selection.point=viewer.world(...p);
-    state.tab='feature';
-    if(state.selection&&matchMedia('(max-width:850px)').matches) workspace.classList.add('inspector-overlay');
-    else if(state.selection) workspace.classList.remove('inspector-hidden');
-    renderInspector();
-  }
+  if(!tools.clicked(p,alt)) tools.pick(p);
   viewer.schedule();
 }
 function endPointer(e) {
