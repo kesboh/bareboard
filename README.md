@@ -4,7 +4,11 @@ Bareboard is a viewer for PCB manufacturing files. Open Gerber and Excellon file
 
 ## Windows desktop viewer
 
-Extract `desktop/dist/Bareboard-WebView2-win-x64.zip` and run `Bareboard.exe`. Keep `WebView2Loader.dll` beside the executable. The app embeds the standalone HTML and uses the same interface and renderer as the browser viewer. It runs offline with the [Microsoft Edge WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
+[Download Bareboard for Windows x64 (ZIP)](https://github.com/kesboh/bareboard/raw/refs/heads/main/desktop/dist/Bareboard-WebView2-win-x64.zip)
+
+Extract the entire ZIP and run `Bareboard.exe`. Keep `WebView2Loader.dll` beside the executable. If you cloned the repository, the ZIP is in `desktop/dist/Bareboard-WebView2-win-x64.zip`.
+
+The app embeds the standalone HTML and uses the same interface and renderer as the browser viewer. It runs offline with the [Microsoft Edge WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
 
 Build the package in PowerShell with Node.js 20 or newer.
 

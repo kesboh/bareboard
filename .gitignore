@@ -4,4 +4,5 @@
 /examples/
 /checkpoints/
 /desktop/.build/
-/desktop/dist/
+/desktop/dist/*
+!/desktop/dist/Bareboard-WebView2-win-x64.zip
