@@ -10,7 +10,9 @@ Extract the entire ZIP and run `Bareboard.exe`. Keep `WebView2Loader.dll` beside
 
 The app embeds the standalone HTML and uses the same interface and renderer as the browser viewer. It runs offline with the [Microsoft Edge WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
 
-Build the package in PowerShell with Node.js 20 or newer.
+On each push to `main`, [CI](https://github.com/kesboh/bareboard/actions/workflows/ci.yml) rebuilds the Windows package after the tests pass. It verifies the embedded viewer and commits the ZIP back to `main` if the package changed. The download above follows that file.
+
+To build locally, use PowerShell with Node.js 20 or newer.
 
 ```powershell
 npm ci

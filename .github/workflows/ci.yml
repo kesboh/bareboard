@@ -20,3 +20,51 @@ jobs:
       - run: npm test
       - name: Verify the standalone build is current
         run: git diff --exit-code --stat -- dist/index.html
+
+  windows-package:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --omit=dev
+      - name: Build and verify the Windows x64 package
+        shell: pwsh
+        run: |
+          ./desktop/build.ps1
+          git diff --exit-code -- dist/index.html
+          if ($LASTEXITCODE) { throw 'Windows build differs from the tested HTML.' }
+          $dir = Join-Path $env:RUNNER_TEMP 'bareboard-package'
+          Expand-Archive -LiteralPath desktop/dist/Bareboard-WebView2-win-x64.zip -DestinationPath $dir
+          foreach ($name in 'Bareboard.exe', 'WebView2Loader.dll', 'LICENSES.txt') {
+            $file = Join-Path $dir $name
+            if ((Get-FileHash $file).Hash -ne (Get-FileHash "desktop/dist/$name").Hash) {
+              throw "Incorrect package entry $name"
+            }
+          }
+          node -e "const fs=require('node:fs'); if (!fs.readFileSync(process.argv[1]).includes(fs.readFileSync('dist/index.html'))) throw Error('Embedded viewer is stale')" "$dir/Bareboard.exe"
+      - name: Update the download on main
+        shell: bash
+        run: |
+          set -euo pipefail
+          package=desktop/dist/Bareboard-WebView2-win-x64.zip
+          git add -- "$package"
+          if git diff --cached --quiet; then
+            echo "The Windows download is already current."
+            exit 0
+          fi
+          remote_head=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [[ "$remote_head" != "$GITHUB_SHA" ]]; then
+            echo "Main has moved on. Skipping this older package."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update Windows x64 package for ${GITHUB_SHA:0:7}" -- "$package"
+          git push origin HEAD:refs/heads/main

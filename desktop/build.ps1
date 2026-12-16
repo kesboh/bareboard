@@ -74,7 +74,23 @@ try {
         (Join-Path $PSScriptRoot '../LICENSE-JSBN.txt'), (Join-Path $sdk 'LICENSE.txt'), (Join-Path $sdk 'NOTICE.txt'))
     Set-Content -Encoding UTF8 -LiteralPath $notices -Value ($licenseText -join "`r`n")
     $zip = Join-Path $dist 'Bareboard-WebView2-win-x64.zip'
-    Compress-Archive -LiteralPath $exe, $loader, $notices -DestinationPath $zip -Force
+    # A fresh checkout changes file times. Keep them out of the ZIP diff so
+    # CI can skip the update commit when the packaged files are unchanged.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $staging = Join-Path $build ([IO.Path]::GetRandomFileName())
+    $archive = [IO.Compression.ZipFile]::Open($staging, 'Create')
+    try {
+        foreach ($file in $exe, $loader, $notices) {
+            $entry = $archive.CreateEntry([IO.Path]::GetFileName($file))
+            $entry.LastWriteTime = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+            $bytes = [IO.File]::ReadAllBytes($file)
+            $stream = $entry.Open()
+            try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+        }
+    } finally {
+        $archive.Dispose()
+    }
+    Move-Item -LiteralPath $staging -Destination $zip -Force
     Write-Host "Built $zip"
 } finally {
     Pop-Location
