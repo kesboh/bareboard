@@ -27,7 +27,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sMKo4qcUaaHK1L0+Xv5bu17cVEFQhbdlKbVv2CyIk4s='; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-5SpKPctRhEfLS/Amn8DIB82Kh7EOhjgqRlx5V46ik9w='; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
 <meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
@@ -1157,12 +1157,14 @@ function parseNetlist(source,name) {
   for(const line of source.split(/\r?\n/)) {
     if (!/^(317|327|367)/.test(line)) continue;
     // Read the position fields before the pad dimensions, which also use X and Y.
-    const position=/X([+\- ]\d{6})Y([+\- ]\d{6})/.exec(line.slice(31));
+    const position=/(?:A(\d{2})\s*)?X([+\- ]\d{6})Y([+\- ]\d{6})/.exec(line.slice(31));
     if(!position) {warnings.warn('Skipped test records with missing or unsupported coordinates');continue;}
+    const [,access,x,y]=position;
     const net=line.slice(3,17).trim();
     const drill=/D(\d{4})([PU])/.exec(line.slice(31,39));
-    features.push(flash(+position[1]*scale,+position[2]*scale,circle(.24),{
+    features.push(flash(+x*scale,+y*scale,circle(.24),{
       net:names.get(net)||net,component:line.slice(20,26).trim(),pin:line.slice(27,31).trim(),
+      ...(access!==undefined?{accessLayer:+access}:{}),
       ...(drill?{holeDiameter:+drill[1]*scale,plating:drill[2]==='P'?'Plated':'Non-plated'}:{})
     }));
   }
@@ -6419,11 +6421,12 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
   function startTrace(request,retry) {
     const layers=state.layers.filter(electricalLayer);
     const profile=viewer.profile;
+    const copperCount=state.step.stackup?.copperCount;
     // ODB++ can carry EDA attributes attached to the UI's copy after import.
     const port=isGerber()&&viewer.queue.tracePort(layers.map(l=>l.index),retry);
-    if(!port) return worker.postMessage({...request,layers,profile});
+    if(!port) return worker.postMessage({...request,layers,profile,copperCount});
     const metadata=layers.map(({features,layerProfile,featureIds,...rest})=>rest);
-    worker.postMessage({...request,layers:metadata,profile,port},[port]);
+    worker.postMessage({...request,layers:metadata,profile,copperCount,port},[port]);
   }
   function run(task,params,done,source='analysis-source') {
     cancel();
@@ -16595,7 +16598,7 @@ return {polygons,asRegion,islandBounds,insidePlot,combine,islands,offset,shapePa
 })();
 
 const module_connectivity_js = (()=>{
-const {featureBounds,overlaps} = module_model_js;
+const {copperLayerNumber,featureBounds,overlaps} = module_model_js;
 const {items,boundsOf} = module_inspection_js;
 const {drillReachesCopper} = module_board_details_js;
 const {materialInverted} = module_materials_js;
@@ -16649,7 +16652,7 @@ const touches=(piece,p)=>p.points.some(point=>insidePlot(point,piece.paths));
 
 // Geometry stays in the analysis worker. A pick visits the clicked copper
 // and follows only plated contacts. A full list walks the same graph.
-function createConnectivity({layers,profile,copper,holes},progress) {
+function createConnectivity({layers,profile,copper,copperCount,holes},progress) {
   const probes=[],prepared=new Map(),groups=[],masks=new Map();
   const spans=new Map();
   for(const h of holes) {
@@ -16657,8 +16660,23 @@ function createConnectivity({layers,profile,copper,holes},progress) {
     if(h.f.type==='flash'&&h.info.plating!=='Non-plated'&&(h.info.plating==='Plated'||h.f.via||h.f.microvia)&&
         h.layer.subtype!=='BACKDRILL') probes.push(probe(h));
   }
-  for(const l of layers) if(l.kind==='Netlist') for(const r of items(l)) if(r.info.net) probes.push(probe(r));
+  // A00 and legacy records without access retain the shared lookup. Numbered
+  // test points can only name copper on their access layer, never join layers.
+  const byAccess=new Map();
+  for(const l of layers) if(l.kind==='Netlist') for(const r of items(l)) {
+    if(!r.info.net) continue;
+    const n=r.f.accessLayer;
+    if(!n) probes.push(probe(r));
+    else {
+      if(!byAccess.has(n)) byAccess.set(n,[]);
+      byAccess.get(n).push(probe(r));
+    }
+  }
   const holesNear=lookup(holes),probesNear=lookup(probes);
+  // Legacy Gerbers often identify the bottom face without an L number.
+  // Don't infer it from a partial stack that already has an inner L# that high.
+  const bottom=copperCount??copper.length;
+  const inferBottom=bottom>1&&!copper.some(l=>l.side!=='Bottom'&&copperLayerNumber(l)>=bottom);
   let updateAt=0;
   function report(label) {
     if(Date.now()<updateAt) return;
@@ -16670,7 +16688,8 @@ function createConnectivity({layers,profile,copper,holes},progress) {
     progress('Indexing '+layer.name);
     const mask=layer.layerProfile||profile,inverse=materialInverted(layer);
     if(inverse&&!mask) throw Error('A negative plane needs a closed profile.');
-    const records=[],names=[];
+    const number=copperLayerNumber(layer)??(layer.side==='Bottom'&&inferBottom?bottom:undefined);
+    const records=[],names=[...(byAccess.get(number)??[])];
     for(const r of items(layer)) {
       if(!r.clear&&r.info.net&&r.f.type==='flash') names.push(probe(r));
       r.order=records.length;records.push(r);
@@ -16777,11 +16796,11 @@ function drills(layers) {
   return holes;
 }
 
-function connectivityIndex({layers,profile},progress=()=>{}) {
+function connectivityIndex({layers,profile,copperCount},progress=()=>{}) {
   const copper=copperOf(layers);
   if(!copper.length) throw Error('No copper layers assigned.');
   progress('Indexing drill holes and test points…');
-  return createConnectivity({layers,profile,copper,holes:drills(layers)},progress);
+  return createConnectivity({layers,profile,copper,copperCount,holes:drills(layers)},progress);
 }
 
 function connectivity(input,progress) {

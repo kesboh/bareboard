@@ -1,4 +1,4 @@
-import {featureBounds,overlaps} from './model.js';
+import {copperLayerNumber,featureBounds,overlaps} from './model.js';
 import {items,boundsOf} from './inspection.js';
 import {drillReachesCopper} from './board-details.js';
 import {materialInverted} from './materials.js';
@@ -52,7 +52,7 @@ const touches=(piece,p)=>p.points.some(point=>insidePlot(point,piece.paths));
 
 // Geometry stays in the analysis worker. A pick visits the clicked copper
 // and follows only plated contacts. A full list walks the same graph.
-export function createConnectivity({layers,profile,copper,holes},progress) {
+export function createConnectivity({layers,profile,copper,copperCount,holes},progress) {
   const probes=[],prepared=new Map(),groups=[],masks=new Map();
   const spans=new Map();
   for(const h of holes) {
@@ -60,8 +60,23 @@ export function createConnectivity({layers,profile,copper,holes},progress) {
     if(h.f.type==='flash'&&h.info.plating!=='Non-plated'&&(h.info.plating==='Plated'||h.f.via||h.f.microvia)&&
         h.layer.subtype!=='BACKDRILL') probes.push(probe(h));
   }
-  for(const l of layers) if(l.kind==='Netlist') for(const r of items(l)) if(r.info.net) probes.push(probe(r));
+  // A00 and legacy records without access retain the shared lookup. Numbered
+  // test points can only name copper on their access layer, never join layers.
+  const byAccess=new Map();
+  for(const l of layers) if(l.kind==='Netlist') for(const r of items(l)) {
+    if(!r.info.net) continue;
+    const n=r.f.accessLayer;
+    if(!n) probes.push(probe(r));
+    else {
+      if(!byAccess.has(n)) byAccess.set(n,[]);
+      byAccess.get(n).push(probe(r));
+    }
+  }
   const holesNear=lookup(holes),probesNear=lookup(probes);
+  // Legacy Gerbers often identify the bottom face without an L number.
+  // Don't infer it from a partial stack that already has an inner L# that high.
+  const bottom=copperCount??copper.length;
+  const inferBottom=bottom>1&&!copper.some(l=>l.side!=='Bottom'&&copperLayerNumber(l)>=bottom);
   let updateAt=0;
   function report(label) {
     if(Date.now()<updateAt) return;
@@ -73,7 +88,8 @@ export function createConnectivity({layers,profile,copper,holes},progress) {
     progress('Indexing '+layer.name);
     const mask=layer.layerProfile||profile,inverse=materialInverted(layer);
     if(inverse&&!mask) throw Error('A negative plane needs a closed profile.');
-    const records=[],names=[];
+    const number=copperLayerNumber(layer)??(layer.side==='Bottom'&&inferBottom?bottom:undefined);
+    const records=[],names=[...(byAccess.get(number)??[])];
     for(const r of items(layer)) {
       if(!r.clear&&r.info.net&&r.f.type==='flash') names.push(probe(r));
       r.order=records.length;records.push(r);

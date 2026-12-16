@@ -129,12 +129,14 @@ export function parseNetlist(source,name) {
   for(const line of source.split(/\r?\n/)) {
     if (!/^(317|327|367)/.test(line)) continue;
     // Read the position fields before the pad dimensions, which also use X and Y.
-    const position=/X([+\- ]\d{6})Y([+\- ]\d{6})/.exec(line.slice(31));
+    const position=/(?:A(\d{2})\s*)?X([+\- ]\d{6})Y([+\- ]\d{6})/.exec(line.slice(31));
     if(!position) {warnings.warn('Skipped test records with missing or unsupported coordinates');continue;}
+    const [,access,x,y]=position;
     const net=line.slice(3,17).trim();
     const drill=/D(\d{4})([PU])/.exec(line.slice(31,39));
-    features.push(flash(+position[1]*scale,+position[2]*scale,circle(.24),{
+    features.push(flash(+x*scale,+y*scale,circle(.24),{
       net:names.get(net)||net,component:line.slice(20,26).trim(),pin:line.slice(27,31).trim(),
+      ...(access!==undefined?{accessLayer:+access}:{}),
       ...(drill?{holeDiameter:+drill[1]*scale,plating:drill[2]==='P'?'Plated':'Non-plated'}:{})
     }));
   }

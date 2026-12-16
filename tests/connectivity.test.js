@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises';
 import Clip from 'clipper-lib';
 import {circle,flash,rectangle,region,stroke} from '../src/model.js';
 import {electricalLayer} from '../src/inspection.js';
+import {parseNetlist} from '../src/drill.js';
 import {renderHandler} from '../src/render-handler.js';
 import {RenderQueue} from '../src/render-queue.js';
 
@@ -15,6 +16,55 @@ const pad=(x,y,extra)=>flash(x,y,circle(.8),extra);
 const hole=(x,y,plating='Plated')=>flash(x,y,circle(.2),{plating});
 const drills=features=>({kind:'Drill',span:'Through',features});
 const profile=region([[[-1,-1],[21,-1],[21,12],[-1,12]]]);
+
+test('IPC-D-356A access confines coincident pad names to their copper layers',()=>{
+  const netlist=parseNetlist([
+    'P  VER IPC-D-356A',
+    '327FRONT            U1    -1          A01X+000000Y+000000',
+    '327BACK             U2    -1          A06X+000000Y+000000',
+    '327INNER            U3    -1          A03X+000000Y+000000',
+    '327MISSING          U4    -1          A07X+000000Y+000000'
+  ].join('\n'),'board.ipc');
+  const top=copper(9,'Top',[pad(0,0)]);
+  const bottom=copper(0,'Bottom',[pad(0,0)]);
+  const inner=[2,3,4,5].map(n=>({...copper(n,'Inner',[pad(0,0)]),fileFunction:'Copper,L'+n+',Inr'}));
+  const layers=[bottom,netlist,...inner.reverse(),top];
+  const index=connectivityIndex({layers});
+  const pick=source=>index.select({source,point:[0,0]}).nets;
+  assert.deepEqual(pick(0),['BACK']);
+  assert.deepEqual(pick(9),['FRONT']);
+  assert.equal(index.list().length,6);
+  assert.deepEqual(pick(3),['INNER']);
+  assert.deepEqual(pick(2),[]);
+  assert.deepEqual(pick(4),[]);
+  assert.deepEqual(pick(5),[]);
+});
+
+test('IPC-D-356 respects incomplete stacks and leaves actual layer links to plated drills',()=>{
+  const netlist=parseNetlist([
+    'P  UNITS CUST 1',
+    '327BACK             U1    -1          A04X+000000Y+000000',
+    '327ABSENT           U2    -1          A02X+000000Y+000000',
+    '327L3               U4    -1          A03X+000000Y+000000',
+    '317BOTH             VIA   -    MD0200PA00X+002000Y+000000',
+    '327LEGACY           U3    -1             X+004000Y+000000'
+  ].join('\n'),'board.net');
+  const pads=()=>[pad(0,0),pad(2,0),pad(4,0)];
+  const top=copper(0,'Top',pads()),bottom=copper(1,'Bottom',pads());
+  const layers=[top,bottom,netlist,drills([hole(2,0)])];
+  const index=connectivityIndex({layers,copperCount:4});
+  const pick=(source,x)=>index.select({source,point:[x,0]});
+  assert.deepEqual(pick(0,0).nets,[]);
+  assert.deepEqual(pick(1,0).nets,['BACK']);
+  assert.deepEqual(pick(0,2.2).nets,['BOTH']);
+  assert.equal(pick(0,2.2).id,pick(1,2.2).id);
+  assert.deepEqual(pick(1,4).nets,['LEGACY']);
+  assert.notEqual(pick(0,4).id,pick(1,4).id);
+  const inner={...copper(2,'Inner',pads()),manualAssignment:true,copperNumber:3};
+  const partial=connectivityIndex({layers:[...layers,inner]});
+  assert.deepEqual(partial.select({source:2,point:[0,0]}).nets,['L3']);
+  assert.deepEqual(partial.select({source:1,point:[0,0]}).nets,[]);
+});
 
 test('a pick traces only reachable layers, follows chained vias and retains IDs after listing',()=>{
   const top=copper(4,'Top',[pad(0,0,{net:'VDD',holeDiameter:.2}),pad(10,0)]);

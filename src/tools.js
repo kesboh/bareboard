@@ -95,11 +95,12 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   function startTrace(request,retry) {
     const layers=state.layers.filter(electricalLayer);
     const profile=viewer.profile;
+    const copperCount=state.step.stackup?.copperCount;
     // ODB++ can carry EDA attributes attached to the UI's copy after import.
     const port=isGerber()&&viewer.queue.tracePort(layers.map(l=>l.index),retry);
-    if(!port) return worker.postMessage({...request,layers,profile});
+    if(!port) return worker.postMessage({...request,layers,profile,copperCount});
     const metadata=layers.map(({features,layerProfile,featureIds,...rest})=>rest);
-    worker.postMessage({...request,layers:metadata,profile,port},[port]);
+    worker.postMessage({...request,layers:metadata,profile,copperCount,port},[port]);
   }
   function run(task,params,done,source='analysis-source') {
     cancel();

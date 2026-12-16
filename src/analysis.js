@@ -20,11 +20,11 @@ function drills(layers) {
   return holes;
 }
 
-export function connectivityIndex({layers,profile},progress=()=>{}) {
+export function connectivityIndex({layers,profile,copperCount},progress=()=>{}) {
   const copper=copperOf(layers);
   if(!copper.length) throw Error('No copper layers assigned.');
   progress('Indexing drill holes and test points…');
-  return createConnectivity({layers,profile,copper,holes:drills(layers)},progress);
+  return createConnectivity({layers,profile,copper,copperCount,holes:drills(layers)},progress);
 }
 
 export function connectivity(input,progress) {

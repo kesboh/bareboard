@@ -142,6 +142,7 @@ test('Gerber nested block flashes replay dark and clear objects in image order',
 test('IPC-D-356 test points expose net and metric coordinates',()=>{
   const layer=parseNetlist('P  UNITS CUST 1\n317GND                U1    -1    X+012345Y-023456','board.d356');
   assert.equal(layer.features[0].net,'GND');
+  assert.equal(layer.features[0].accessLayer,undefined);
   assert.ok(Math.abs(layer.features[0].x-12.345)<1e-9);
 });
 test('Mixed fabrication packages retain both views and verify IPC-D-356A offsets against drills',async ()=>{
@@ -160,6 +161,7 @@ test('Mixed fabrication packages retain both views and verify IPC-D-356A offsets
   assert.equal(drillLayer.features[0].plating,'Plated');
   assert.deepEqual(netlist.offset,[17,31]);
   assert.equal(netlist.features[0].net,'LONG_SIGNAL_NAME');
+  assert.equal(netlist.features[0].accessLayer,0);
   assert.equal(netlist.features[0].pin,'1');
   assert.deepEqual([netlist.features[0].x,netlist.features[0].y],[18,33]);
   const mismatched=await importBoard([new File([nc.replace('C0.800','C1.200')],'round.txt'),new File([net],'board.ipc')]);
