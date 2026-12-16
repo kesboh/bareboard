@@ -20,7 +20,7 @@ test('pin links collapse duplicate artwork but keep repeated placements distinct
 });
 
 // Exercise the same event handlers as the inspector without a browser dependency.
-function fixture(t,features) {
+function fixture(t,features,overrides={}) {
   function element(tag) {
     return {tag,children:[],style:{},setAttribute(){},insertAdjacentHTML(){},
       append(...nodes){this.children.push(...nodes);},
@@ -38,13 +38,49 @@ function fixture(t,features) {
   const selection=selectionController({
     state,viewer,data:()=>model,enter:mode=>{state.selectionMode=mode;state.tab='selection';},
     refreshSelection:()=>selection.render(),cancel(){},clearOverlay(){highlights.length=0;},
-    highlight:(groups,dim,bounds)=>highlights.push(bounds),focus:b=>focused.push(b)
+    highlight:(groups,dim,bounds)=>highlights.push(bounds),focus:b=>focused.push(b),...overrides
   });
   const find=predicate=>[...panel.walk()].find(predicate);
   const button=title=>find(n=>n.title===title);
   const name=()=>find(n=>n.tag==='h3')?.textContent;
   return {selection,state,viewer,panel,feature,button,name,find,focused,highlights};
 }
+
+test('unnamed picks skip catalogs, coalesce clicks and discard cancelled results',t=>{
+  const jobs=[];
+  const {selection,state,viewer,name}=fixture(t,[],{
+    data:()=>assert.fail('Unnamed copper should not index the board'),
+    run:(task,params,done)=>jobs.push({task,params,done})
+  });
+  state.layers[0].index=0;
+  viewer.hit=(x,y)=>({layer:state.layers[0],point:[x,y]});
+  const island={name:'Island 2',features:[pad(null,null,null,3)],sources:[0],layers:['Top'],nets:['SDA']};
+  selection.activate('net');
+  selection.pick([1,1]);selection.pick([2,1]);selection.pick([3,1]);
+  assert.equal(jobs.length,1);
+  assert.equal(jobs[0].task,'connectivity');
+  jobs[0].done(null);
+  assert.deepEqual(jobs[1].params,{query:{source:0,point:[3,1]}});
+  jobs[1].done(island);
+  assert.equal(name(),island.name);
+  selection.pick([3,1]);
+  assert.equal(jobs.length,2);
+  selection.pick([4,1]);selection.cancelTrace();
+  jobs[2].done(island);
+  assert.equal(name(),'NET');
+  selection.pick([3,1]);
+  assert.equal(jobs.length,4);
+});
+
+test('net-only catalog skips unrelated layers and unlabelled geometry and keeps inherited names',()=>{
+  const unrelated={kind:'Silkscreen',get features(){assert.fail('silk was read');}};
+  const anonymous={type:'flash',get ap(){assert.fail('unnamed geometry was evaluated');}};
+  const group={type:'group',net:'CLK',x:10,y:5,children:[pad('U2','1',null,2)]};
+  const model=catalog([unrelated,copper([anonymous,group])],true);
+  assert.deepEqual([...model.nets.keys()],['CLK']);
+  assert.deepEqual(model.nets.get('CLK')[0].centre,[12,6]);
+  assert.equal(model.parts.size,0);
+});
 
 test('feature, net and component modes support round trips, pin zoom and clearing',t=>{
   assert.deepEqual(selectionModes.map(m=>[m.key,m.id]),[['V','feature'],['N','net'],['C','component']]);

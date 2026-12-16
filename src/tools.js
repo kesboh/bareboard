@@ -1,5 +1,5 @@
 import {element,note,row,button,choice,field,number,toggle,result,list} from './controls.js';
-import {catalog,artworkOf,drillCsv,attachNets} from './inspection.js';
+import {catalog,artworkOf,drillCsv,attachNets,electricalLayer} from './inspection.js';
 import {snapPoint,constrain,distance} from './measure.js';
 import {selectionController} from './selection.js';
 import {saveBlob,exportCamera,exportPng} from './export.js';
@@ -16,18 +16,25 @@ const link=(text,click)=>button(text,click,'link-button');
 export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,changeSide,openDialog,showToast}) {
   const pane=document.getElementById('tools-pane'),dialog=document.getElementById('dialog');
   const content=element('div','tool-content');
-  let current='',index,worker,overlay,first,mode='Auto',sectionStart,cutting=false;
+  let current='',index,netIndex,worker,tracer,overlay,first,mode='Auto',sectionStart,cutting=false;
   let findings=null,revision={},dispose,sectionResult;
   const format=v=>state.units==='in'?(v/25.4).toFixed(4)+' in':size(v);
-  function data() {
-    if(!index) {attachNets(state.board.boards);index=catalog(state.layers);}
-    return index;
+  const isGerber=()=>(state.step.format||state.board.format)==='Gerber';
+  function prepareNets() {
+    if(!isGerber()) attachNets(state.board.boards);
+  }
+  function data(namedOnly=false) {
+    if(index) return index;
+    prepareNets();
+    if(namedOnly) return netIndex??=catalog(state.layers,true);
+    netIndex=null;
+    return index=catalog(state.layers);
   }
   const sources=()=>({layers:state.layers,profile:viewer.profile});
   const status=element('div','tool-progress');status.hidden=true;
   const body=element('div','tool-body');
   const selection=selectionController({state,viewer,data,enter,refreshSelection,highlight,clearOverlay,focus,
-    changeSide,open,run,cancel,sources,showToast});
+    changeSide,open,run,cancel,showToast});
   function enter(mode) {
     if(state.tab==='tools') {leave();state.selection=null;}
     state.selectionMode=mode;state.tab='selection';state.tool='select';
@@ -73,38 +80,67 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     if(matchMedia('(max-width:620px)').matches) document.querySelector('.workspace').classList.remove('inspector-overlay');
   }
   function cancel() {
+    viewer.queue.releaseTrace();
+    if(worker&&worker===tracer) {tracer=null;selection.cancelTrace();}
     worker?.terminate();worker=null;
     status.hidden=true;body.inert=false;
   }
-  function run(task,params,done,source='analysis-source') {
-    cancel();
-    (state.tab==='selection'?document.getElementById('selection-pane'):content).prepend(status);
-    status.hidden=false;body.inert=true;
-    const label=element('span',null,'Working…');
-    function stop() {selection.cancelTrace();cancel();}
-    status.replaceChildren(label,link('Cancel',stop));
+  function makeWorker(source) {
     const bundled=document.getElementById(source)?.textContent;
     const url=bundled?URL.createObjectURL(new Blob([bundled],{type:'text/javascript'})):
       new URL(source==='worker-source'?'./worker.js':'./analysis-entry.js',document.baseURI);
-    const fail=message=>{stop();showToast('Could not finish',message,'warning',0);};
+    try {return new Worker(url,{type:bundled?'classic':'module'});}
+    finally {if(bundled) URL.revokeObjectURL(url);}
+  }
+  function startTrace(request,retry) {
+    const layers=state.layers.filter(electricalLayer);
+    const profile=viewer.profile;
+    // ODB++ can carry EDA attributes attached to the UI's copy after import.
+    const port=isGerber()&&viewer.queue.tracePort(layers.map(l=>l.index),retry);
+    if(!port) return worker.postMessage({...request,layers,profile});
+    const metadata=layers.map(({features,layerProfile,featureIds,...rest})=>rest);
+    worker.postMessage({...request,layers:metadata,profile,port},[port]);
+  }
+  function run(task,params,done,source='analysis-source') {
+    cancel();
+    const tracing=task==='connectivity',reuse=tracing&&tracer;
+    (state.tab==='selection'?document.getElementById('selection-pane'):content).prepend(status);
+    status.hidden=false;body.inert=true;
+    const label=element('span',null,tracing?'Tracing copper…':'Working…');
+    status.replaceChildren(label,link('Cancel',cancel));
+    const fail=message=>{cancel();showToast('Could not finish',message,'warning',0);};
     try {
-      worker=new Worker(url,{type:bundled?'classic':'module'});
+      worker=reuse||makeWorker(source);
+      if(tracing) tracer=worker;
       const pending=worker;
       worker.onmessage=({data})=>{
         if(pending!==worker) return;
+        if(tracing) viewer.queue.releaseTrace();
         if(data.progress) {label.textContent=data.progress;return;}
         if(data.error) return fail(data.error);
+        if(tracing) {
+          pending.onmessage=pending.onerror=null;
+          worker=null;
+        }
         cancel();done(data.board??data.result);
       };
       worker.onerror=e=>{if(pending===worker) fail(e.message||'Analysis worker stopped.');};
-      worker.postMessage({...params,task});
-    } catch(error) {fail(error.message);}
-    finally {if(bundled) URL.revokeObjectURL(url);}
+      const request={...params,task};
+      if(tracing&&!reuse) startTrace(request,()=>{
+        pending.terminate();worker=tracer=null;
+        run(task,params,done,source);
+      });
+      else worker.postMessage(request);
+    } catch(error) {
+      if(tracing&&!worker) selection.cancelTrace();
+      fail(error.message);
+    }
   }
   function reset(keepDimensions=false) {
     leave();
     body.replaceChildren();redrawMeasures=null;
-    selection.reset();index=findings=sectionResult=null;
+    tracer?.terminate();tracer=null;
+    selection.reset();index=netIndex=findings=sectionResult=null;
     revision.output?.bitmaps?.forEach(b=>b.close());revision={};
     if(!keepDimensions) state.dimensions=[];
     current='';state.tool='select';
@@ -349,8 +385,9 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   }
   content.append(status,body);pane.append(content);
   return {open,reset,leave,pointer,clicked,featureActions,exportDialog,selection,
-    pick(p){attachNets(state.board.boards);selection.pick(p);},
-    cancelPoint(){state.snap=null;first=sectionStart=null;cutting=false;if(state.tab==='tools') clearOverlay();else selection.clear();},
+    stopTrace(){if(worker&&worker===tracer) cancel();},
+    pick(p){prepareNets();selection.pick(p);},
+    cancelPoint(){state.snap=null;first=sectionStart=null;cutting=false;if(state.tab==='tools') {cancel();clearOverlay();}else selection.clear();},
     get cutting(){return cutting;},
     get picking(){return !!first;},
     get active(){return current;},

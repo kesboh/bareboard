@@ -3,7 +3,8 @@ import {holeDimensions,drillReachesCopper,placedFlash} from './board-details.js'
 import {items} from './inspection.js';
 import {distance,minimumPair} from './measure.js';
 import {materialInverted} from './materials.js';
-import {asRegion,combine,islands,offset,plot,profilePaths,sectionIntervals,insidePlot,translate,shapePaths} from './plots.js';
+import {asRegion,combine,islands,offset,plot,profilePaths,sectionIntervals,translate,shapePaths} from './plots.js';
+import {createConnectivity} from './connectivity.js';
 
 const copperOf=layers=>layers.filter(l=>l.kind==='Copper'&&l.context!=='MISC').sort(compareCopperLayers);
 const expand=([a,b,c,d],n)=>[a-n,b-n,c+n,d+n];
@@ -19,48 +20,16 @@ function drills(layers) {
   return holes;
 }
 
-export function connectivity({layers,profile},progress=()=>{}) {
-  const copper=copperOf(layers),all=[],named=[];
+export function connectivityIndex({layers,profile},progress=()=>{}) {
+  const copper=copperOf(layers);
   if(!copper.length) throw Error('No copper layers assigned.');
-  const holes=drills(layers);
-  const openings=new Map(holes.map(h=>[h,shapePaths(h)]));
-  for(const l of layers) if(l.kind==='Netlist') for(const r of items(l)) if(r.info.net) named.push(r);
-  const root=i=>{while(all[i].parent!==i) {all[i].parent=all[all[i].parent].parent;i=all[i].parent;}return i;};
-  const links=new Map();
-  for(const layer of copper) {
-    progress('Tracing '+layer.name);
-    if(materialInverted(layer)&&!profile&&!layer.layerProfile) throw Error('A negative plane needs a closed profile.');
-    const through=holes.filter(h=>drillReachesCopper(h.layer,layer,copper));
-    const copperPaths=plot(layer,profile);
-    const pieces=islands(through.length?combine(copperPaths,through.flatMap(h=>openings.get(h)),'Difference'):copperPaths).map(paths=>{
-      const f=asRegion(paths),bounds=featureBounds(f),i=all.length;
-      all.push({f,layer:layer.name,source:layer.index,parent:i,nets:new Set()});
-      return {i,paths,bounds};
-    });
-    const probes=[...named,...through.filter(h=>h.f.type==='flash'&&h.info.plating!=='Non-plated'&&
-      (h.info.plating==='Plated'||h.f.via||h.f.microvia)&&h.layer.subtype!=='BACKDRILL')];
-    for(const r of items(layer)) if(!r.clear&&r.info.net&&r.f.type==='flash') probes.push(r);
-    for(const r of probes) {
-      const p=r.centre,d=(r.diameter||r.f.holeDiameter||r.f.ap?.hole||0)/2+.003;
-      for(const piece of pieces) {
-        if(!overlaps(piece.bounds,[p[0]-d,p[1]-d,p[0]+d,p[1]+d])) continue;
-        if(!insidePlot(p,piece.paths)&&(d<=.003||![[d,0],[-d,0],[0,d],[0,-d]].some(([x,y])=>insidePlot([p[0]+x,p[1]+y],piece.paths)))) continue;
-        if(r.info.net) all[piece.i].nets.add(r.info.net);
-        if(!r.diameter) continue;
-        if(links.has(r)) all[root(piece.i)].parent=root(links.get(r));
-        else links.set(r,piece.i);
-      }
-    }
-  }
-  const groups=new Map();
-  for(let i=0;i<all.length;i++) {
-    const id=root(i),part=all[i];
-    if(!groups.has(id)) groups.set(id,{features:[],sources:[],names:new Set(),layers:new Set()});
-    const g=groups.get(id);
-    g.features.push(part.f);g.sources.push(part.source);g.layers.add(part.layer);
-    for(const name of part.nets) g.names.add(name);
-  }
-  return [...groups.values()].map((g,i)=>({name:'Island '+(i+1),nets:[...g.names],layers:[...g.layers],features:g.features,sources:g.sources}));
+  progress('Indexing drill holes and test points…');
+  return createConnectivity({layers,profile,copper,holes:drills(layers)},progress);
+}
+
+export function connectivity(input,progress) {
+  const index=connectivityIndex(input,progress);
+  return index.list().map(row=>index.select(row));
 }
 
 export const rules={trace:.1,drill:.2,ring:.1,edge:.25,mask:.1,spacing:.2};

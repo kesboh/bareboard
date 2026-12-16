@@ -40,7 +40,7 @@ Use the arrow beside the first button on the left toolbar to choose a selection 
 
 In **Selection**, follow a net name in a component's pin list or a component reference in a net's connection list. The toolbar mode follows the link. Use the target button beside a row to zoom to that pin. Long lists have a filter. **Fit net** shows the full net across layers, and **Fit component** centres the footprint.
 
-Component picking requires reference data. An identified feature takes priority over estimated footprint bounds. Clicking unnamed copper starts a cancellable connectivity analysis and selects the estimated island. Subsequent picks reuse that analysis for the current step.
+Component picking requires reference data. An identified feature takes priority over estimated footprint bounds. Clicking unnamed copper traces the estimated island from that point. The tracer follows plated connections and reuses resolved copper until you change the board, step or layer assignments. Continuous pours can require processing a whole layer. Press Esc or choose **Cancel** to stop a trace and discard its cache.
 
 ## Inspection tools
 
@@ -48,7 +48,7 @@ Open **Tools** in the inspector. Check layer assignments and import warnings fir
 
 - **Measurements** (`M`) snaps to centres, edges, corners and intersections. Choose a mode for horizontal, vertical, centre-to-edge or minimum feature distance. Hold Alt for a free point. Esc cancels a pick. Completed dimensions can be removed individually and last until you change boards or steps.
 - **Components** and **Nets** let you search by reference, part number or net name. Choose a result to zoom in and open it in **Selection**. Use **Browse components** or **Browse nets** to return to your filtered results.
-- **Trace copper islands** in Nets estimates connectivity from plotted copper and hole geometry. It links layers at identified plated holes within their span. Missing plating data, small gaps, slots and incomplete geometry can affect the result. Inferred names come from matching net metadata at pads, drills and test points.
+- **Trace copper islands** in Nets lists all estimated islands. **Browse nets** after an island pick also builds this list. Island numbers follow discovery order and can change when the analysis restarts. The tracer links layers at identified plated holes within their span. Missing plating data, small gaps, slots and incomplete geometry can affect the result. Inferred names come from matching net metadata at pads, drills and test points.
 - **Drill table** groups holes and slots by size, type, plating and span. Isolate holes, colour by diameter or step through individual hits. **Export CSV** saves the selected group or the filtered list, with locations in mm.
 - **Manufacturing checks** screens drawn trace widths, hole sizes and spacing, concentric rings, copper edge margins and mask webs. It also flags missing artwork and possible drill misalignment. Set limits in mm for your fabricator, or enter zero to disable a limit. Results list up to 1,000 locations per finding type. This screening cannot verify production readiness. For example, filled copper regions do not provide drawn trace widths.
 - **Cross-section** takes a line between two points or a cut through a selected hole. Horizontal distances follow the cut. Vertical spacing is schematic. Layer names, reported thicknesses and drill spans depend on the source data.
@@ -60,6 +60,8 @@ Polygon analysis runs on demand in a separate worker and can be cancelled. Curve
 ## Tests and benchmarks
 
 Run `npm ci` once to install the polygon library and test-only Canvas implementation, then `npm test` to build and test the viewer. Commit the regenerated `dist/index.html` with source changes that affect the build. CI rebuilds it and checks that it matches the committed file.
+
+Run `node scripts/bench-connectivity.mjs` for median timings over three runs on synthetic two-layer pad arrays. It measures the first pick, repeat picks and total time through listing all islands in the analysis engine. It excludes file import, worker messaging and the UI.
 
 `npm run bench` renders a synthetic IPC-2581 board with 1,000 identical pads. Pass file or directory paths to measure your own boards. Use `--loose` to skip subdirectories and archives inside a Gerber directory.
 

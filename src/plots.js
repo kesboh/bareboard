@@ -1,4 +1,5 @@
-import {region,overlaps,featureBounds,flash,circle} from './model.js';
+import {region,overlaps,featureBounds,flash,circle,emptyBounds,union} from './model.js';
+import {SpatialIndex} from './spatial.js';
 import {items,placedItem} from './inspection.js';
 import {contours,segments,intersection,distance,lerp} from './measure.js';
 import {materialInverted} from './materials.js';
@@ -11,15 +12,33 @@ const integer=([x,y])=>({X:Math.round(x*scale),Y:Math.round(y*scale)});
 const mm=({X,Y})=>[X/scale,Y/scale];
 export const polygons=paths=>paths.map(path=>path.map(mm));
 export const asRegion=paths=>region(polygons(paths));
-const pathBounds=new WeakMap();
+const pathBounds=new WeakMap(),pathIndices=new WeakMap();
+function integerBounds(path) {
+  let box=pathBounds.get(path);
+  if(!box) {
+    const b=C.Clipper.GetBounds([path]);
+    box=[b.left,b.top,b.right,b.bottom];pathBounds.set(path,box);
+  }
+  return box;
+}
+export const islandBounds=([outer])=>integerBounds(outer).map(v=>v/scale);
 export function insidePlot(point,paths) {
-  const p=integer(point);
+  const p=integer(point),box=[p.X,p.Y,p.X,p.Y];
+  // A single plane can have thousands of holes. Only test contours whose
+  // bounds contain the rounded probe, retaining even-odd fill semantics.
+  if(paths.length>=64) {
+    let index=pathIndices.get(paths);
+    if(!index) {
+      const bounds=paths.reduce((b,path)=>union(b,integerBounds(path)),emptyBounds());
+      index=new SpatialIndex(paths,bounds,true,integerBounds);
+      pathIndices.set(paths,index);
+    }
+    const ids=index.query(box);
+    if(ids) paths=ids.map(i=>paths[i]);
+  }
   let inside=false;
   for(const path of paths) {
-    let box=pathBounds.get(path);
-    if(!box) {box=C.Clipper.GetBounds([path]);pathBounds.set(path,box);}
-    if(p.X>=box.left&&p.X<=box.right&&p.Y>=box.top&&p.Y<=box.bottom&&
-        C.Clipper.PointInPolygon(p,path)) inside=!inside;
+    if(overlaps(box,integerBounds(path))&&C.Clipper.PointInPolygon(p,path)) inside=!inside;
   }
   return inside;
 }
@@ -89,13 +108,13 @@ export function profilePaths(profile) {
   if(profile.toolpath) paths=combine(paths,paintPaths(items({features:profile.toolpath})),'Difference');
   return paths;
 }
-export function plot(layer,profile,clip=true) {
+export function plot(layer,profile,clip=true,records,maskPaths) {
   if(!layer) return [];
   const mask=layer.layerProfile||profile;
   const inverse=materialInverted(layer);
-  let paths=paintPaths(items(layer),clip&&mask?featureBounds(mask):null);
+  let paths=paintPaths(records??items(layer),clip&&mask?featureBounds(mask):null);
   if((clip||inverse)&&mask) {
-    const area=profilePaths(mask);
+    const area=maskPaths??profilePaths(mask);
     paths=inverse?combine(area,paths,'Difference'):combine(paths,area,'Intersection');
   }
   return paths;

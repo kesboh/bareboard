@@ -10,14 +10,14 @@ export function placedItem(f,layer,parents=[],inherited={},clear=false) {
   return {f,layer,parents,info,clear,bounds,centre,scale};
 }
 
-export function* items(layer,features=layer.features,parents=[],info={},inverted=false) {
+export function* items(layer,features=layer.features,parents=[],info={},inverted=false,namedOnly=false) {
   for(const f of features) {
     const clear=Boolean(f.clear)!==inverted;
     if(f.type==='group') {
       const next={...info};
       for(const k of ['net','component','pin','plating','tool']) if(f[k]) next[k]=f[k];
-      yield* items(layer,f.children,[f,...parents],next,clear);
-    } else if(featureBounds(f).every(Number.isFinite)) yield placedItem(f,layer,parents,info,clear);
+      yield* items(layer,f.children,[f,...parents],next,clear,namedOnly);
+    } else if((!namedOnly||f.net||info.net)&&featureBounds(f).every(Number.isFinite)) yield placedItem(f,layer,parents,info,clear);
   }
 }
 
@@ -117,7 +117,9 @@ export function attachNets(boards) {
   }
 }
 
-export function catalog(layers) {
+export const electricalLayer=l=>l.context!=='MISC'&&['Copper','Drill','Netlist'].includes(l.kind);
+
+export function catalog(layers,namedOnly=false) {
   const nets=new Map(),parts=new Map(),holes=[],groups=new Map();
   function add(map,name,r) {
     if(!name) return;
@@ -125,11 +127,13 @@ export function catalog(layers) {
     map.get(name).push(r);
   }
   for(const layer of layers) {
-    if(layer.context==='MISC') continue;
-    for(const r of items(layer)) {
+    const electrical=electricalLayer(layer);
+    if(layer.context==='MISC'||namedOnly&&!electrical) continue;
+    for(const r of items(layer,layer.features,[],{},false,namedOnly)) {
       if(r.clear) continue;
       const {f,info,scale}=r;
-      if(['Copper','Drill','Netlist'].includes(layer.kind)) add(nets,info.net,r);
+      if(electrical) add(nets,info.net,r);
+      if(namedOnly) continue;
       add(parts,info.component,r);
       if(layer.kind!=='Drill') continue;
       const sizes=holeDimensions(f,layer,scale);

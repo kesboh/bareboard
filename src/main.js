@@ -426,6 +426,7 @@ function refresh() {
 function setTool(tool) {
   if(tool==='measure') return tools.open('measure');
   if(tool==='select') return selectMode(state.selectionMode);
+  tools.stopTrace();
   state.snap=null;
   state.tool=tool;
   if(tool!=='measure') state.measure=[];
@@ -711,7 +712,7 @@ const run={
     if(state.selection&&!state.selection.layer.visible) state.selection=null;
     refresh();
   },
-  'active-layer':b=>{state.active=state.layers[Number(b.dataset.layer)];if(state.solo) state.selection=null;if(state.tab==='tools') tools.leave();state.tab='board';refresh();},
+  'active-layer':b=>{state.active=state.layers[Number(b.dataset.layer)];if(state.solo) state.selection=null;leaveTab();state.tab='board';refresh();},
   top:()=>changeSide('Top'),bottom:()=>changeSide('Bottom'),all:()=>changeSide('All'),
   realistic:()=>{state.realistic=true;refresh();},
   'layer-colors':()=>{state.realistic=false;refresh();},
@@ -746,8 +747,12 @@ const run={
     else workspace.classList.toggle('layers-hidden');
   }
 };
-function switchTab(tab) {
+function leaveTab() {
   if(state.tab==='tools') tools.leave();
+  else tools.stopTrace();
+}
+function switchTab(tab) {
+  leaveTab();
   state.tab=tab;renderInspector();refreshTool();
 }
 function closeLayerMenu() {$('layer-menu').hidden=true;$('layer-actions').setAttribute('aria-expanded','false');}

@@ -1,7 +1,6 @@
 import {element,note,row,button,result,list} from './controls.js';
 import {artworkOf,boundsOf,componentPicker,placementKey} from './inspection.js';
 import {featureBounds,emptyBounds,union} from './model.js';
-import {makePath} from './artwork.js';
 import {svg} from './icons.js';
 
 export const selectionModes=[
@@ -33,17 +32,17 @@ export function connectionsFor(members,component) {
 }
 
 export function selectionController({state,viewer,data,enter,refreshSelection,highlight,clearOverlay,focus,
-  changeSide,open,run,cancel,sources,showToast}) {
+  changeSide,open,run,cancel,showToast}) {
   const panel=document.getElementById('selection-details');
   const filters={parts:'',nets:''};
-  let pickComponent,islands,pending,selected=false;
+  let pickComponent,islands,islandList,pending,lastPick,traced=false,selected=false;
   function reset() {
-    pickComponent=islands=pending=null;
+    pickComponent=islands=islandList=pending=lastPick=null;
     filters.parts=filters.nets='';
-    selected=false;panel.replaceChildren();
+    traced=selected=false;panel.replaceChildren();
   }
   function clear() {
-    cancel();pending=null;state.selection=null;selected=false;
+    cancel();pending=lastPick=null;state.selection=null;selected=false;
     clearOverlay();panel.replaceChildren();
   }
   function browseButton(component) {
@@ -84,7 +83,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     const {net,component:ref}=r.info;
     const target=component?net:ref;
     const next=component?'net':'component';
-    const linked=target&&(component?data().nets:data().parts).has(target);
+    const linked=target&&(!component||data(true).nets.has(target));
     const line=element('div','pin-row');
     const b=button('',()=>linked?choose(next,target,{source:r}):locate(r),'tool-result');
     const pin=component?'Pin '+label:label;
@@ -134,7 +133,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
   }
   function choose(mode,name,{pick,source,zoom=false}={}) {
     const component=mode==='component';
-    let members=pick?.members||(component?data().parts:data().nets).get(name);
+    let members=pick?.members||(component?data().parts:data(true).nets).get(name);
     if(!members?.length) return showToast('No matching '+mode,name,'warning');
     if(component&&source) {
       const key=placementKey(source.parents);
@@ -164,8 +163,9 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     }
     show(zoom);refreshSelection();
   }
-  function showIsland(g,zoom) {
+  function showIsland(g,zoom,hit) {
     clear();enter('net');
+    if(hit) lastPick={layer:hit.layer,point:hit.point,match:g};
     const bounds=g.features.reduce((b,f)=>union(b,featureBounds(f)),emptyBounds());
     function show() {highlight([[accent,g.features]],.8,bounds);focus(bounds);}
     if(zoom) show();
@@ -173,30 +173,24 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     heading(g.name,'Estimated copper island','nets');
     panel.append(row(link('Fit island',show),browseButton(false)),note(g.layers.join(', ')),
       note('Only known plated holes link layers. Names are inferred from pads and test points.'));
-    for(const name of g.nets) panel.append(data().nets.has(name)?result(name,'Select net',()=>choose('net',name)):note(name));
+    for(const name of g.nets) panel.append(result(name,'Select net',()=>choose('net',name)));
     refreshSelection();
   }
   function trace(hit,zoom=false) {
     if(pending) {pending={hit,zoom};return;}
+    if(hit.layer===lastPick?.layer&&hit.point.every((v,i)=>v===lastPick.point[i])) {
+      return showIsland(lastPick.match,zoom,hit);
+    }
     clear();enter('net');refreshSelection();
     pending={hit,zoom};
-    const done=res=>{
-      islands=res;
-      const {hit,zoom}=pending;
-      pending=null;
-      const [x,y]=hit.point;
-      const match=res.find(g=>g.features.some((f,i)=>{
-        if(g.sources[i]!==hit.layer.index) return false;
-        const [l,b,r,t]=featureBounds(f);
-        if(x<l||x>r||y<b||y>t) return false;
-        makePath(viewer.pick,f);
-        return viewer.pick.isPointInPath(x,y,'evenodd');
-      }));
-      if(match) showIsland(match,zoom);
+    run('connectivity',{query:{source:hit.layer.index,point:hit.point}},match=>{
+      if(!pending) return;
+      const next=pending;
+      pending=null;traced=true;
+      if(next.hit!==hit) return trace(next.hit,next.zoom);
+      if(match) showIsland(match,zoom,hit);
       else if(zoom) showToast('No copper found','Pick inside a filled area on the copper layer.','warning');
-    };
-    if(islands) done(islands);
-    else run('connectivity',sources(),done);
+    });
   }
   function pick(p) {
     viewer.canvas.focus({preventScroll:true});
@@ -206,8 +200,8 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
       const target=pickComponent(viewer.world(...p),state,viewer.hit(...p));
       if(target) return choose(mode,target.name,{pick:target});
     } else if(mode==='net') {
-      const model=data(),hit=viewer.hit(...p,'net');
-      if(model.nets.has(hit?.info?.net)) return choose(mode,hit.info.net);
+      const hit=viewer.hit(...p,'net');
+      if(hit?.info?.net&&data(true).nets.has(hit.info.net)) return choose(mode,hit.info.net);
       if(hit?.layer.kind==='Copper') return trace(hit);
     }
     clear();enter(mode);
@@ -219,7 +213,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
   }
   function browser(body,id) {
     const component=id==='parts',mode=component?'component':'net';
-    const model=data(),all=sorted(component?model.parts:model.nets);
+    const all=sorted(component?data().parts:data(true).nets);
     const search=element('input','tool-search');search.type='search';
     search.placeholder=component?'Reference or part number…':'Filter net names…';
     search.setAttribute('aria-label',search.placeholder);search.value=filters[id];
@@ -237,15 +231,26 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
       if(!component&&islands) {
         const matches=islands.filter(g=>[g.name,...g.nets].join(' ').toLowerCase().includes(term));
         const browse=element('div','tool-list');
-        list(browse,matches,g=>result(g.name+' · '+(g.nets.join(' / ')||'Unnamed'),g.layers.join(', '),()=>showIsland(g,true)));
+        list(browse,matches,g=>result(g.name+' · '+(g.nets.join(' / ')||'Unnamed'),g.layers.join(', '),()=>{
+          run('connectivity',{query:{id:g.id}},detail=>showIsland(detail,true));
+        }));
         groups.replaceChildren(note(matches.length+' estimated islands'),browse);
       }
     }
-    if(!component) body.insertBefore(button('Trace copper islands',()=>{
+    function browseIslands() {
       if(islands) renderList();
-      else run('connectivity',sources(),res=>{islands=res;renderList();});
-    },'primary'),search);
+      else run('connectivity',{query:{list:true}},res=>{islands=res;renderList();});
+    }
+    if(!component) {
+      islandList=groups;
+      body.insertBefore(button('Trace copper islands',browseIslands,'primary'),search);
+    }
     search.oninput=renderList;renderList();search.focus();
+    if(!component&&traced&&!islands) browseIslands();
   }
-  return {activate,clear,reset,render,pick,choose,trace,browser,cancelTrace(){pending=null;}};
+  function cancelTrace() {
+    traced=false;pending=islands=lastPick=null;
+    islandList?.replaceChildren();
+  }
+  return {activate,clear,reset,render,pick,choose,trace,browser,cancelTrace};
 }

@@ -1,4 +1,4 @@
-import {connectivity,checkBoard,section,comparePlots} from './analysis.js';
+import {connectivityIndex,checkBoard,section,comparePlots} from './analysis.js';
 import {Artwork} from './artwork.js';
 import {materialInverted} from './materials.js';
 import {featureBounds,boardBounds,union} from './model.js';
@@ -59,9 +59,25 @@ function measurable(r) {
   return placedItem(asRegion(shapePaths(r)),{});
 }
 globalThis.ClipperLib.Error=message=>{throw Error(message);};
+let connectivity;
+function trace(data,progress) {
+  connectivity??=connectivityIndex(data,progress);
+  return data.query.list?connectivity.list():connectivity.select(data.query);
+}
 self.onmessage=({data})=>{
+  if(data.port) {
+    const {port,...request}=data;
+    port.onmessage=({data:{geometry,error}})=>{
+      port.close();
+      if(error) return self.postMessage({error});
+      request.layers.forEach((l,i)=>Object.assign(l,geometry[i]));
+      self.onmessage({data:request});
+    };
+    port.onmessageerror=()=>self.postMessage({error:'Could not read the copper artwork.'});
+    return;
+  }
   try {
-    const run={connectivity,checks:checkBoard,section,geometry:comparePlots,raster,
+    const run={connectivity:trace,checks:checkBoard,section,geometry:comparePlots,raster,
       minimum:({first,second})=>minimumPair(measurable(first),measurable(second))};
     const result=run[data.task](data,progress=>self.postMessage({progress}));
     if(data.a?.kind==='Drill'&&data.b?.kind==='Drill') {

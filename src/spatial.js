@@ -5,9 +5,10 @@ const covers=(a,b)=>a[0]<=b[0]&&a[1]<=b[1]&&a[2]>=b[2]&&a[3]>=b[3];
 // Bin by centre, but track the full extent in each bin. Every feature is stored
 // once, including long traces and regions that cross cell boundaries.
 export class SpatialIndex {
-  constructor(features,bounds,eager=true) {
+  constructor(features,bounds,eager=true,boundsOf=featureBounds) {
     this.features=features;
     this.bounds=bounds;
+    this.boundsOf=boundsOf;
     if(eager) for(const _ of this.build()) { /* Run to completion. */ }
   }
   *build() {
@@ -19,7 +20,7 @@ export class SpatialIndex {
     const wide=[];
     for(let i=0;i<features.length;i++) {
       if((i&127)===127) yield;
-      const b=featureBounds(features[i]);
+      const b=this.boundsOf(features[i]);
       if(!b.every(Number.isFinite)) continue;
       if(b[2]-b[0]>2*width/size||b[3]-b[1]>2*height/size) {wide.push(i);continue;}
       const x=Math.min(size-1,Math.floor((((b[0]-bounds[0])+(b[2]-bounds[0]))/2)/width*size));
@@ -33,7 +34,7 @@ export class SpatialIndex {
     if(covers(clip,this.bounds)) return null; // All features; use the original array.
     const result=[];
     if(!overlaps(this.bounds,clip)) return result;
-    const add=i=>{if(overlaps(featureBounds(this.features[i]),clip)) result.push(i);};
+    const add=i=>{if(overlaps(this.boundsOf(this.features[i]),clip)) result.push(i);};
     for(const bin of this.bins) if(overlaps(bin.bounds,clip)) {
       if(covers(clip,bin.bounds)) for(const i of bin.indices) result.push(i);
       else for(const i of bin.indices) add(i);

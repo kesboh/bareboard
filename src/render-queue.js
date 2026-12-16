@@ -5,8 +5,17 @@ export class RenderQueue {
   constructor(makeWorker,createSurface) {
     this.makeWorker=makeWorker;this.createSurface=createSurface;this.epoch=0;
   }
+  tracePort(indices,onLost) {
+    if(!this.imported) return;
+    const {port1,port2}=new MessageChannel();
+    this.worker.postMessage({tracePort:port1,stepIndex:this.geometry.stepIndex,indices},[port1]);
+    this.traceLost=onLost;
+    return port2;
+  }
+  releaseTrace() {this.traceLost=null;}
   reset(geometry,importWorker) {
     this.epoch++;
+    this.releaseTrace();
     // An imported board can change step or assignment without cloning the
     // geometry back to its worker. A new board explicitly replaces the worker.
     if(!geometry||!this.imported||importWorker!==undefined) {
@@ -21,7 +30,13 @@ export class RenderQueue {
   }
   request(request,done,stillWanted) {
     const epoch=this.epoch;
-    const fallback=()=>this.renderLocally(request,done,stillWanted,epoch);
+    const fallback=()=>{
+      // A renderer can fail while a trace waits for its geometry port.
+      const retry=this.traceLost;
+      this.releaseTrace();
+      retry?.();
+      this.renderLocally(request,done,stillWanted,epoch);
+    };
     if(this.worker||this.makeWorker) {
       try {
         const worker=this.worker??=this.makeWorker();

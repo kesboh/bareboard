@@ -27,7 +27,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Es41lZlGfbXWEcVRzgTHuJsXQ4oUHSG4mY2EAdMPHcw='; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sMKo4qcUaaHK1L0+Xv5bu17cVEFQhbdlKbVv2CyIk4s='; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
 <meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
@@ -2204,9 +2204,10 @@ const covers=(a,b)=>a[0]<=b[0]&&a[1]<=b[1]&&a[2]>=b[2]&&a[3]>=b[3];
 // Bin by centre, but track the full extent in each bin. Every feature is stored
 // once, including long traces and regions that cross cell boundaries.
 class SpatialIndex {
-  constructor(features,bounds,eager=true) {
+  constructor(features,bounds,eager=true,boundsOf=featureBounds) {
     this.features=features;
     this.bounds=bounds;
+    this.boundsOf=boundsOf;
     if(eager) for(const _ of this.build()) { /* Run to completion. */ }
   }
   *build() {
@@ -2218,7 +2219,7 @@ class SpatialIndex {
     const wide=[];
     for(let i=0;i<features.length;i++) {
       if((i&127)===127) yield;
-      const b=featureBounds(features[i]);
+      const b=this.boundsOf(features[i]);
       if(!b.every(Number.isFinite)) continue;
       if(b[2]-b[0]>2*width/size||b[3]-b[1]>2*height/size) {wide.push(i);continue;}
       const x=Math.min(size-1,Math.floor((((b[0]-bounds[0])+(b[2]-bounds[0]))/2)/width*size));
@@ -2232,7 +2233,7 @@ class SpatialIndex {
     if(covers(clip,this.bounds)) return null; // All features; use the original array.
     const result=[];
     if(!overlaps(this.bounds,clip)) return result;
-    const add=i=>{if(overlaps(featureBounds(this.features[i]),clip)) result.push(i);};
+    const add=i=>{if(overlaps(this.boundsOf(this.features[i]),clip)) result.push(i);};
     for(const bin of this.bins) if(overlaps(bin.bounds,clip)) {
       if(covers(clip,bin.bounds)) for(const i of bin.indices) result.push(i);
       else for(const i of bin.indices) add(i);
@@ -2719,6 +2720,19 @@ const {TileRenderer} = module_tile_renderer_js;
 function renderHandler(boards) {
   let renderer,layers,source,epoch;
   return ({data})=>{
+    // Gerber imports retain the original geometry here. Clone just the
+    // requested layers directly to the tracer, off the UI thread.
+    if(data.tracePort) {
+      try {
+        const originals=boards[data.stepIndex].layers;
+        data.tracePort.postMessage({geometry:data.indices.map(i=>{
+          const {features,layerProfile}=originals[i];
+          return {features,layerProfile};
+        })});
+      } catch(error) {data.tracePort.postMessage({error:error.message});}
+      finally {data.tracePort.close();}
+      return;
+    }
     try {
       if(data.initialize) {
         epoch=data.initialize.epoch;
@@ -3049,9 +3063,10 @@ const covers=(a,b)=>a[0]<=b[0]&&a[1]<=b[1]&&a[2]>=b[2]&&a[3]>=b[3];
 // Bin by centre, but track the full extent in each bin. Every feature is stored
 // once, including long traces and regions that cross cell boundaries.
 class SpatialIndex {
-  constructor(features,bounds,eager=true) {
+  constructor(features,bounds,eager=true,boundsOf=featureBounds) {
     this.features=features;
     this.bounds=bounds;
+    this.boundsOf=boundsOf;
     if(eager) for(const _ of this.build()) { /* Run to completion. */ }
   }
   *build() {
@@ -3063,7 +3078,7 @@ class SpatialIndex {
     const wide=[];
     for(let i=0;i<features.length;i++) {
       if((i&127)===127) yield;
-      const b=featureBounds(features[i]);
+      const b=this.boundsOf(features[i]);
       if(!b.every(Number.isFinite)) continue;
       if(b[2]-b[0]>2*width/size||b[3]-b[1]>2*height/size) {wide.push(i);continue;}
       const x=Math.min(size-1,Math.floor((((b[0]-bounds[0])+(b[2]-bounds[0]))/2)/width*size));
@@ -3077,7 +3092,7 @@ class SpatialIndex {
     if(covers(clip,this.bounds)) return null; // All features; use the original array.
     const result=[];
     if(!overlaps(this.bounds,clip)) return result;
-    const add=i=>{if(overlaps(featureBounds(this.features[i]),clip)) result.push(i);};
+    const add=i=>{if(overlaps(this.boundsOf(this.features[i]),clip)) result.push(i);};
     for(const bin of this.bins) if(overlaps(bin.bounds,clip)) {
       if(covers(clip,bin.bounds)) for(const i of bin.indices) result.push(i);
       else for(const i of bin.indices) add(i);
@@ -3564,6 +3579,19 @@ const {TileRenderer} = module_tile_renderer_js;
 function renderHandler(boards) {
   let renderer,layers,source,epoch;
   return ({data})=>{
+    // Gerber imports retain the original geometry here. Clone just the
+    // requested layers directly to the tracer, off the UI thread.
+    if(data.tracePort) {
+      try {
+        const originals=boards[data.stepIndex].layers;
+        data.tracePort.postMessage({geometry:data.indices.map(i=>{
+          const {features,layerProfile}=originals[i];
+          return {features,layerProfile};
+        })});
+      } catch(error) {data.tracePort.postMessage({error:error.message});}
+      finally {data.tracePort.close();}
+      return;
+    }
     try {
       if(data.initialize) {
         epoch=data.initialize.epoch;
@@ -4093,9 +4121,10 @@ const covers=(a,b)=>a[0]<=b[0]&&a[1]<=b[1]&&a[2]>=b[2]&&a[3]>=b[3];
 // Bin by centre, but track the full extent in each bin. Every feature is stored
 // once, including long traces and regions that cross cell boundaries.
 class SpatialIndex {
-  constructor(features,bounds,eager=true) {
+  constructor(features,bounds,eager=true,boundsOf=featureBounds) {
     this.features=features;
     this.bounds=bounds;
+    this.boundsOf=boundsOf;
     if(eager) for(const _ of this.build()) { /* Run to completion. */ }
   }
   *build() {
@@ -4107,7 +4136,7 @@ class SpatialIndex {
     const wide=[];
     for(let i=0;i<features.length;i++) {
       if((i&127)===127) yield;
-      const b=featureBounds(features[i]);
+      const b=this.boundsOf(features[i]);
       if(!b.every(Number.isFinite)) continue;
       if(b[2]-b[0]>2*width/size||b[3]-b[1]>2*height/size) {wide.push(i);continue;}
       const x=Math.min(size-1,Math.floor((((b[0]-bounds[0])+(b[2]-bounds[0]))/2)/width*size));
@@ -4121,7 +4150,7 @@ class SpatialIndex {
     if(covers(clip,this.bounds)) return null; // All features; use the original array.
     const result=[];
     if(!overlaps(this.bounds,clip)) return result;
-    const add=i=>{if(overlaps(featureBounds(this.features[i]),clip)) result.push(i);};
+    const add=i=>{if(overlaps(this.boundsOf(this.features[i]),clip)) result.push(i);};
     for(const bin of this.bins) if(overlaps(bin.bounds,clip)) {
       if(covers(clip,bin.bounds)) for(const i of bin.indices) result.push(i);
       else for(const i of bin.indices) add(i);
@@ -4730,8 +4759,17 @@ class RenderQueue {
   constructor(makeWorker,createSurface) {
     this.makeWorker=makeWorker;this.createSurface=createSurface;this.epoch=0;
   }
+  tracePort(indices,onLost) {
+    if(!this.imported) return;
+    const {port1,port2}=new MessageChannel();
+    this.worker.postMessage({tracePort:port1,stepIndex:this.geometry.stepIndex,indices},[port1]);
+    this.traceLost=onLost;
+    return port2;
+  }
+  releaseTrace() {this.traceLost=null;}
   reset(geometry,importWorker) {
     this.epoch++;
+    this.releaseTrace();
     // An imported board can change step or assignment without cloning the
     // geometry back to its worker. A new board explicitly replaces the worker.
     if(!geometry||!this.imported||importWorker!==undefined) {
@@ -4746,7 +4784,13 @@ class RenderQueue {
   }
   request(request,done,stillWanted) {
     const epoch=this.epoch;
-    const fallback=()=>this.renderLocally(request,done,stillWanted,epoch);
+    const fallback=()=>{
+      // A renderer can fail while a trace waits for its geometry port.
+      const retry=this.traceLost;
+      this.releaseTrace();
+      retry?.();
+      this.renderLocally(request,done,stillWanted,epoch);
+    };
     if(this.worker||this.makeWorker) {
       try {
         const worker=this.worker??=this.makeWorker();
@@ -5334,14 +5378,14 @@ function placedItem(f,layer,parents=[],inherited={},clear=false) {
   return {f,layer,parents,info,clear,bounds,centre,scale};
 }
 
-function* items(layer,features=layer.features,parents=[],info={},inverted=false) {
+function* items(layer,features=layer.features,parents=[],info={},inverted=false,namedOnly=false) {
   for(const f of features) {
     const clear=Boolean(f.clear)!==inverted;
     if(f.type==='group') {
       const next={...info};
       for(const k of ['net','component','pin','plating','tool']) if(f[k]) next[k]=f[k];
-      yield* items(layer,f.children,[f,...parents],next,clear);
-    } else if(featureBounds(f).every(Number.isFinite)) yield placedItem(f,layer,parents,info,clear);
+      yield* items(layer,f.children,[f,...parents],next,clear,namedOnly);
+    } else if((!namedOnly||f.net||info.net)&&featureBounds(f).every(Number.isFinite)) yield placedItem(f,layer,parents,info,clear);
   }
 }
 
@@ -5441,7 +5485,9 @@ function attachNets(boards) {
   }
 }
 
-function catalog(layers) {
+const electricalLayer=l=>l.context!=='MISC'&&['Copper','Drill','Netlist'].includes(l.kind);
+
+function catalog(layers,namedOnly=false) {
   const nets=new Map(),parts=new Map(),holes=[],groups=new Map();
   function add(map,name,r) {
     if(!name) return;
@@ -5449,11 +5495,13 @@ function catalog(layers) {
     map.get(name).push(r);
   }
   for(const layer of layers) {
-    if(layer.context==='MISC') continue;
-    for(const r of items(layer)) {
+    const electrical=electricalLayer(layer);
+    if(layer.context==='MISC'||namedOnly&&!electrical) continue;
+    for(const r of items(layer,layer.features,[],{},false,namedOnly)) {
       if(r.clear) continue;
       const {f,info,scale}=r;
-      if(['Copper','Drill','Netlist'].includes(layer.kind)) add(nets,info.net,r);
+      if(electrical) add(nets,info.net,r);
+      if(namedOnly) continue;
       add(parts,info.component,r);
       if(layer.kind!=='Drill') continue;
       const sizes=holeDimensions(f,layer,scale);
@@ -5476,7 +5524,7 @@ function drillCsv(holes) {
       r.info.net,r.info.component,r.info.pin].map(quote).join(','))].join('\r\n');
 }
 
-return {placedItem,items,worldPoint,boundsOf,artworkOf,placementKey,componentPicker,attachNets,catalog,drillCsv};
+return {placedItem,items,worldPoint,boundsOf,artworkOf,placementKey,componentPicker,attachNets,electricalLayer,catalog,drillCsv};
 })();
 
 const module_measure_js = (()=>{
@@ -5682,7 +5730,6 @@ const module_selection_js = (()=>{
 const {element,note,row,button,result,list} = module_controls_js;
 const {artworkOf,boundsOf,componentPicker,placementKey} = module_inspection_js;
 const {featureBounds,emptyBounds,union} = module_model_js;
-const {makePath} = module_artwork_js;
 const {svg} = module_icons_js;
 
 const selectionModes=[
@@ -5714,17 +5761,17 @@ function connectionsFor(members,component) {
 }
 
 function selectionController({state,viewer,data,enter,refreshSelection,highlight,clearOverlay,focus,
-  changeSide,open,run,cancel,sources,showToast}) {
+  changeSide,open,run,cancel,showToast}) {
   const panel=document.getElementById('selection-details');
   const filters={parts:'',nets:''};
-  let pickComponent,islands,pending,selected=false;
+  let pickComponent,islands,islandList,pending,lastPick,traced=false,selected=false;
   function reset() {
-    pickComponent=islands=pending=null;
+    pickComponent=islands=islandList=pending=lastPick=null;
     filters.parts=filters.nets='';
-    selected=false;panel.replaceChildren();
+    traced=selected=false;panel.replaceChildren();
   }
   function clear() {
-    cancel();pending=null;state.selection=null;selected=false;
+    cancel();pending=lastPick=null;state.selection=null;selected=false;
     clearOverlay();panel.replaceChildren();
   }
   function browseButton(component) {
@@ -5765,7 +5812,7 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
     const {net,component:ref}=r.info;
     const target=component?net:ref;
     const next=component?'net':'component';
-    const linked=target&&(component?data().nets:data().parts).has(target);
+    const linked=target&&(!component||data(true).nets.has(target));
     const line=element('div','pin-row');
     const b=button('',()=>linked?choose(next,target,{source:r}):locate(r),'tool-result');
     const pin=component?'Pin '+label:label;
@@ -5815,7 +5862,7 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
   }
   function choose(mode,name,{pick,source,zoom=false}={}) {
     const component=mode==='component';
-    let members=pick?.members||(component?data().parts:data().nets).get(name);
+    let members=pick?.members||(component?data().parts:data(true).nets).get(name);
     if(!members?.length) return showToast('No matching '+mode,name,'warning');
     if(component&&source) {
       const key=placementKey(source.parents);
@@ -5845,8 +5892,9 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
     }
     show(zoom);refreshSelection();
   }
-  function showIsland(g,zoom) {
+  function showIsland(g,zoom,hit) {
     clear();enter('net');
+    if(hit) lastPick={layer:hit.layer,point:hit.point,match:g};
     const bounds=g.features.reduce((b,f)=>union(b,featureBounds(f)),emptyBounds());
     function show() {highlight([[accent,g.features]],.8,bounds);focus(bounds);}
     if(zoom) show();
@@ -5854,30 +5902,24 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
     heading(g.name,'Estimated copper island','nets');
     panel.append(row(link('Fit island',show),browseButton(false)),note(g.layers.join(', ')),
       note('Only known plated holes link layers. Names are inferred from pads and test points.'));
-    for(const name of g.nets) panel.append(data().nets.has(name)?result(name,'Select net',()=>choose('net',name)):note(name));
+    for(const name of g.nets) panel.append(result(name,'Select net',()=>choose('net',name)));
     refreshSelection();
   }
   function trace(hit,zoom=false) {
     if(pending) {pending={hit,zoom};return;}
+    if(hit.layer===lastPick?.layer&&hit.point.every((v,i)=>v===lastPick.point[i])) {
+      return showIsland(lastPick.match,zoom,hit);
+    }
     clear();enter('net');refreshSelection();
     pending={hit,zoom};
-    const done=res=>{
-      islands=res;
-      const {hit,zoom}=pending;
-      pending=null;
-      const [x,y]=hit.point;
-      const match=res.find(g=>g.features.some((f,i)=>{
-        if(g.sources[i]!==hit.layer.index) return false;
-        const [l,b,r,t]=featureBounds(f);
-        if(x<l||x>r||y<b||y>t) return false;
-        makePath(viewer.pick,f);
-        return viewer.pick.isPointInPath(x,y,'evenodd');
-      }));
-      if(match) showIsland(match,zoom);
+    run('connectivity',{query:{source:hit.layer.index,point:hit.point}},match=>{
+      if(!pending) return;
+      const next=pending;
+      pending=null;traced=true;
+      if(next.hit!==hit) return trace(next.hit,next.zoom);
+      if(match) showIsland(match,zoom,hit);
       else if(zoom) showToast('No copper found','Pick inside a filled area on the copper layer.','warning');
-    };
-    if(islands) done(islands);
-    else run('connectivity',sources(),done);
+    });
   }
   function pick(p) {
     viewer.canvas.focus({preventScroll:true});
@@ -5887,8 +5929,8 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
       const target=pickComponent(viewer.world(...p),state,viewer.hit(...p));
       if(target) return choose(mode,target.name,{pick:target});
     } else if(mode==='net') {
-      const model=data(),hit=viewer.hit(...p,'net');
-      if(model.nets.has(hit?.info?.net)) return choose(mode,hit.info.net);
+      const hit=viewer.hit(...p,'net');
+      if(hit?.info?.net&&data(true).nets.has(hit.info.net)) return choose(mode,hit.info.net);
       if(hit?.layer.kind==='Copper') return trace(hit);
     }
     clear();enter(mode);
@@ -5900,7 +5942,7 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
   }
   function browser(body,id) {
     const component=id==='parts',mode=component?'component':'net';
-    const model=data(),all=sorted(component?model.parts:model.nets);
+    const all=sorted(component?data().parts:data(true).nets);
     const search=element('input','tool-search');search.type='search';
     search.placeholder=component?'Reference or part number…':'Filter net names…';
     search.setAttribute('aria-label',search.placeholder);search.value=filters[id];
@@ -5918,17 +5960,28 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
       if(!component&&islands) {
         const matches=islands.filter(g=>[g.name,...g.nets].join(' ').toLowerCase().includes(term));
         const browse=element('div','tool-list');
-        list(browse,matches,g=>result(g.name+' · '+(g.nets.join(' / ')||'Unnamed'),g.layers.join(', '),()=>showIsland(g,true)));
+        list(browse,matches,g=>result(g.name+' · '+(g.nets.join(' / ')||'Unnamed'),g.layers.join(', '),()=>{
+          run('connectivity',{query:{id:g.id}},detail=>showIsland(detail,true));
+        }));
         groups.replaceChildren(note(matches.length+' estimated islands'),browse);
       }
     }
-    if(!component) body.insertBefore(button('Trace copper islands',()=>{
+    function browseIslands() {
       if(islands) renderList();
-      else run('connectivity',sources(),res=>{islands=res;renderList();});
-    },'primary'),search);
+      else run('connectivity',{query:{list:true}},res=>{islands=res;renderList();});
+    }
+    if(!component) {
+      islandList=groups;
+      body.insertBefore(button('Trace copper islands',browseIslands,'primary'),search);
+    }
     search.oninput=renderList;renderList();search.focus();
+    if(!component&&traced&&!islands) browseIslands();
   }
-  return {activate,clear,reset,render,pick,choose,trace,browser,cancelTrace(){pending=null;}};
+  function cancelTrace() {
+    traced=false;pending=islands=lastPick=null;
+    islandList?.replaceChildren();
+  }
+  return {activate,clear,reset,render,pick,choose,trace,browser,cancelTrace};
 }
 
 return {selectionModes,connectionsFor,selectionController};
@@ -6270,7 +6323,7 @@ return {revisionPanel,sectionView};
 
 const module_tools_js = (()=>{
 const {element,note,row,button,choice,field,number,toggle,result,list} = module_controls_js;
-const {catalog,artworkOf,drillCsv,attachNets} = module_inspection_js;
+const {catalog,artworkOf,drillCsv,attachNets,electricalLayer} = module_inspection_js;
 const {snapPoint,constrain,distance} = module_measure_js;
 const {selectionController} = module_selection_js;
 const {saveBlob,exportCamera,exportPng} = module_export_js;
@@ -6287,18 +6340,25 @@ const link=(text,click)=>button(text,click,'link-button');
 function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,changeSide,openDialog,showToast}) {
   const pane=document.getElementById('tools-pane'),dialog=document.getElementById('dialog');
   const content=element('div','tool-content');
-  let current='',index,worker,overlay,first,mode='Auto',sectionStart,cutting=false;
+  let current='',index,netIndex,worker,tracer,overlay,first,mode='Auto',sectionStart,cutting=false;
   let findings=null,revision={},dispose,sectionResult;
   const format=v=>state.units==='in'?(v/25.4).toFixed(4)+' in':size(v);
-  function data() {
-    if(!index) {attachNets(state.board.boards);index=catalog(state.layers);}
-    return index;
+  const isGerber=()=>(state.step.format||state.board.format)==='Gerber';
+  function prepareNets() {
+    if(!isGerber()) attachNets(state.board.boards);
+  }
+  function data(namedOnly=false) {
+    if(index) return index;
+    prepareNets();
+    if(namedOnly) return netIndex??=catalog(state.layers,true);
+    netIndex=null;
+    return index=catalog(state.layers);
   }
   const sources=()=>({layers:state.layers,profile:viewer.profile});
   const status=element('div','tool-progress');status.hidden=true;
   const body=element('div','tool-body');
   const selection=selectionController({state,viewer,data,enter,refreshSelection,highlight,clearOverlay,focus,
-    changeSide,open,run,cancel,sources,showToast});
+    changeSide,open,run,cancel,showToast});
   function enter(mode) {
     if(state.tab==='tools') {leave();state.selection=null;}
     state.selectionMode=mode;state.tab='selection';state.tool='select';
@@ -6344,38 +6404,67 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
     if(matchMedia('(max-width:620px)').matches) document.querySelector('.workspace').classList.remove('inspector-overlay');
   }
   function cancel() {
+    viewer.queue.releaseTrace();
+    if(worker&&worker===tracer) {tracer=null;selection.cancelTrace();}
     worker?.terminate();worker=null;
     status.hidden=true;body.inert=false;
   }
-  function run(task,params,done,source='analysis-source') {
-    cancel();
-    (state.tab==='selection'?document.getElementById('selection-pane'):content).prepend(status);
-    status.hidden=false;body.inert=true;
-    const label=element('span',null,'Working…');
-    function stop() {selection.cancelTrace();cancel();}
-    status.replaceChildren(label,link('Cancel',stop));
+  function makeWorker(source) {
     const bundled=document.getElementById(source)?.textContent;
     const url=bundled?URL.createObjectURL(new Blob([bundled],{type:'text/javascript'})):
       new URL(source==='worker-source'?'./worker.js':'./analysis-entry.js',document.baseURI);
-    const fail=message=>{stop();showToast('Could not finish',message,'warning',0);};
+    try {return new Worker(url,{type:bundled?'classic':'module'});}
+    finally {if(bundled) URL.revokeObjectURL(url);}
+  }
+  function startTrace(request,retry) {
+    const layers=state.layers.filter(electricalLayer);
+    const profile=viewer.profile;
+    // ODB++ can carry EDA attributes attached to the UI's copy after import.
+    const port=isGerber()&&viewer.queue.tracePort(layers.map(l=>l.index),retry);
+    if(!port) return worker.postMessage({...request,layers,profile});
+    const metadata=layers.map(({features,layerProfile,featureIds,...rest})=>rest);
+    worker.postMessage({...request,layers:metadata,profile,port},[port]);
+  }
+  function run(task,params,done,source='analysis-source') {
+    cancel();
+    const tracing=task==='connectivity',reuse=tracing&&tracer;
+    (state.tab==='selection'?document.getElementById('selection-pane'):content).prepend(status);
+    status.hidden=false;body.inert=true;
+    const label=element('span',null,tracing?'Tracing copper…':'Working…');
+    status.replaceChildren(label,link('Cancel',cancel));
+    const fail=message=>{cancel();showToast('Could not finish',message,'warning',0);};
     try {
-      worker=new Worker(url,{type:bundled?'classic':'module'});
+      worker=reuse||makeWorker(source);
+      if(tracing) tracer=worker;
       const pending=worker;
       worker.onmessage=({data})=>{
         if(pending!==worker) return;
+        if(tracing) viewer.queue.releaseTrace();
         if(data.progress) {label.textContent=data.progress;return;}
         if(data.error) return fail(data.error);
+        if(tracing) {
+          pending.onmessage=pending.onerror=null;
+          worker=null;
+        }
         cancel();done(data.board??data.result);
       };
       worker.onerror=e=>{if(pending===worker) fail(e.message||'Analysis worker stopped.');};
-      worker.postMessage({...params,task});
-    } catch(error) {fail(error.message);}
-    finally {if(bundled) URL.revokeObjectURL(url);}
+      const request={...params,task};
+      if(tracing&&!reuse) startTrace(request,()=>{
+        pending.terminate();worker=tracer=null;
+        run(task,params,done,source);
+      });
+      else worker.postMessage(request);
+    } catch(error) {
+      if(tracing&&!worker) selection.cancelTrace();
+      fail(error.message);
+    }
   }
   function reset(keepDimensions=false) {
     leave();
     body.replaceChildren();redrawMeasures=null;
-    selection.reset();index=findings=sectionResult=null;
+    tracer?.terminate();tracer=null;
+    selection.reset();index=netIndex=findings=sectionResult=null;
     revision.output?.bitmaps?.forEach(b=>b.close());revision={};
     if(!keepDimensions) state.dimensions=[];
     current='';state.tool='select';
@@ -6620,8 +6709,9 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
   }
   content.append(status,body);pane.append(content);
   return {open,reset,leave,pointer,clicked,featureActions,exportDialog,selection,
-    pick(p){attachNets(state.board.boards);selection.pick(p);},
-    cancelPoint(){state.snap=null;first=sectionStart=null;cutting=false;if(state.tab==='tools') clearOverlay();else selection.clear();},
+    stopTrace(){if(worker&&worker===tracer) cancel();},
+    pick(p){prepareNets();selection.pick(p);},
+    cancelPoint(){state.snap=null;first=sectionStart=null;cutting=false;if(state.tab==='tools') {cancel();clearOverlay();}else selection.clear();},
     get cutting(){return cutting;},
     get picking(){return !!first;},
     get active(){return current;},
@@ -7060,6 +7150,7 @@ function refresh() {
 function setTool(tool) {
   if(tool==='measure') return tools.open('measure');
   if(tool==='select') return selectMode(state.selectionMode);
+  tools.stopTrace();
   state.snap=null;
   state.tool=tool;
   if(tool!=='measure') state.measure=[];
@@ -7345,7 +7436,7 @@ const run={
     if(state.selection&&!state.selection.layer.visible) state.selection=null;
     refresh();
   },
-  'active-layer':b=>{state.active=state.layers[Number(b.dataset.layer)];if(state.solo) state.selection=null;if(state.tab==='tools') tools.leave();state.tab='board';refresh();},
+  'active-layer':b=>{state.active=state.layers[Number(b.dataset.layer)];if(state.solo) state.selection=null;leaveTab();state.tab='board';refresh();},
   top:()=>changeSide('Top'),bottom:()=>changeSide('Bottom'),all:()=>changeSide('All'),
   realistic:()=>{state.realistic=true;refresh();},
   'layer-colors':()=>{state.realistic=false;refresh();},
@@ -7380,8 +7471,12 @@ const run={
     else workspace.classList.toggle('layers-hidden');
   }
 };
-function switchTab(tab) {
+function leaveTab() {
   if(state.tab==='tools') tools.leave();
+  else tools.stopTrace();
+}
+function switchTab(tab) {
+  leaveTab();
   state.tab=tab;renderInspector();refreshTool();
 }
 function closeLayerMenu() {$('layer-menu').hidden=true;$('layer-actions').setAttribute('aria-expanded','false');}
@@ -15564,14 +15659,14 @@ function placedItem(f,layer,parents=[],inherited={},clear=false) {
   return {f,layer,parents,info,clear,bounds,centre,scale};
 }
 
-function* items(layer,features=layer.features,parents=[],info={},inverted=false) {
+function* items(layer,features=layer.features,parents=[],info={},inverted=false,namedOnly=false) {
   for(const f of features) {
     const clear=Boolean(f.clear)!==inverted;
     if(f.type==='group') {
       const next={...info};
       for(const k of ['net','component','pin','plating','tool']) if(f[k]) next[k]=f[k];
-      yield* items(layer,f.children,[f,...parents],next,clear);
-    } else if(featureBounds(f).every(Number.isFinite)) yield placedItem(f,layer,parents,info,clear);
+      yield* items(layer,f.children,[f,...parents],next,clear,namedOnly);
+    } else if((!namedOnly||f.net||info.net)&&featureBounds(f).every(Number.isFinite)) yield placedItem(f,layer,parents,info,clear);
   }
 }
 
@@ -15671,7 +15766,9 @@ function attachNets(boards) {
   }
 }
 
-function catalog(layers) {
+const electricalLayer=l=>l.context!=='MISC'&&['Copper','Drill','Netlist'].includes(l.kind);
+
+function catalog(layers,namedOnly=false) {
   const nets=new Map(),parts=new Map(),holes=[],groups=new Map();
   function add(map,name,r) {
     if(!name) return;
@@ -15679,11 +15776,13 @@ function catalog(layers) {
     map.get(name).push(r);
   }
   for(const layer of layers) {
-    if(layer.context==='MISC') continue;
-    for(const r of items(layer)) {
+    const electrical=electricalLayer(layer);
+    if(layer.context==='MISC'||namedOnly&&!electrical) continue;
+    for(const r of items(layer,layer.features,[],{},false,namedOnly)) {
       if(r.clear) continue;
       const {f,info,scale}=r;
-      if(['Copper','Drill','Netlist'].includes(layer.kind)) add(nets,info.net,r);
+      if(electrical) add(nets,info.net,r);
+      if(namedOnly) continue;
       add(parts,info.component,r);
       if(layer.kind!=='Drill') continue;
       const sizes=holeDimensions(f,layer,scale);
@@ -15706,7 +15805,7 @@ function drillCsv(holes) {
       r.info.net,r.info.component,r.info.pin].map(quote).join(','))].join('\r\n');
 }
 
-return {placedItem,items,worldPoint,boundsOf,artworkOf,placementKey,componentPicker,attachNets,catalog,drillCsv};
+return {placedItem,items,worldPoint,boundsOf,artworkOf,placementKey,componentPicker,attachNets,electricalLayer,catalog,drillCsv};
 })();
 
 const module_spatial_js = (()=>{
@@ -15717,9 +15816,10 @@ const covers=(a,b)=>a[0]<=b[0]&&a[1]<=b[1]&&a[2]>=b[2]&&a[3]>=b[3];
 // Bin by centre, but track the full extent in each bin. Every feature is stored
 // once, including long traces and regions that cross cell boundaries.
 class SpatialIndex {
-  constructor(features,bounds,eager=true) {
+  constructor(features,bounds,eager=true,boundsOf=featureBounds) {
     this.features=features;
     this.bounds=bounds;
+    this.boundsOf=boundsOf;
     if(eager) for(const _ of this.build()) { /* Run to completion. */ }
   }
   *build() {
@@ -15731,7 +15831,7 @@ class SpatialIndex {
     const wide=[];
     for(let i=0;i<features.length;i++) {
       if((i&127)===127) yield;
-      const b=featureBounds(features[i]);
+      const b=this.boundsOf(features[i]);
       if(!b.every(Number.isFinite)) continue;
       if(b[2]-b[0]>2*width/size||b[3]-b[1]>2*height/size) {wide.push(i);continue;}
       const x=Math.min(size-1,Math.floor((((b[0]-bounds[0])+(b[2]-bounds[0]))/2)/width*size));
@@ -15745,7 +15845,7 @@ class SpatialIndex {
     if(covers(clip,this.bounds)) return null; // All features; use the original array.
     const result=[];
     if(!overlaps(this.bounds,clip)) return result;
-    const add=i=>{if(overlaps(featureBounds(this.features[i]),clip)) result.push(i);};
+    const add=i=>{if(overlaps(this.boundsOf(this.features[i]),clip)) result.push(i);};
     for(const bin of this.bins) if(overlaps(bin.bounds,clip)) {
       if(covers(clip,bin.bounds)) for(const i of bin.indices) result.push(i);
       else for(const i of bin.indices) add(i);
@@ -16351,7 +16451,8 @@ return {distance,lerp,nearest,intersection,contours,segments,minimumPair,constra
 })();
 
 const module_plots_js = (()=>{
-const {region,overlaps,featureBounds,flash,circle} = module_model_js;
+const {region,overlaps,featureBounds,flash,circle,emptyBounds,union} = module_model_js;
+const {SpatialIndex} = module_spatial_js;
 const {items,placedItem} = module_inspection_js;
 const {contours,segments,intersection,distance,lerp} = module_measure_js;
 const {materialInverted} = module_materials_js;
@@ -16364,15 +16465,33 @@ const integer=([x,y])=>({X:Math.round(x*scale),Y:Math.round(y*scale)});
 const mm=({X,Y})=>[X/scale,Y/scale];
 const polygons=paths=>paths.map(path=>path.map(mm));
 const asRegion=paths=>region(polygons(paths));
-const pathBounds=new WeakMap();
+const pathBounds=new WeakMap(),pathIndices=new WeakMap();
+function integerBounds(path) {
+  let box=pathBounds.get(path);
+  if(!box) {
+    const b=C.Clipper.GetBounds([path]);
+    box=[b.left,b.top,b.right,b.bottom];pathBounds.set(path,box);
+  }
+  return box;
+}
+const islandBounds=([outer])=>integerBounds(outer).map(v=>v/scale);
 function insidePlot(point,paths) {
-  const p=integer(point);
+  const p=integer(point),box=[p.X,p.Y,p.X,p.Y];
+  // A single plane can have thousands of holes. Only test contours whose
+  // bounds contain the rounded probe, retaining even-odd fill semantics.
+  if(paths.length>=64) {
+    let index=pathIndices.get(paths);
+    if(!index) {
+      const bounds=paths.reduce((b,path)=>union(b,integerBounds(path)),emptyBounds());
+      index=new SpatialIndex(paths,bounds,true,integerBounds);
+      pathIndices.set(paths,index);
+    }
+    const ids=index.query(box);
+    if(ids) paths=ids.map(i=>paths[i]);
+  }
   let inside=false;
   for(const path of paths) {
-    let box=pathBounds.get(path);
-    if(!box) {box=C.Clipper.GetBounds([path]);pathBounds.set(path,box);}
-    if(p.X>=box.left&&p.X<=box.right&&p.Y>=box.top&&p.Y<=box.bottom&&
-        C.Clipper.PointInPolygon(p,path)) inside=!inside;
+    if(overlaps(box,integerBounds(path))&&C.Clipper.PointInPolygon(p,path)) inside=!inside;
   }
   return inside;
 }
@@ -16442,13 +16561,13 @@ function profilePaths(profile) {
   if(profile.toolpath) paths=combine(paths,paintPaths(items({features:profile.toolpath})),'Difference');
   return paths;
 }
-function plot(layer,profile,clip=true) {
+function plot(layer,profile,clip=true,records,maskPaths) {
   if(!layer) return [];
   const mask=layer.layerProfile||profile;
   const inverse=materialInverted(layer);
-  let paths=paintPaths(items(layer),clip&&mask?featureBounds(mask):null);
+  let paths=paintPaths(records??items(layer),clip&&mask?featureBounds(mask):null);
   if((clip||inverse)&&mask) {
-    const area=profilePaths(mask);
+    const area=maskPaths??profilePaths(mask);
     paths=inverse?combine(area,paths,'Difference'):combine(paths,area,'Intersection');
   }
   return paths;
@@ -16472,7 +16591,167 @@ function sectionIntervals(paths,a,b) {
   return out;
 }
 
-return {polygons,asRegion,insidePlot,combine,islands,offset,shapePaths,profilePaths,plot,translate,sectionIntervals};
+return {polygons,asRegion,islandBounds,insidePlot,combine,islands,offset,shapePaths,profilePaths,plot,translate,sectionIntervals};
+})();
+
+const module_connectivity_js = (()=>{
+const {featureBounds,overlaps} = module_model_js;
+const {items,boundsOf} = module_inspection_js;
+const {drillReachesCopper} = module_board_details_js;
+const {materialInverted} = module_materials_js;
+const {SpatialIndex} = module_spatial_js;
+const {asRegion,combine,islands,islandBounds,plot,profilePaths,insidePlot,shapePaths} = module_plots_js;
+
+const around=([x,y],d)=>[x-d,y-d,x+d,y+d];
+const padding=.003; // Covers integer rounding and the probe just beyond a via wall.
+function lookup(rows) {
+  if(rows.length<64) return box=>rows.filter(r=>overlaps(r.bounds,box));
+  const index=new SpatialIndex(rows,boundsOf(rows),true,r=>r.bounds);
+  return box=>index.query(box)?.map(i=>rows[i])??rows;
+}
+
+// Only split positive artwork across empty strips. No draw, clear or
+// compound shape may cross a cut. Preserve file order within each batch.
+function batches(records) {
+  const out=[];
+  function split(rows) {
+    const bounds=boundsOf(rows);
+    if(rows.length>128) {
+      const wide=bounds[2]-bounds[0]>bounds[3]-bounds[1];
+      for(const axis of (wide?[0,1]:[1,0])) {
+        rows.sort((a,b)=>a.bounds[axis]-b.bounds[axis]);
+        let edge=-Infinity,cut=0;
+        const mid=rows.length/2;
+        for(let i=0;i<rows.length;i++) {
+          const b=rows[i].bounds;
+          // Prefer balanced cuts and avoid recursing down one outlier at a time.
+          if(b[axis]>edge+2*padding&&Math.abs(i-mid)<mid*.8&&Math.abs(i-mid)<Math.abs(cut-mid)) cut=i;
+          edge=Math.max(edge,b[axis+2]);
+        }
+        if(cut) {split(rows.slice(0,cut));split(rows.slice(cut));return;}
+      }
+    }
+    out.push({records:rows.sort((a,b)=>a.order-b.order),
+      bounds:[bounds[0]-padding,bounds[1]-padding,bounds[2]+padding,bounds[3]+padding]});
+  }
+  if(records.length) split(records);
+  return out;
+}
+
+function probe(r) {
+  const d=(r.diameter||r.f.holeDiameter||r.f.ap?.hole||0)/2+padding;
+  const [x,y]=r.centre;
+  const points=[r.centre];
+  if(d>padding) points.push([x+d,y],[x-d,y],[x,y+d],[x,y-d]);
+  return {bounds:around(r.centre,d),points,net:r.info.net,drill:r.diameter?r.layer:null};
+}
+const touches=(piece,p)=>p.points.some(point=>insidePlot(point,piece.paths));
+
+// Geometry stays in the analysis worker. A pick visits the clicked copper
+// and follows only plated contacts. A full list walks the same graph.
+function createConnectivity({layers,profile,copper,holes},progress) {
+  const probes=[],prepared=new Map(),groups=[],masks=new Map();
+  const spans=new Map();
+  for(const h of holes) {
+    if(!spans.has(h.layer)) spans.set(h.layer,copper.filter(l=>drillReachesCopper(h.layer,l,copper)));
+    if(h.f.type==='flash'&&h.info.plating!=='Non-plated'&&(h.info.plating==='Plated'||h.f.via||h.f.microvia)&&
+        h.layer.subtype!=='BACKDRILL') probes.push(probe(h));
+  }
+  for(const l of layers) if(l.kind==='Netlist') for(const r of items(l)) if(r.info.net) probes.push(probe(r));
+  const holesNear=lookup(holes),probesNear=lookup(probes);
+  let updateAt=0;
+  function report(label) {
+    if(Date.now()<updateAt) return;
+    progress(label);
+    updateAt=Date.now()+120;
+  }
+  function prepare(layer) {
+    if(prepared.has(layer)) return prepared.get(layer);
+    progress('Indexing '+layer.name);
+    const mask=layer.layerProfile||profile,inverse=materialInverted(layer);
+    if(inverse&&!mask) throw Error('A negative plane needs a closed profile.');
+    const records=[],names=[];
+    for(const r of items(layer)) {
+      if(!r.clear&&r.info.net&&r.f.type==='flash') names.push(probe(r));
+      r.order=records.length;records.push(r);
+    }
+    // Negative artwork can connect anywhere within the profile.
+    const parts=inverse?[{records,bounds:featureBounds(mask)}]:batches(records);
+    const entry={parts,near:lookup(parts),names:lookup(names)};
+    prepared.set(layer,entry);
+    return entry;
+  }
+  function resolve(layer,part) {
+    if(part.pieces) return part.pieces;
+    report('Resolving copper on '+layer.name);
+    const mask=layer.layerProfile||profile;
+    if(mask&&!masks.has(mask)) masks.set(mask,profilePaths(mask));
+    const paths=plot(layer,profile,true,part.records,masks.get(mask));
+    const openings=holesNear(part.bounds).filter(h=>spans.get(h.layer).includes(layer))
+      .flatMap(h=>h.opening??=shapePaths(h));
+    const final=openings.length?combine(paths,openings,'Difference'):paths;
+    part.pieces=islands(final).map(paths=>({layer,paths,bounds:islandBounds(paths)}));
+    part.near=lookup(part.pieces);
+    part.records=null;
+    return part.pieces;
+  }
+  function* near(layer,box) {
+    for(const part of prepare(layer).near(box)) {
+      resolve(layer,part);
+      yield* part.near(box);
+    }
+  }
+  function trace(seed) {
+    if(seed.group) return seed.group;
+    const pieces=new Set([seed]),seen=new Set(),names=new Set(),members=new Set();
+    for(const piece of pieces) {
+      members.add(piece.layer);
+      const local=prepare(piece.layer).names(piece.bounds);
+      for(const p of local) if(touches(piece,p)) names.add(p.net);
+      for(const p of probesNear(piece.bounds)) {
+        if(seen.has(p)||p.drill&&!spans.get(p.drill).includes(piece.layer)||!touches(piece,p)) continue;
+        seen.add(p);
+        if(seen.size%256===0) report('Checking contacts · '+seen.size);
+        if(p.net) names.add(p.net);
+        if(p.drill) for(const l of spans.get(p.drill)) {
+          for(const other of near(l,p.bounds)) if(touches(other,p)) pieces.add(other);
+        }
+      }
+    }
+    const id=groups.length;
+    const metadata={id,name:'Island '+(id+1),nets:[...names],layers:copper.filter(l=>members.has(l)).map(l=>l.name)};
+    const group={metadata,pieces:[...pieces]};
+    for(const piece of pieces) piece.group=group;
+    groups.push(group);
+    return group;
+  }
+  function detail(group) {
+    if(!group) return null;
+    return {...group.metadata,features:group.pieces.map(p=>asRegion(p.paths)),sources:group.pieces.map(p=>p.layer.index)};
+  }
+  function select({source,point,id}) {
+    if(id!==undefined) return detail(groups[id]);
+    const layer=copper.find(l=>l.index===source);
+    if(!layer) return null;
+    for(const piece of near(layer,around(point,padding))) {
+      if(insidePlot(point,piece.paths)) return detail(trace(piece));
+    }
+    return null;
+  }
+  function list() {
+    for(const layer of copper) {
+      const {parts}=prepare(layer);
+      for(const [i,part] of parts.entries()) {
+        if(i%10===0) report('Tracing '+layer.name+' · '+(i+1)+' / '+parts.length);
+        for(const piece of resolve(layer,part)) trace(piece);
+      }
+    }
+    return groups.map(g=>g.metadata);
+  }
+  return {select,list};
+}
+
+return {createConnectivity};
 })();
 
 const module_analysis_js = (()=>{
@@ -16481,7 +16760,8 @@ const {holeDimensions,drillReachesCopper,placedFlash} = module_board_details_js;
 const {items} = module_inspection_js;
 const {distance,minimumPair} = module_measure_js;
 const {materialInverted} = module_materials_js;
-const {asRegion,combine,islands,offset,plot,profilePaths,sectionIntervals,insidePlot,translate,shapePaths} = module_plots_js;
+const {asRegion,combine,islands,offset,plot,profilePaths,sectionIntervals,translate,shapePaths} = module_plots_js;
+const {createConnectivity} = module_connectivity_js;
 
 const copperOf=layers=>layers.filter(l=>l.kind==='Copper'&&l.context!=='MISC').sort(compareCopperLayers);
 const expand=([a,b,c,d],n)=>[a-n,b-n,c+n,d+n];
@@ -16497,48 +16777,16 @@ function drills(layers) {
   return holes;
 }
 
-function connectivity({layers,profile},progress=()=>{}) {
-  const copper=copperOf(layers),all=[],named=[];
+function connectivityIndex({layers,profile},progress=()=>{}) {
+  const copper=copperOf(layers);
   if(!copper.length) throw Error('No copper layers assigned.');
-  const holes=drills(layers);
-  const openings=new Map(holes.map(h=>[h,shapePaths(h)]));
-  for(const l of layers) if(l.kind==='Netlist') for(const r of items(l)) if(r.info.net) named.push(r);
-  const root=i=>{while(all[i].parent!==i) {all[i].parent=all[all[i].parent].parent;i=all[i].parent;}return i;};
-  const links=new Map();
-  for(const layer of copper) {
-    progress('Tracing '+layer.name);
-    if(materialInverted(layer)&&!profile&&!layer.layerProfile) throw Error('A negative plane needs a closed profile.');
-    const through=holes.filter(h=>drillReachesCopper(h.layer,layer,copper));
-    const copperPaths=plot(layer,profile);
-    const pieces=islands(through.length?combine(copperPaths,through.flatMap(h=>openings.get(h)),'Difference'):copperPaths).map(paths=>{
-      const f=asRegion(paths),bounds=featureBounds(f),i=all.length;
-      all.push({f,layer:layer.name,source:layer.index,parent:i,nets:new Set()});
-      return {i,paths,bounds};
-    });
-    const probes=[...named,...through.filter(h=>h.f.type==='flash'&&h.info.plating!=='Non-plated'&&
-      (h.info.plating==='Plated'||h.f.via||h.f.microvia)&&h.layer.subtype!=='BACKDRILL')];
-    for(const r of items(layer)) if(!r.clear&&r.info.net&&r.f.type==='flash') probes.push(r);
-    for(const r of probes) {
-      const p=r.centre,d=(r.diameter||r.f.holeDiameter||r.f.ap?.hole||0)/2+.003;
-      for(const piece of pieces) {
-        if(!overlaps(piece.bounds,[p[0]-d,p[1]-d,p[0]+d,p[1]+d])) continue;
-        if(!insidePlot(p,piece.paths)&&(d<=.003||![[d,0],[-d,0],[0,d],[0,-d]].some(([x,y])=>insidePlot([p[0]+x,p[1]+y],piece.paths)))) continue;
-        if(r.info.net) all[piece.i].nets.add(r.info.net);
-        if(!r.diameter) continue;
-        if(links.has(r)) all[root(piece.i)].parent=root(links.get(r));
-        else links.set(r,piece.i);
-      }
-    }
-  }
-  const groups=new Map();
-  for(let i=0;i<all.length;i++) {
-    const id=root(i),part=all[i];
-    if(!groups.has(id)) groups.set(id,{features:[],sources:[],names:new Set(),layers:new Set()});
-    const g=groups.get(id);
-    g.features.push(part.f);g.sources.push(part.source);g.layers.add(part.layer);
-    for(const name of part.nets) g.names.add(name);
-  }
-  return [...groups.values()].map((g,i)=>({name:'Island '+(i+1),nets:[...g.names],layers:[...g.layers],features:g.features,sources:g.sources}));
+  progress('Indexing drill holes and test points…');
+  return createConnectivity({layers,profile,copper,holes:drills(layers)},progress);
+}
+
+function connectivity(input,progress) {
+  const index=connectivityIndex(input,progress);
+  return index.list().map(row=>index.select(row));
 }
 
 const rules={trace:.1,drill:.2,ring:.1,edge:.25,mask:.1,spacing:.2};
@@ -16647,7 +16895,7 @@ function comparePlots({a,b,profileA,profileB,shift}) {
   return {before:asRegion(before),after:asRegion(after),added:asRegion(added),removed:asRegion(removed),changes};
 }
 
-return {connectivity,rules,checkBoard,section,comparePlots};
+return {connectivityIndex,connectivity,rules,checkBoard,section,comparePlots};
 })();
 
 const module_revisions_js = (()=>{
@@ -16741,7 +16989,7 @@ return {matchLayers,align,drillChanges};
 })();
 
 const module_analysis_worker_js = (()=>{
-const {connectivity,checkBoard,section,comparePlots} = module_analysis_js;
+const {connectivityIndex,checkBoard,section,comparePlots} = module_analysis_js;
 const {Artwork} = module_artwork_js;
 const {materialInverted} = module_materials_js;
 const {featureBounds,boardBounds,union} = module_model_js;
@@ -16802,9 +17050,25 @@ function measurable(r) {
   return placedItem(asRegion(shapePaths(r)),{});
 }
 globalThis.ClipperLib.Error=message=>{throw Error(message);};
+let connectivity;
+function trace(data,progress) {
+  connectivity??=connectivityIndex(data,progress);
+  return data.query.list?connectivity.list():connectivity.select(data.query);
+}
 self.onmessage=({data})=>{
+  if(data.port) {
+    const {port,...request}=data;
+    port.onmessage=({data:{geometry,error}})=>{
+      port.close();
+      if(error) return self.postMessage({error});
+      request.layers.forEach((l,i)=>Object.assign(l,geometry[i]));
+      self.onmessage({data:request});
+    };
+    port.onmessageerror=()=>self.postMessage({error:'Could not read the copper artwork.'});
+    return;
+  }
   try {
-    const run={connectivity,checks:checkBoard,section,geometry:comparePlots,raster,
+    const run={connectivity:trace,checks:checkBoard,section,geometry:comparePlots,raster,
       minimum:({first,second})=>minimumPair(measurable(first),measurable(second))};
     const result=run[data.task](data,progress=>self.postMessage({progress}));
     if(data.a?.kind==='Drill'&&data.b?.kind==='Drill') {
