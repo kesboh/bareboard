@@ -3,3 +3,4 @@
 1 24 "Bareboard.manifest"
 IDI_BAREBOARD ICON "Bareboard.ico"
 IDR_VIEWER RCDATA "bareboard-ui.html"
+IDR_NOTICES RCDATA "LICENSES.txt"

@@ -2,17 +2,10 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <shlwapi.h>
-#ifdef __MINGW32__
-// Use the UUID annotations in Microsoft's header with Clang's __uuidof.
-#undef __uuidof
-#undef MIDL_INTERFACE
-#define MIDL_INTERFACE(id) struct __declspec(uuid(id))
-#endif
 #include <WebView2.h>
 #include "resource.h"
 
 #include <atomic>
-#include <bit>
 #include <memory>
 #include <new>
 #include <string>
@@ -80,12 +73,9 @@ template<class Interface, class Function> auto handler(Function fn) {
     return makeHandler<Interface>(std::move(fn), &Interface::Invoke);
 }
 
-using CreateEnvironment = decltype(&CreateCoreWebView2EnvironmentWithOptions);
-
 struct Host : std::enable_shared_from_this<Host> {
     HINSTANCE instance;
     HWND window{};
-    HMODULE loader{};
     ComPtr<ICoreWebView2Environment> environment;
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2> web;
@@ -94,7 +84,6 @@ struct Host : std::enable_shared_from_this<Host> {
     explicit Host(HINSTANCE module) : instance(module) {}
     ~Host() {
         shutdown();
-        if (loader) FreeLibrary(loader);
     }
 
     void shutdown() {
@@ -200,16 +189,6 @@ struct Host : std::enable_shared_from_this<Host> {
     }
 
     void start() {
-        loader = LoadLibraryExW(L"WebView2Loader.dll", nullptr, LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (!loader) {
-            fail(L"Could not load WebView2Loader.dll. Extract the full Bareboard package before running Bareboard.exe.");
-            return;
-        }
-        const auto create = std::bit_cast<CreateEnvironment>(GetProcAddress(loader, "CreateCoreWebView2EnvironmentWithOptions"));
-        if (!create) {
-            startupError(HRESULT_FROM_WIN32(GetLastError()));
-            return;
-        }
         CoString folder;
         const HRESULT pathResult = SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, nullptr, &folder.value);
         if (FAILED(pathResult)) {
@@ -241,7 +220,7 @@ struct Host : std::enable_shared_from_this<Host> {
                 if (FAILED(error)) host->startupError(error);
                 return S_OK;
             });
-        const auto result = ready ? create(nullptr, profile.c_str(), nullptr, ready.value) : E_OUTOFMEMORY;
+        const auto result = ready ? CreateCoreWebView2EnvironmentWithOptions(nullptr, profile.c_str(), nullptr, ready.value) : E_OUTOFMEMORY;
         if (FAILED(result)) startupError(result);
     }
 };

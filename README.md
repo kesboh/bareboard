@@ -4,22 +4,24 @@ Bareboard is a viewer for PCB manufacturing files. Open Gerber and Excellon file
 
 ## Windows desktop viewer
 
-[Download Bareboard for Windows x64 (ZIP)](https://github.com/kesboh/bareboard/raw/refs/heads/main/desktop/dist/Bareboard-WebView2-win-x64.zip)
+[Download Bareboard for Windows x64 (EXE)](https://github.com/kesboh/bareboard/raw/refs/heads/main/desktop/dist/Bareboard.exe) · [ZIP with notices](https://github.com/kesboh/bareboard/raw/refs/heads/main/desktop/dist/Bareboard-WebView2-win-x64.zip)
 
-Extract the entire ZIP and run `Bareboard.exe`. Keep `WebView2Loader.dll` beside the executable. If you cloned the repository, the ZIP is in `desktop/dist/Bareboard-WebView2-win-x64.zip`.
+Run `Bareboard.exe` directly. The executable includes the viewer, the WebView2 loader, and the license notices. No companion DLL is needed. The optional ZIP includes a readable copy of the notices.
 
 The app embeds the standalone HTML and uses the same interface and renderer as the browser viewer. It runs offline with the [Microsoft Edge WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
 
-On each push to `main`, [CI](https://github.com/kesboh/bareboard/actions/workflows/ci.yml) rebuilds the Windows package after the tests pass. It verifies the embedded viewer and commits the ZIP back to `main` if the package changed. The download above follows that file.
+On each push to `main`, [CI](https://github.com/kesboh/bareboard/actions/workflows/ci.yml) rebuilds the Windows package after the tests pass. It verifies the embedded viewer, checks the ZIP contents and updates both downloads if the build changed.
 
-To build locally, use PowerShell with Node.js 20 or newer.
+To build locally, use Node.js 20 or newer and Visual Studio 2022 or newer with the Desktop development with C++ workload and Windows SDK. Build Tools also works. Run the script in an x64 developer PowerShell or let it locate Visual Studio.
 
 ```powershell
 npm ci
 .\desktop\build.ps1
 ```
 
-The build regenerates `dist/index.html`, embeds it in the executable, and creates the ZIP in `desktop/dist`. The first build downloads pinned versions of Zig and the WebView2 SDK into `desktop/.build`.
+The first build downloads and verifies the pinned WebView2 SDK in `desktop/.build`. The build regenerates `dist/index.html`, links the WebView2 loader and C++ runtime statically, and writes the EXE and ZIP to `desktop/dist`.
+
+With Node.js 22 or newer, run `node scripts/smoke-desktop.mjs` to test the EXE alone in a fresh directory with a temporary WebView2 profile. It checks the embedded viewer, imports a Gerber file and tests zoom. Pass an ODB++ archive path as an optional argument to check that import as well.
 
 ## Browser viewer
 

@@ -1,1 +1,3 @@
 /dist/index.html text eol=lf
+*.exe binary
+*.zip binary
