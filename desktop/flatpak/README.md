@@ -4,7 +4,7 @@ The Linux release asset is a single Flatpak bundle. Bareboard comes from the Git
 
 ## Install a GitHub release
 
-Install Flatpak and your desktop's portal backend through your distribution. Download `Bareboard-x86_64.flatpak` and its matching `.sha256` file from the same release. From the download directory run
+Install Flatpak and your desktop's portal backend through your distribution. Download `Bareboard-x86_64.flatpak` and the matching `.sha256` file from [Bareboard 1.0](https://github.com/kesboh/bareboard/releases/tag/v1.0). Run these commands in the download directory.
 
 ```sh
 sha256sum -c Bareboard-x86_64.flatpak.sha256
@@ -20,7 +20,7 @@ The app can open Gerber and Excellon files from the desktop's **Open With** menu
 flatpak run --file-forwarding io.github.kesboh.Bareboard @@ "$PWD/board.gbr" "$PWD/holes.drl" @@
 ```
 
-For ODB++ folders, use the folder command inside Bareboard. The sandbox has Wayland, fallback X11, shared IPC and graphics device access. WebKit writes PNG and CSV exports to Downloads, so Bareboard has read and write access to that directory. No network or general home access is requested.
+For unpacked ODB++ jobs, choose **Layer actions → Open ODB++ folder** inside Bareboard. The sandbox has Wayland, fallback X11, shared IPC and graphics device access. WebKit writes PNG and CSV exports to Downloads, so Bareboard has read and write access to that directory. No network or general home access is requested.
 
 ## Get the release files from GitHub Actions
 

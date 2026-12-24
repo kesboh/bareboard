@@ -1,6 +1,10 @@
-# Bareboard Linux prototype
+# Bareboard for Linux — building and testing
 
-Build from the repository root with a C++17 compiler, pkg-config and WebKitGTK 6.0 development files (GTK4). On Arch/CachyOS the WebKit package is `webkitgtk-6.0`. The shell reads the checked-in HTML next to the executable. Rebuild the HTML first with `npm run build` if changing viewer sources.
+To install the released app, download the [Bareboard 1.0 Flatpak and checksum](https://github.com/kesboh/bareboard/releases/tag/v1.0) and follow the [installation guide](../flatpak/README.md#install-a-github-release).
+
+## Build the native app
+
+Build from the repository root with a C++17 compiler, pkg-config and WebKitGTK 6.0 development files (GTK4). On Arch/CachyOS the WebKit package is `webkitgtk-6.0`. The build script copies `dist/index.html` beside the executable. If you change the viewer sources, [rebuild the HTML](../../README.md#standalone-viewer) before running the native build script.
 
 ```sh
 desktop/linux/build.sh
@@ -81,6 +85,6 @@ To repeat the desktop check, extract examples/ODB++/kicad-ir-thermometer.tgz int
 
 ## Native file drop
 
-WebKitGTK can deliver a trusted drop as a URI list with no DOM files. The GTK drop target accepts a list of local regular files and passes those paths directly to WebKit's file chooser request for the main input. It never accepts paths supplied by page scripts. For directories use Open board folder.
+WebKitGTK can deliver a trusted drop as a URI list with no DOM files. The GTK drop target accepts a list of local regular files and passes those paths directly to WebKit's file chooser request for the main input. It never accepts paths supplied by page scripts. For unpacked jobs, choose **Layer actions → Open ODB++ folder**.
 
 Run `python3 -B desktop/linux/test-drop.py` after building and downloading [the public samples](../../scripts/examples.md). This check needs GTK 4.8 or newer with PyGObject, pycairo, Xvfb, xauth, dbus-run-session, libX11 and libXtst. It launches its own X server and temporary home. A second GTK process drags 13 loose LibrePCB files into the viewer. Expect 12 layers, both Excellon files and a dismissed drop overlay. The empty bottom paste file has no artwork.
