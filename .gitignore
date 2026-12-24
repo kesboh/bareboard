@@ -7,3 +7,5 @@
 /desktop/dist/*
 !/desktop/dist/Bareboard-WebView2-win-x64.zip
 !/desktop/dist/Bareboard.exe
+/bareboard
+__pycache__/

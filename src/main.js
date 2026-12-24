@@ -1,3 +1,4 @@
+import {pickFolder} from './controls.js';
 import {demo} from './demo.js';
 import {svg} from './icons.js';
 import {Viewer} from './viewer.js';
@@ -677,7 +678,7 @@ function importFiles(files) {
     finishImport();setStatus('Import could not start');showToast('Could not open board',error.message,'warning',0);
   }
 }
-for(const id of ['files','folder']) $(id).addEventListener('change',e=>{importFiles([...e.target.files]);e.target.value='';});
+$('files').addEventListener('change',e=>{importFiles([...e.target.files]);e.target.value='';});
 $('layer-search').addEventListener('input',renderLayers);
 $('steps').addEventListener('change',event=>{installStep(event.target.value);setStatus('Viewing '+sceneName);});
 $('opacity').addEventListener('input',event=>{
@@ -695,7 +696,7 @@ function setAllLayersVisible(visible) {
 
 const run={
   open:()=>$('files').click(),
-  folder:()=>{$('dialog').close();$('folder').click();},
+  folder:()=>{$('dialog').close();pickFolder($('folder'),importFiles,showToast);},
   privacy:showPrivacy,
   help, close:()=>$('dialog').close(),
   dismiss:()=>{if(importing){finishImport();setStatus('Import cancelled');}$('toast').hidden=true;},

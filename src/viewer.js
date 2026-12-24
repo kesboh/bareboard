@@ -22,6 +22,7 @@ export class Viewer {
     this.readState=readState;
     this.queue=new RenderQueue(makeWorker,surface);
     this.geometry=new Artwork(surface);this.tiles=new Map();this.frame=0;
+    this.grids=new Map();
     this.artworkEpoch=0;
     this.view={x:0,y:0,s:1,flip:false}; this.width=0; this.height=0;
     this.pickCanvas=surface(); this.pick=this.pickCanvas.getContext('2d');
@@ -96,6 +97,7 @@ export class Viewer {
     }
   }
   clearArtwork() {
+    this.grids.clear();
     this.artworkEpoch++;
     releaseArtwork(this);
     this.preview=null;
@@ -123,12 +125,15 @@ export class Viewer {
         artwork.preview={image,camera:result.camera??request.camera,signature:request.signature};
       } else if(!request.overview&&(image||result?.empty)&&current) {
         artwork.tiles.set(request.key,{...request.tile,image});
-        const limit=Math.max(72,this.wanted.size+8);
+        // Keep the existing pixel budget when fewer, larger tiles are cached.
+        const limit=Math.max(72*TILE**2,this.wanted.size*this.plan.edge**2+8*TILE**2);
+        let area=0;
+        for(const tile of artwork.tiles.values()) area+=tile.edge**2;
         for(const [key,tile] of artwork.tiles) {
-          if(artwork.tiles.size<=limit) break;
+          if(area<=limit) break;
           if(this.wanted.has(key)) continue;
           tile.image?.close?.();
-          artwork.tiles.delete(key);
+          area-=tile.edge**2;artwork.tiles.delete(key);
         }
       } else image?.close?.();
       if(current&&(image||result?.empty)) this.fillTiles();
@@ -173,21 +178,40 @@ export class Viewer {
     const layers=enabledLayers(st);
     const layerSignature=[st.viewSide,this.view.flip,st.realistic,st.solo,...layers.map(l=>l.index)].join('/');
     const signature=layerSignature+'|'+layers.map(l=>l.opacity).join('/');
-    if(this.layerSignature!==layerSignature) this.clearArtwork();
+    const {ctx}=this,{width,height}=this.canvas,{x,y,flip}=this.view,scale=this.view.s*this.dpr;
+    // RGBA transfers force readback. Target two tiles across the longer axis
+    // at up to sqrt(2) oversampling, capped to bound work per worker request.
+    const maxEdge=globalThis.bareboardPixelTransfer===true
+      ? Math.min(1152,Math.max(TILE,64*Math.ceil(Math.max(width,height)/Math.SQRT2/64)))
+      : TILE;
+    if(this.layerSignature!==layerSignature||this.plan&&this.plan.maxEdge!==maxEdge) this.clearArtwork();
     if(this.preview?.signature===signature||
       (this.opacityUpdate?.options.visible.length===0&&this.opacityUpdate.signature!==signature)) this.discardOpacityUpdate();
     this.layerSignature=layerSignature;
     this.signature=signature;
     const visible=layers.filter(l=>l.opacity>0).map(l=>[l.index,l.opacity]);
-    const {ctx}=this,{width,height}=this.canvas,{x,y,flip}=this.view,scale=this.view.s*this.dpr;
-    const m=this.miniTransform(),anchor={x:m.x,y:m.y},dir=flip?-1:1;
-    const origin={x:width/2+(anchor.x-x)*scale*dir,y:height/2+(y-anchor.y)*scale};
+    const m=this.miniTransform(),dir=flip?-1:1;
+    const project=a=>({x:width/2+(a.x-x)*scale*dir,y:height/2+(y-a.y)*scale});
     const s=2**(Math.ceil(Math.log2(scale)*2)/2);
-    const tiles=viewportTiles(origin,s,scale,width,height);
+    // Pin the grid to the first viewport at this resolution. Panning must
+    // reuse it, including when drawing an older resolution during a zoom.
+    if(!this.grids.has(s)) {
+      // A narrow board already fits in two rows or columns. Keep small
+      // tiles so its empty margins don't require full-size readbacks.
+      const [left,bottom,right,top]=this.bounds;
+      const edge=Math.min(right-left,top-bottom)*s<=2*TILE?TILE:maxEdge;
+      const anchor=edge===TILE?{x:m.x,y:m.y}:{
+        x:m.x+Math.round((x-m.x)*s)/s,y:m.y+Math.round((y-m.y)*s)/s
+      };
+      this.grids.set(s,{anchor,edge});
+    }
+    const {anchor,edge}=this.grids.get(s);
+    const origin=project(anchor);
+    const tiles=viewportTiles(origin,s,scale,width,height,edge);
     this.wanted=new Set(tiles.map(t=>t.key));
     const options={visible,viewSide:st.viewSide,realistic:st.realistic,solo:st.solo,board:{demo:st.board.demo}};
-    const camera={...anchor,s:m.s*2,width:m.w*2,height:m.h*2,flip};
-    this.plan={x,y,s:this.view.s,flip,anchor,camera,tiles,options,signature};
+    const camera={x:m.x,y:m.y,s:m.s*2,width:m.w*2,height:m.h*2,flip};
+    this.plan={x,y,s:this.view.s,maxEdge,edge,flip,anchor,camera,tiles,options,signature};
     this.fillTiles();
     const ready=tiles.flatMap(t=>{
       const found=this.tiles.get(t.key);
@@ -197,9 +221,9 @@ export class Viewer {
     });
     if(ready.length===tiles.length||ready.length&&!this.fallbackScale) this.fallbackScale=s;
     ctx.resetTransform();
-    const drawTiles=items=>items.map(tile=>{
-      const rect=tileRect(tile,origin,scale);
-      if(tile.image) ctx.drawImage(tile.image,GUTTER,GUTTER,TILE,TILE,...rect);
+    const drawTiles=(items,at=origin)=>items.map(tile=>{
+      const rect=tileRect(tile,at,scale);
+      if(tile.image) ctx.drawImage(tile.image,GUTTER,GUTTER,tile.edge,tile.edge,...rect);
       return rect;
     });
     const exclude=rects=>{
@@ -214,9 +238,10 @@ export class Viewer {
     // transparent drill hole or mask would put artwork back into the opening.
     ctx.save();exclude(rects);
     if(this.fallbackScale&&this.fallbackScale!==s&&Math.abs(Math.log2(this.fallbackScale/s))<=2) {
-      const older=viewportTiles(origin,this.fallbackScale,scale,width,height)
+      const grid=this.grids.get(this.fallbackScale),previous=project(grid.anchor);
+      const older=viewportTiles(previous,this.fallbackScale,scale,width,height,grid.edge)
         .map(t=>this.tiles.get(t.key)).filter(Boolean);
-      exclude(drawTiles(older));
+      exclude(drawTiles(older,previous));
     }
     if(this.preview) {
       const {image,camera}=this.preview,k=scale/camera.s,w=camera.width*k,h=camera.height*k;

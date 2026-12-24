@@ -1,10 +1,11 @@
-import test from 'node:test';
+import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
-import {createCanvas,Path2D} from '@napi-rs/canvas';
+import {createCanvas,Path2D,ImageData} from '@napi-rs/canvas';
 import {Artwork} from '../src/artwork.js';
 import {Viewer} from '../src/viewer.js';
+import {RenderQueue} from '../src/render-queue.js';
 import {parseODB} from '../src/odb.js';
 import {parseGerber} from '../src/gerber.js';
 import {parseIPC} from '../src/ipc.js';
@@ -12,8 +13,14 @@ import {circle,flash,rectangle,region,stroke,featureBounds} from '../src/model.j
 import {tileCamera,TILE,GUTTER} from '../src/tile-renderer.js';
 
 const surface=()=>createCanvas(1,1);
-globalThis.document={createElement:surface};
-globalThis.Path2D=Path2D;
+function test(name,run) {
+  nodeTest(name,t=>{
+    globalThis.document={createElement:surface};
+    globalThis.Path2D=Path2D;
+    t.after(()=>{delete globalThis.document;delete globalThis.Path2D;});
+    return run(t);
+  });
+}
 const copper=features=>({kind:'Copper',side:'Top',color:'#ff0000',features,opacity:1,visible:true});
 const pixel=(canvas,x,y)=>[...canvas.getContext('2d').getImageData(x,y,1,1).data];
 const pixels=c=>Buffer.from(c.getContext('2d').getImageData(0,0,c.width,c.height).data);
@@ -196,11 +203,11 @@ test('net picks at via centres resolve drill names or sample copper just outside
 test('adjacent tiles at fractional scale preserve a trace across the seam',()=>{
   const layers=[copper([flash(0,0,rectangle(8,4)),stroke([[-8,3],[8,3]],.4)])];
   const s=12.75;
-  for(const flip of [false,true]) {
-    const tiles=[-1,0].map(i=>draw(layers,{view:tileCamera({i,j:0,s},{x:0,y:5},flip)}));
-    const full=draw(layers,{view:{x:0,y:5-TILE/2/s,s,width:2*TILE,height:TILE,flip}});
+  for(const edge of [TILE,1088]) for(const flip of [false,true]) {
+    const tiles=[-1,0].map(i=>draw(layers,{view:tileCamera({i,j:0,s,edge},{x:0,y:5},flip)}));
+    const full=draw(layers,{view:{x:0,y:5-edge/2/s,s,width:2*edge,height:edge,flip}});
     for(let y=0;y<120;y++) for(let x=-2;x<2;x++) {
-      assert.deepEqual(pixel(tiles[x<0?0:1],GUTTER+(x<0?TILE+x:x),GUTTER+y),pixel(full,TILE+x,y));
+      assert.deepEqual(pixel(tiles[x<0?0:1],GUTTER+(x<0?edge+x:x),GUTTER+y),pixel(full,edge+x,y));
     }
   }
 });
@@ -236,4 +243,51 @@ test('bundled import worker renders the selected step and honors reassignment wi
     assert.deepEqual(pixel(reply.image,stepIndex?140:60,50),[...rgb,255]);
     assert.equal(pixel(reply.image,stepIndex?60:140,50)[3],0);
   }
+});
+
+test('pixel transfer keeps each tile independent when the worker reuses its canvas',async t=>{
+  const html=await readFile(new URL('../dist/index.html',import.meta.url),'utf8');
+  const source=/<script type="text\/plain" id="render-worker-source">([\s\S]*?)<\/script>/.exec(html)[1];
+  globalThis.bareboardPixelTransfer=true;
+  globalThis.ImageData=ImageData;
+  t.after(()=>{delete globalThis.bareboardPixelTransfer;delete globalThis.ImageData;});
+  let transferred=0;
+  const worker={postMessage:data=>self.onmessage({data}),terminate(){assert.fail('Unexpected fallback');}};
+  const self={postMessage(data,transfer){
+    if(data.error) assert.fail(data.error);
+    assert.equal(transfer[0],data.pixels.buffer);
+    const received=structuredClone(data,{transfer});
+    assert.equal(data.pixels.byteLength,0);
+    transferred++;
+    worker.onmessage({data:received});
+  }};
+  class OffscreenCanvas {
+    constructor(w,h) {
+      const canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
+      const read=ctx.getImageData.bind(ctx);
+      // Native napi buffers cannot be transferred. Model browser-owned ImageData.
+      ctx.getImageData=(...args)=>{
+        const {data,width,height}=read(...args);
+        return {data:new Uint8ClampedArray(data),width,height};
+      };
+      return canvas;
+    }
+  }
+  vm.runInNewContext(source,{self,OffscreenCanvas,Path2D});
+  const queue=new RenderQueue(()=>worker,surface);
+  queue.reset({layers:[copper([flash(-4,0,circle(2))])],bounds:[-10,-5,10,5]});
+  const render=x=>{
+    let tile;
+    queue.request({camera:{...camera,x},signature:'test',
+      options:{visible:[[0,1]],realistic:true,viewSide:'Top',board:{}}},
+      reply=>{tile=reply.image;},()=>true);
+    return tile;
+  };
+  const first=render(0),second=render(-8);
+  assert.equal(transferred,2);
+  assert.notEqual(first,second);
+  assert.equal(pixel(first,60,50)[3],255);
+  assert.equal(pixel(first,140,50)[3],0);
+  assert.equal(pixel(second,60,50)[3],0);
+  assert.equal(pixel(second,140,50)[3],255);
 });

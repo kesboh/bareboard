@@ -54,3 +54,31 @@ export function list(container,rows,make,empty='No matches') {
   if(!rows.length) container.append(note(empty));
   more();
 }
+
+// WebKitGTK provides the selected files and their relative names separately.
+let folderRequest=0;
+export function pickFolder(input,load,showToast,purpose='board') {
+  input.webkitdirectory=true;
+  let paths;
+  const fail=message=>showToast('Could not open folder',message,'warning',0);
+  if(globalThis.bareboardFolderType) {
+    const type=globalThis.bareboardFolderType+'-'+purpose+'-'+(++folderRequest);
+    input.accept=type;
+    globalThis.bareboardFolderReady=(request,names,error)=>{
+      if(request!==type) return false;
+      delete globalThis.bareboardFolderReady;
+      if(error) {fail(error);return false;}
+      paths=names;
+      return true;
+    };
+  }
+  input.onchange=()=>{
+    const files=[...input.files];
+    input.value='';
+    if(!paths) return load(files);
+    if(paths.length!==files.length||files.some((f,i)=>paths[i].split('/').pop()!==f.name))
+      return fail('The selected files do not match the folder listing.');
+    load(files.map((file,i)=>new File([file],paths[i])));
+  };
+  input.click();
+}

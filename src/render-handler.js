@@ -2,7 +2,7 @@ import {Artwork} from './artwork.js';
 import {TileRenderer} from './tile-renderer.js';
 
 export function renderHandler(boards) {
-  let renderer,layers,source,epoch;
+  let renderer,layers,source,epoch,pixelTransfer;
   return ({data})=>{
     // Gerber imports retain the original geometry here. Clone just the
     // requested layers directly to the tracer, off the UI thread.
@@ -20,6 +20,7 @@ export function renderHandler(boards) {
     try {
       if(data.initialize) {
         epoch=data.initialize.epoch;
+        pixelTransfer=data.initialize.pixelTransfer;
         source=boards?.[data.initialize.stepIndex].layers;
         layers=[];
         const {backdrop,bounds,profile,allBounds}=data.initialize;
@@ -32,11 +33,16 @@ export function renderHandler(boards) {
       for(const [i,layer] of data.newLayers??[]) {
         layers[i]=source?{...layer,features:source[i].features,layerProfile:source[i].layerProfile}:layer;
       }
-      const job=renderer.render(data,layers,canvas=>canvas.transferToImageBitmap());
+      const job=renderer.render(data,layers,canvas=>pixelTransfer
+        ? canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height)
+        : canvas.transferToImageBitmap());
       let step=job.next();
       while(!step.done) step=job.next();
       const result=step.value;
-      self.postMessage({...result,epoch},result.image?[result.image]:[]);
+      if(pixelTransfer&&result.image) {
+        const {image,...meta}=result;
+        self.postMessage({...meta,epoch,pixels:image.data,width:image.width,height:image.height},[image.data.buffer]);
+      } else self.postMessage({...result,epoch},result.image?[result.image]:[]);
     } catch(error) {
       self.postMessage({error:error.message,epoch});
     }

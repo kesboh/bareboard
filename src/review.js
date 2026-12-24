@@ -1,4 +1,4 @@
-import {element,note,row,button,choice,field,number,list,result} from './controls.js';
+import {pickFolder,element,note,row,button,choice,field,number,list,result} from './controls.js';
 import {align,matchLayers} from './revisions.js';
 import {profileRegion} from './materials.js';
 import {compareCopperLayers} from './model.js';
@@ -14,14 +14,15 @@ export function revisionPanel({body,state,viewer,run,revision,highlight,clearOve
       revision.board=board;revision.step=board.initial;setup();
     },'worker-source');
   }
-  function chooser(folder) {
-    const input=element('input');input.type='file';input.multiple=true;
-    if(folder) input.webkitdirectory=true;
-    input.onchange=()=>load([...input.files]);
-    input.click();
+  // Keep both inputs attached for the lifetime of the comparison panel.
+  const files=element('input'),folder=element('input');
+  for(const input of [files,folder]) {
+    input.type='file';input.multiple=true;input.hidden=true;
   }
+  files.onchange=()=>{load([...files.files]);files.value='';};
   body.append(note('A · '+state.board.name+' / '+state.step.name),
-    row(button('Open revision B',()=>chooser(false),'primary'),button('Folder',()=>chooser(true))),controls);
+    row(button('Open revision B',()=>files.click(),'primary'),button('Folder',()=>pickFolder(folder,load,showToast,'revision'))),
+    files,folder,controls);
 
   function setup() {
     stop();clearOverlay();

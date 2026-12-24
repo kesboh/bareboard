@@ -4,23 +4,23 @@ export const TILE=512;
 export const GUTTER=2;
 
 export function tileCamera(tile,anchor,flip) {
-  const {i,j,s}=tile,size=TILE+2*GUTTER;
-  return {x:anchor.x+(i+.5)*TILE/s*(flip?-1:1),y:anchor.y-(j+.5)*TILE/s,s,flip,width:size,height:size};
+  const {i,j,s,edge=TILE}=tile,size=edge+2*GUTTER;
+  return {x:anchor.x+(i+.5)*edge/s*(flip?-1:1),y:anchor.y-(j+.5)*edge/s,s,flip,width:size,height:size};
 }
 
 export function tileRect(tile,origin,scale) {
-  const step=TILE*scale/tile.s;
+  const step=(tile.edge??TILE)*scale/tile.s;
   const left=Math.round(origin.x+tile.i*step),top=Math.round(origin.y+tile.j*step);
   return [left,top,Math.round(origin.x+(tile.i+1)*step)-left,Math.round(origin.y+(tile.j+1)*step)-top];
 }
 
-export function viewportTiles(origin,s,scale,width,height) {
-  const step=TILE*scale/s;
+export function viewportTiles(origin,s,scale,width,height,edge=TILE) {
+  const step=edge*scale/s;
   const left=Math.floor(-origin.x/step),right=Math.ceil((width-origin.x)/step);
   const top=Math.floor(-origin.y/step),bottom=Math.ceil((height-origin.y)/step);
   const cx=(width/2-origin.x)/step,cy=(height/2-origin.y)/step,tiles=[];
   for(let j=top;j<bottom;j++) for(let i=left;i<right;i++) {
-    tiles.push({i,j,s,key:s+'/'+i+'/'+j,distance:(i+.5-cx)**2+(j+.5-cy)**2});
+    tiles.push({i,j,s,edge,key:edge+'/'+s+'/'+i+'/'+j,distance:(i+.5-cx)**2+(j+.5-cy)**2});
   }
   return tiles.sort((a,b)=>a.distance-b.distance);
 }

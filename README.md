@@ -23,6 +23,10 @@ The first build downloads and verifies the pinned WebView2 SDK in `desktop/.buil
 
 With Node.js 22 or newer, run `node scripts/smoke-desktop.mjs` to test the EXE alone in a fresh directory with a temporary WebView2 profile. It checks the embedded viewer, imports a Gerber file and tests zoom. Pass an ODB++ archive path as an optional argument to check that import as well.
 
+## Linux development build
+
+Build with a C++17 compiler, pkg-config and WebKitGTK 6.0 development files. Run `desktop/linux/build.sh` and launch `desktop/.build/linux/bareboard`. Keep the generated HTML beside the executable. See [Linux development and testing](desktop/linux/README.md) for rendering options, sample boards and parity checks.
+
 ## Browser viewer
 
 Download the checked-in [standalone viewer](dist/index.html) and open it directly in a browser. On GitHub, use **Download raw file** to save the HTML.

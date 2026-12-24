@@ -49,13 +49,22 @@ export class RenderQueue {
           if(epoch!==this.epoch||this.worker!==worker||data.epoch!==undefined&&data.epoch!==epoch) {
             data.image?.close?.();return;
           }
-          if(data.error) fail();
-          else done(data);
+          if(data.error) return fail();
+          if(data.pixels) {
+            try {
+              const {width,height,pixels}=data;
+              const image=this.createSurface();
+              image.width=width;image.height=height;
+              image.getContext('2d').putImageData(new ImageData(pixels,width,height),0,0);
+              data.image=image;
+            } catch {return fail();}
+          }
+          done(data);
         };
         worker.onerror=fail;
         if(!this.initialized) {
           const {backdrop,bounds,profile,allBounds,stepIndex}=this.geometry;
-          worker.postMessage({initialize:{backdrop,bounds,profile,allBounds,stepIndex,epoch}});
+          worker.postMessage({initialize:{backdrop,bounds,profile,allBounds,stepIndex,epoch,pixelTransfer:globalThis.bareboardPixelTransfer===true}});
           this.initialized=true;
         }
         const newLayers=request.options.visible.filter(([i])=>!this.sentLayers.has(i))

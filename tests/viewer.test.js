@@ -329,3 +329,50 @@ test('adjacent tile edges share destination pixels at fractional zoom',()=>{
   assert.equal(left[0]+left[2],right[0]);
   assert.equal(right[1]+right[3],below[1]);
 });
+
+test('RGBA zoom anchors follow the first viewport and stay stable for pan and fallback',t=>{
+  mockBrowser(t);
+  globalThis.bareboardPixelTransfer=true;
+  t.after(()=>{delete globalThis.bareboardPixelTransfer;});
+  const {state,outline}=fixture(),board=canvas(758,681);
+  const worker={postMessage(){},terminate(){}};
+  const v=new Viewer(board,canvas(296,156),()=>state,()=>worker);
+  const settle=()=>{
+    let requests=0;
+    while(v.pending) {
+      worker.onmessage({data:{image:canvas()}});
+      v.draw();
+      assert.ok(++requests<40);
+    }
+  };
+  v.reset(state.layers,outline);v.resize();v.draw();settle();
+  assert.equal(v.plan.edge,512);
+  const previous=[...v.tiles.values()];
+  const first=v.plan.anchor;
+  v.zoom(1.75,570,218);
+  board.draws=[];v.draw();
+  assert.equal(v.plan.edge,1088);
+  assert.equal(v.plan.tiles.length,4);
+  const {anchor,tiles}=v.plan;
+  assert.notDeepEqual(anchor,first);
+  const s=tiles[0].s;
+  assert.ok(Math.abs(anchor.x-v.view.x)*s<=.5);
+  assert.ok(Math.abs(anchor.y-v.view.y)*s<=.5);
+  const [x,y]=v.screen(first.x,first.y);
+  const origin={x:x*v.dpr,y:y*v.dpr};
+  const old=previous.find(tile=>board.draws.some(([image])=>image===tile.image));
+  assert.ok(old);
+  const args=board.draws.find(([image])=>image===old.image)[1];
+  assert.deepEqual(args.slice(4),tileRect(old,origin,v.view.s*v.dpr));
+  settle();
+  v.pan(90,-76);v.draw();settle();
+  assert.equal(v.plan.anchor,anchor);
+  v.fit();v.draw();settle();
+  assert.equal(v.plan.anchor,first);
+  for(let i=0;i<6;i++) {v.zoom(1.5);v.draw();settle();}
+  assert.ok([...v.tiles.values()].reduce((area,tile)=>area+tile.edge**2,0)<=72*512**2);
+  board.clientWidth=420;board.clientHeight=360;
+  v.resize();v.draw();settle();
+  assert.ok(v.plan.edge<1088);
+  assert.ok([...v.tiles.values()].every(tile=>tile.edge===v.plan.edge));
+});

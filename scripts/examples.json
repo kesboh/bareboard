@@ -1,0 +1,221 @@
+[
+  {
+    "source": "allegro-parallella-meta-carrier.zip",
+    "url": "https://raw.githubusercontent.com/IntelligentElectron/test-fixtures/b4948299e317d38b2f959b5db2e743467d7dd96b/odbpp/allegro-parallella-meta-carrier/meta_carrier_odb_rev1.zip",
+    "sha256": "8c131a33f7a47c82c6e1c23c20051ab17ccad3081aca9d7738c36796ada0d9b1",
+    "files": {
+      "ODB++/allegro-parallella-meta-carrier.zip": ""
+    }
+  },
+  {
+    "source": "allegro-pc069c.tgz",
+    "url": "https://raw.githubusercontent.com/IntelligentElectron/test-fixtures/b4948299e317d38b2f959b5db2e743467d7dd96b/odbpp/allegro-pc069c/pc069c_toplevel_25.tgz",
+    "sha256": "7738b52817bfa9aaea34c51584c8ce10c924c9b145a96660dd5ba44f06483713",
+    "files": {
+      "ODB++/allegro-pc069c.tgz": ""
+    }
+  },
+  {
+    "source": "altium-infinity-esc.tgz",
+    "url": "https://raw.githubusercontent.com/IntelligentElectron/test-fixtures/b4948299e317d38b2f959b5db2e743467d7dd96b/odbpp/altium-infinity-esc/ESC.tgz",
+    "sha256": "0a86c92d8e6d3c7a637aa2a52077c87f4a48480f44901a20bbe0796ce209ff95",
+    "files": {
+      "import-issues/altium-infinity-esc.tgz": "",
+      "ODB++/altium-infinity-esc.zip": "tar:"
+    }
+  },
+  {
+    "source": "flux-derek-cluster-controller.zip",
+    "url": "https://raw.githubusercontent.com/IntelligentElectron/test-fixtures/b4948299e317d38b2f959b5db2e743467d7dd96b/odbpp/flux-derek-cluster-controller/derek-cluster-controller-v2.zip",
+    "sha256": "556bcb69fcf8a0d18e216011dee4d81d4ab092a2af2e8d7a8bb84b360ae4bc01",
+    "files": {
+      "ODB++/flux-derek-cluster-controller.zip": ""
+    }
+  },
+  {
+    "source": "fusion-koshiro-esc.zip",
+    "url": "https://raw.githubusercontent.com/IntelligentElectron/test-fixtures/b4948299e317d38b2f959b5db2e743467d7dd96b/odbpp/fusion-koshiro-esc/esc_v311.zip",
+    "sha256": "7ccfe35c47ad8ddbf1ce6f0067fbc4de0a31a6cc7f2c9d2176903cffdfb3886e",
+    "files": {
+      "ODB++/fusion-koshiro-esc.zip": ""
+    }
+  },
+  {
+    "source": "kicad-ir-thermometer.tgz",
+    "url": "https://raw.githubusercontent.com/IntelligentElectron/test-fixtures/b4948299e317d38b2f959b5db2e743467d7dd96b/odbpp/kicad-ir-thermometer/IR_Thermometer-odb.tgz",
+    "sha256": "c30b0b3f2d2e4c338e9d820df2f595fd7327e5728ea619537a414cc90afbadcf",
+    "files": {
+      "ODB++/kicad-ir-thermometer.tgz": ""
+    }
+  },
+  {
+    "source": "kicad-wafer-space-cob-mezzanine.zip",
+    "url": "https://raw.githubusercontent.com/IntelligentElectron/test-fixtures/b4948299e317d38b2f959b5db2e743467d7dd96b/odbpp/kicad-wafer-space-cob-mezzanine/1x1-mezzanine-odb.zip",
+    "sha256": "5c9caab42a2abdd8a4ea389fc4069c7b4e3fc991c09dfe452ae8bb847b630330",
+    "files": {
+      "ODB++/kicad-wafer-space-cob-mezzanine.zip": ""
+    }
+  },
+  {
+    "source": "xpedition-hw-0004-nixie.tgz",
+    "url": "https://raw.githubusercontent.com/IntelligentElectron/test-fixtures/b4948299e317d38b2f959b5db2e743467d7dd96b/odbpp/xpedition-hw-0004-nixie/HW-0004_B.tgz",
+    "sha256": "3fe539702e91f02b1d24f510c7b4829cea861719e862bb293c9f9f9a3c0f4562",
+    "files": {
+      "ODB++/xpedition-hw-0004-nixie.tgz": ""
+    }
+  },
+  {
+    "source": "hmi.xml",
+    "url": "https://raw.githubusercontent.com/mgburr/ipc2581-to-kicad/8d7144f67b985a1e9765c46f260f7628f595683a/samples/HMI%20BOARD.cvg",
+    "sha256": "70143a895dd413c26be786a5cdd6563df221eb1949f8428c434d75555280ed69",
+    "files": {
+      "IPC-2581/hmi.xml": ""
+    }
+  },
+  {
+    "source": "switch.xml",
+    "url": "https://raw.githubusercontent.com/mgburr/ipc2581-to-kicad/8d7144f67b985a1e9765c46f260f7628f595683a/samples/SWITCH%20BOARD.xml",
+    "sha256": "98e7d26b67cb9a124022b365ee2632e6f83c761b37cea9fb9e9e836d2987ef35",
+    "files": {
+      "IPC-2581/switch.xml": ""
+    }
+  },
+  {
+    "source": "switch.zip",
+    "url": "https://raw.githubusercontent.com/mgburr/ipc2581-to-kicad/8d7144f67b985a1e9765c46f260f7628f595683a/samples/Switch_Board_ODB.zip",
+    "sha256": "15f4bc21e35f2f2323705128523ecea3f7ac00acdd44d6296927071e19350ae7",
+    "files": {
+      "ODB++/switch.zip": ""
+    }
+  },
+  {
+    "source": "pcb-fabrication-data-test-file-1.zip",
+    "url": "https://www.ucamco.com/files/downloads/file_en/220/pcb-fabrication-data-test-file-1_en.zip?5ee15f554adfd53b50b83e149da38078",
+    "sha256": "16329fda234b7f3e95651c29e8f381f445ab00ca4872d4e40eb072122d1d7625",
+    "files": {
+      "Gerber/pcb-fabrication-data-test-file-1.zip": ""
+    }
+  },
+  {
+    "source": "pcb-fabrication-data-test-file-2.zip",
+    "url": "https://www.ucamco.com/files/downloads/file_en/221/pcb-fabrication-data-test-file-2_en.zip?5ee15f554adfd53b50b83e149da38078",
+    "sha256": "28ca6f3b42931d7312d3229de07350fedacea1a785e32670a21f06817db6b007",
+    "files": {
+      "Gerber/pcb-fabrication-data-test-file-2.zip": ""
+    }
+  },
+  {
+    "source": "gerber-job-format-x3-librepcb-sample-1.zip",
+    "url": "https://www.ucamco.com/files/downloads/file_en/502/gerber-job-format-x3-librepcb-sample-1_en.zip?5ee15f554adfd53b50b83e149da38078",
+    "sha256": "66268be7613e01ce2dae411dfc2f6f65da01e2956056642c99bb110b74d06c10",
+    "files": {
+      "Gerber/x3-librepcb-sample-1.zip": ""
+    }
+  },
+  {
+    "source": "gerber-job-format-x3-librepcb-sample-2.zip",
+    "url": "https://www.ucamco.com/files/downloads/file_en/503/gerber-job-format-x3-librepcb-sample-2_en.zip?5ee15f554adfd53b50b83e149da38078",
+    "sha256": "b240e81ff27d4a159a212435706ec4adeb626bc004ffff231789a52cbbb74943",
+    "files": {
+      "Gerber/x3-librepcb-sample-2.zip": ""
+    }
+  },
+  {
+    "source": "gerber-layer-format-x3-kit-dev-coldfire-xilinx.zip",
+    "url": "https://www.ucamco.com/files/downloads/file_en/513/gerber-layer-format-x3-kit-dev-coldfire-xilinx_en.zip?5ee15f554adfd53b50b83e149da38078",
+    "sha256": "fe5f65612c5d75a9841b5bb355eb257c1893983a643445bf3d6d1fa79c5306a0",
+    "files": {
+      "Gerber/x3-kit-dev-coldfire-xilinx.zip": ""
+    }
+  },
+  {
+    "source": "gerber-layer-format-x3-stickhub.zip",
+    "url": "https://www.ucamco.com/files/downloads/file_en/514/gerber-layer-format-x3-stickhub_en.zip?5ee15f554adfd53b50b83e149da38078",
+    "sha256": "8affab9e31644ae2e094e4225d1f4ce52ecac0c1aaa0e32a9af11fae2f97486d",
+    "files": {
+      "Gerber/x3-stickhub.zip": ""
+    }
+  },
+  {
+    "source": "gerber-layer-format-x3-li-ion-charger.zip",
+    "url": "https://www.ucamco.com/files/downloads/file_en/515/gerber-layer-format-x3-li-ion-charger_en.zip?5ee15f554adfd53b50b83e149da38078",
+    "sha256": "8230075136b9a14b94d3bcdcb00beb25a043671e2f7b0da8f174c27b8d567de1",
+    "files": {
+      "Gerber/x3-li-ion-charger.zip": ""
+    }
+  },
+  {
+    "source": "IPC2581_T3_Sample.zip",
+    "url": "https://www.ipc2581.com/wp-content/uploads/2017/12/IPC2581_T3_Sample.zip",
+    "sha256": "80cd5a503e2360ca425592555dd98b30ea67742f8140a9b905175d078341dbad",
+    "files": {
+      "IPC-2581/case-3.xml": "t3_test_data/IPC-2581A/testcase3.xml",
+      "Gerber/case-3.zip": "gerber",
+      "import-issues/case-3.tgz": "t3_test_data/odb++/odbjob.tgz",
+      "ODB++/case-3.zip": "tar:t3_test_data/odb++/odbjob.tgz"
+    }
+  },
+  {
+    "source": "BeagleBone_Black_RevB6_nologo174-AllegroOut.zip",
+    "url": "https://www.ipc2581.com/wp-content/uploads/2020/11/BeagleBone_Black_RevB6_nologo174-AllegroOut.zip",
+    "sha256": "e53451e6e213683ab1e90d5b76506ddc2c1041e6a6b58a5c213473b524007425",
+    "files": {
+      "IPC-2581/BeagleBone_Black_RevB6_nologo174-AllegroOut.zip": ""
+    }
+  },
+  {
+    "source": "CDNS-parallella_layout17p4-1.zip",
+    "url": "https://www.ipc2581.com/wp-content/uploads/2021/01/CDNS-parallella_layout17p4-1.zip",
+    "sha256": "b482acf4bc242cb43c8c147665ad80741f4b33a80a40779ddfa4c1561b4a20ae",
+    "files": {
+      "IPC-2581/CDNS-parallella_layout17p4-1.zip": ""
+    }
+  },
+  {
+    "source": "IPC2581_Testcase-3_IPC-2581B.zip",
+    "url": "https://www.ipc2581.com/wp-content/uploads/2017/12/IPC2581_Testcase-3_IPC-2581B.zip",
+    "sha256": "9c2f23925ed76a3fbde21ffe2401d8efc37188341048fbac5676ca4a55f461f7",
+    "files": {
+      "IPC-2581/case-3-revB.xml": "REVB/test-3_r2.xml"
+    }
+  },
+  {
+    "source": "IPC2581_T4_Sample.zip",
+    "url": "https://www.ipc2581.com/wp-content/uploads/2017/12/IPC2581_T4_Sample.zip",
+    "sha256": "50d739ee828f8433aea548dbbfa5cca97c92080e1cec604e2873f52d78a8875a",
+    "files": {
+      "Gerber/case-4.zip": "gerber",
+      "ODB++/case-4.zip": "odb",
+      "import-issues/case-4.xml": "t4_test_data/IPC2581/Board.cvg"
+    }
+  },
+  {
+    "source": "IPC-2581_T5_Sample.zip",
+    "url": "https://www.ipc2581.com/wp-content/uploads/2017/12/IPC-2581_T5_Sample.zip",
+    "sha256": "8abb0eb4ee65a3e194f53c6ac28a1efc6f7251ea52be0a302d163de6d8614b0b",
+    "files": {
+      "IPC-2581/case-5.xml": "testcase_5_data/IPC-2581A/testcase5.xml",
+      "import-issues/case-5.tgz": "testcase_5_data/odb++/testcase5.tgz",
+      "ODB++/case-5.zip": "tar:testcase_5_data/odb++/testcase5.tgz"
+    }
+  },
+  {
+    "source": "IPC2581_T6_Sample.zip",
+    "url": "https://www.ipc2581.com/wp-content/uploads/2017/12/IPC2581_T6_Sample.zip",
+    "sha256": "5b46d2637d71b8494a713ffa3105dccb0a5dd082acb5281d9baa101afe064168",
+    "files": {
+      "IPC-2581/case-6.xml": "test6_data/ipc-2581/testcase_6.cvg",
+      "Gerber/case-6.zip": "gerber",
+      "import-issues/case-6.tgz": "test6_data/odb++/testcase6.tgz",
+      "ODB++/case-6.zip": "tar:test6_data/odb++/testcase6.tgz"
+    }
+  },
+  {
+    "source": "rigid.tgz",
+    "url": "https://odbplusplus.com/wp-content/resource-docs/designodb_rigidflex.tgz",
+    "sha256": "e67cbbdf95044b0a961fea956ef0e292121755b5de413e95a3265269eb24ee78",
+    "files": {
+      "ODB++/designodb-rigidflex.tgz": ""
+    }
+  }
+]

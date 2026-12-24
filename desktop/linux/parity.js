@@ -1,0 +1,96 @@
+// Runs inside disposable, instrumented copies of the two builds.
+(async()=>{
+  const audit={images:{},checks:[],failures:[],boards:[]};
+  const check=(name,ok)=>audit[ok?'checks':'failures'].push(name);
+  const frame=()=>new Promise(requestAnimationFrame);
+  async function settle(){
+    const start=performance.now();
+    do {
+      await frame();
+      if(performance.now()-start>30000) throw Error('Timeout on '+state.board.name);
+    } while(importing||viewer.pending||viewer.frame||!viewer.plan||
+      viewer.plan.tiles.some(t=>!viewer.tiles.has(t.key)));
+  }
+  const key=key=>canvas.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+  await settle();
+  check('directory API',$('folder').webkitdirectory===true);
+  const {x,y,s}=viewer.view;
+  key('+');check('zoom',viewer.view.s>s);
+  key('ArrowLeft');check('pan',viewer.view.x!==x);
+  key('f');check('fit',viewer.view.x===x&&viewer.view.y===y&&viewer.view.s===s);
+  const grid=state.grid;
+  key('g');check('grid',state.grid!==grid);key('g');
+  key('m');clickBoard([200,200],true);clickBoard([300,250],true);
+  check('dimension',state.dimensions.length===1);
+  key('h');check('pan tool',state.tool==='pan');
+  run.imperial();check('units',state.units==='in');run.metric();
+  run.bottom();await settle();check('flip',viewer.view.flip&&state.viewSide==='Bottom');
+  run.top();run['layer-colors']();await settle();check('colors',!viewer.view.flip&&!state.realistic);
+  run.realistic();
+  const filter=$('layer-search');
+  function search(term){filter.value=term;filter.dispatchEvent(new Event('input'));return $('layers').querySelectorAll('.layer-name').length;}
+  check('layer filter',!search('zzzzzzzz')&&search('')===state.layers.length);
+  run['hide-all']();check('hide',state.layers.every(l=>!l.visible));
+  run['show-all']();check('show',state.layers.every(l=>l.visible));
+  run.help();check('help',$('dialog').open);run.close();
+  let revision;
+  for(const [name,b64] of __FILES__){
+    const old=state.board, file=new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],name);
+    revision=file;
+    if(name.endsWith('.zip')){
+      const dataTransfer=new DataTransfer();dataTransfer.items.add(file);
+      for(const type of ['dragenter','dragover','drop']) window.dispatchEvent(new DragEvent(type,{dataTransfer,cancelable:true}));
+    }else importFiles([file]);
+    await settle();
+    check(name,state.board!==old&&state.layers.length>0&&viewer.plan.tiles.length>0);
+    audit.boards.push([state.board.name,state.board.format,state.layers.length,state.layers.reduce((n,l)=>n+l.features.length,0)]);
+  }
+  const button=text=>[...$('tools-pane').querySelectorAll('button')].find(b=>b.textContent===text);
+  async function until(test){
+    const start=performance.now();
+    while(!test()&&performance.now()-start<10000) await frame();
+    return !!test();
+  }
+  for(const id of ['parts','nets','drills','checks','section','revision']){
+    tools.open(id);await frame();
+    check(id,!!document.querySelector('.tool-title')&&state.tab==='tools');
+    if(id==='nets'){
+      $('tools-pane').querySelector('.tool-result')?.click();
+      check('net highlight',state.tab==='selection'&&!!state.decorate);
+    }
+    if(id==='checks'){
+      button('Run checks').click();
+      const results=()=>[...$('tools-pane').querySelectorAll('option')].find(o=>o.textContent.startsWith('All findings'));
+      check('analysis worker',await until(results));
+      audit.findings=results()?.textContent;
+    }
+    if(id==='section'){
+      button('Draw section line').click();
+      clickBoard([100,viewer.height/2],true);clickBoard([viewer.width-100,viewer.height/2],true);
+      check('section result',await until(()=>$('dialog').open&&$('dialog-title').textContent==='Board cross-section'));
+      run.close();
+    }
+    if(id==='revision'){
+      const click=HTMLInputElement.prototype.click;
+      try{
+        HTMLInputElement.prototype.click=function(){
+          const dt=new DataTransfer();dt.items.add(revision);this.files=dt.files;
+          this.dispatchEvent(new Event('change'));
+        };
+        button('Open revision B').click();
+      }finally{HTMLInputElement.prototype.click=click;}
+      if(await until(()=>button('Compare'))) button('Compare').click();
+      check('revision diff',await until(()=>document.querySelector('.revision-label')?.textContent==='Difference'));
+      const method=document.querySelector('.revision-controls option[value=raster]').parentElement;
+      method.value='raster';method.dispatchEvent(new Event('change'));
+      button('Compare').click();
+      check('raster diff',await until(()=>document.querySelector('.revision-label')?.textContent==='Difference'));
+    }
+  }
+  run['board-tab']();
+  const old=state.board;
+  importFiles([new File(['invalid'],'broken.zip')]);await settle();
+  check('invalid import retained board',state.board===old&&!$('toast').hidden);
+  run.demo();await settle();check('restore demo',state.board===demo);
+  sendResult({audit});
+})().catch(e=>sendResult({error:String(e)+' '+e.stack}));
