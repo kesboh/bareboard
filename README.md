@@ -10,7 +10,7 @@ Run `Bareboard.exe` directly. The executable includes the viewer, the WebView2 l
 
 The app embeds the standalone HTML and uses the same interface and renderer as the browser viewer. It runs offline with the [Microsoft Edge WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
 
-On each push to `main`, [CI](https://github.com/kesboh/bareboard/actions/workflows/ci.yml) rebuilds the Windows package after the tests pass. It verifies the embedded viewer, checks the ZIP contents and updates both downloads if the build changed.
+On pushes to `main` and `linux-dev`, [CI](https://github.com/kesboh/bareboard/actions/workflows/ci.yml) builds the Windows and Linux packages in parallel after the tests pass. Each build uploads a separate workflow artifact. Only pushes to `main` update the Windows downloads above.
 
 To build locally, use Node.js 20 or newer and Visual Studio 2022 or newer with the Desktop development with C++ workload and Windows SDK. Build Tools also works. Run the script in an x64 developer PowerShell or let it locate Visual Studio.
 

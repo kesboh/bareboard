@@ -22,7 +22,13 @@ flatpak run --file-forwarding io.github.kesboh.Bareboard @@ "$PWD/board.gbr" "$P
 
 For ODB++ folders, use the folder command inside Bareboard. The sandbox has Wayland, fallback X11, shared IPC and graphics device access. WebKit writes PNG and CSV exports to Downloads, so Bareboard has read and write access to that directory. No network or general home access is requested.
 
-## Build the release files
+## Get the release files from GitHub Actions
+
+Select the [CI run](https://github.com/kesboh/bareboard/actions/workflows/ci.yml) for the exact commit you intend to release. Pushes to `linux-dev` and `main` build both packages after the shared tests pass. Pull request runs only execute the shared tests. A manual run builds both packages without updating the Windows downloads on `main`.
+
+Download and unpack `Bareboard-Linux-x86_64` for the Flatpak and checksum, and `Bareboard-Windows-x64` for the EXE and Windows ZIP. CI validates the desktop metadata, verifies the checksum, installs the Flatpak and compares its HTML to the tested viewer. It does not publish a release or submit Bareboard to Flathub.
+
+## Build the release files locally
 
 Install Flatpak and Flatpak Builder. From the repository root, on an x86-64 build machine, run
 

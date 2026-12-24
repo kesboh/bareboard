@@ -1,6 +1,9 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,14 +24,50 @@ jobs:
       - name: Verify the standalone build is current
         run: git diff --exit-code --stat -- dist/index.html
 
-  windows-package:
+  flatpak-package:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: windows-latest
-    permissions:
-      contents: write
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-dev'))
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Flatpak build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder desktop-file-utils appstream elfutils
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Build and verify the Linux x86-64 package
+        run: |
+          desktop-file-validate desktop/flatpak/*.desktop
+          appstreamcli validate --no-net desktop/flatpak/*.metainfo.xml
+          desktop/flatpak/build.sh --assumeyes --install-deps-from=flathub
+          (cd desktop/dist && sha256sum --check Bareboard-x86_64.flatpak.sha256)
+          flatpak install --user --noninteractive --bundle desktop/dist/Bareboard-x86_64.flatpak
+          app=$(flatpak info --user --show-location io.github.kesboh.Bareboard)
+          test -x "$app/files/bin/bareboard"
+          cmp dist/index.html "$app/files/libexec/bareboard/index.html"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Bareboard-Linux-x86_64
+          path: |
+            desktop/dist/Bareboard-x86_64.flatpak
+            desktop/dist/Bareboard-x86_64.flatpak.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+  windows-package:
+    needs: test
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-dev'))
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
@@ -50,6 +89,27 @@ jobs:
             }
           }
           node -e "const fs=require('node:fs'); if (!fs.readFileSync(process.argv[1]).includes(fs.readFileSync('dist/index.html'))) throw Error('Embedded viewer is stale')" "$dir/Bareboard.exe"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Bareboard-Windows-x64
+          path: |
+            desktop/dist/Bareboard.exe
+            desktop/dist/Bareboard-WebView2-win-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  update-windows-download:
+    needs: windows-package
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: Bareboard-Windows-x64
+          path: desktop/dist
       - name: Update the download on main
         shell: bash
         run: |
