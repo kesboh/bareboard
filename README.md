@@ -2,45 +2,34 @@
 
 Bareboard is a viewer for PCB manufacturing files. Open Gerber and Excellon files, ODB++ jobs, or IPC-2581 exports to inspect the artwork, measure features, and review the stackup and drill spans. Files are processed locally.
 
-## Windows desktop viewer
+## Download Bareboard 1.0
 
-[Download Bareboard for Windows x64 (EXE)](https://github.com/kesboh/bareboard/raw/refs/heads/main/desktop/dist/Bareboard.exe) · [ZIP with notices](https://github.com/kesboh/bareboard/raw/refs/heads/main/desktop/dist/Bareboard-WebView2-win-x64.zip)
+| Platform | Download | Also available |
+| --- | --- | --- |
+| **Windows x64** | [Windows executable (.exe)](https://github.com/kesboh/bareboard/releases/download/v1.0/Bareboard.exe) | [ZIP with license notices](https://github.com/kesboh/bareboard/releases/download/v1.0/Bareboard-WebView2-win-x64.zip) |
+| **Linux x86-64** | [Linux Flatpak (.flatpak)](https://github.com/kesboh/bareboard/releases/download/v1.0/Bareboard-x86_64.flatpak) | [SHA-256 checksum](https://github.com/kesboh/bareboard/releases/download/v1.0/Bareboard-x86_64.flatpak.sha256) |
 
-Run `Bareboard.exe` directly. The executable includes the viewer, the WebView2 loader, and the license notices. No companion DLL is needed. The optional ZIP includes a readable copy of the notices.
+[View the 1.0 release on GitHub](https://github.com/kesboh/bareboard/releases/tag/v1.0)
 
-The app embeds the standalone HTML and uses the same interface and renderer as the browser viewer. It runs offline with the [Microsoft Edge WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
+### Windows
 
-On pushes to `main` and `linux-dev`, [CI](https://github.com/kesboh/bareboard/actions/workflows/ci.yml) builds the Windows and Linux packages in parallel after the tests pass. Each build uploads a separate workflow artifact. Only pushes to `main` update the Windows downloads above.
+Run `Bareboard.exe` directly. It includes the viewer, the WebView2 loader and the license notices. If the app needs a runtime, install the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-To build locally, use Node.js 20 or newer and Visual Studio 2022 or newer with the Desktop development with C++ workload and Windows SDK. Build Tools also works. Run the script in an x64 developer PowerShell or let it locate Visual Studio.
+### Linux
 
-```powershell
-npm ci
-.\desktop\build.ps1
+With Flatpak installed, download the bundle and checksum to the same directory. Open a terminal there and run the following commands.
+
+```sh
+sha256sum -c Bareboard-x86_64.flatpak.sha256
+flatpak install --user ./Bareboard-x86_64.flatpak
+flatpak run io.github.kesboh.Bareboard
 ```
 
-The first build downloads and verifies the pinned WebView2 SDK in `desktop/.build`. The build regenerates `dist/index.html`, links the WebView2 loader and C++ runtime statically, and writes the EXE and ZIP to `desktop/dist`.
-
-With Node.js 22 or newer, run `node scripts/smoke-desktop.mjs` to test the EXE alone in a fresh directory with a temporary WebView2 profile. It checks the embedded viewer, imports a Gerber file and tests zoom. Pass an ODB++ archive path as an optional argument to check that import as well.
-
-## Linux development build
-
-For a single-file GitHub release download, see [Flatpak build and installation](desktop/flatpak/README.md).
-
-Build with a C++17 compiler, pkg-config and WebKitGTK 6.0 development files. Run `desktop/linux/build.sh` and launch `desktop/.build/linux/bareboard`. Keep the generated HTML beside the executable. See [Linux development and testing](desktop/linux/README.md) for rendering options, sample boards and parity checks.
+The first installation may download the GNOME runtime from Flathub. See the [Flatpak guide](desktop/flatpak/README.md) for updates and file associations.
 
 ## Browser viewer
 
 Download the checked-in [standalone viewer](dist/index.html) and open it directly in a browser. On GitHub, use **Download raw file** to save the HTML.
-
-To rebuild after changing the source, use Node.js 20 or newer:
-
-```sh
-npm ci
-npm run build
-```
-
-Open the rebuilt `dist/index.html` in a browser, or run `npm start` to serve it on `http://127.0.0.1:4173`.
 
 ## Selection
 
@@ -71,6 +60,40 @@ Open **Tools** in the inspector. Check layer assignments and import warnings fir
 - **Export image** renders visible artwork or one layer to PNG at a requested pixel width or DPI. Choose the board or current view, background, grid, scale and dimensions. Images are limited to 64 megapixels and 16,384 pixels per side. Clipboard copying depends on browser permissions.
 
 Polygon analysis runs on demand in a separate worker and can be cancelled. Curves and compound geometry are approximated for analysis. The viewer and PNG export render from the original artwork. The offline bundle includes [Clipper](LICENSE-Boost.txt) and its [JSBN notice](LICENSE-JSBN.txt).
+
+## Build from source
+
+On pushes to `main` and `linux-dev`, [GitHub Actions](https://github.com/kesboh/bareboard/actions/workflows/ci.yml) builds both desktop packages after the tests pass. Each package is available as a separate workflow artifact.
+
+### Standalone viewer
+
+To rebuild after changing the source, use Node.js 20 or newer and run the following commands.
+
+```sh
+npm ci
+npm run build
+```
+
+Open the rebuilt `dist/index.html` in a browser, or run `npm start` to serve it on `http://127.0.0.1:4173`.
+
+### Windows build
+
+To build locally, use Node.js 20 or newer and Visual Studio 2022 or newer with the Desktop development with C++ workload and Windows SDK. Build Tools also works. Run the script in an x64 developer PowerShell or let it locate Visual Studio.
+
+```powershell
+npm ci
+.\desktop\build.ps1
+```
+
+The first build downloads and verifies the pinned WebView2 SDK in `desktop/.build`. The build regenerates `dist/index.html`, links the WebView2 loader and C++ runtime statically, and writes the EXE and ZIP to `desktop/dist`.
+
+With Node.js 22 or newer, run `node scripts/smoke-desktop.mjs` to test the EXE alone in a fresh directory with a temporary WebView2 profile. It checks the embedded viewer, imports a Gerber file and tests zoom. Pass an ODB++ archive path as an optional argument to check that import as well.
+
+### Linux build
+
+Build with a C++17 compiler, pkg-config and WebKitGTK 6.0 development files. Run `desktop/linux/build.sh` and launch `desktop/.build/linux/bareboard`. Keep the generated HTML beside the executable. See [Linux development and testing](desktop/linux/README.md) for rendering options, sample boards and parity checks.
+
+For a distributable bundle, follow the [Flatpak build instructions](desktop/flatpak/README.md#build-the-release-files-locally).
 
 ## Tests and benchmarks
 
