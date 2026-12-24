@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Bareboard
+Comment=View and compare PCB manufacturing files
+Exec=bareboard %F
+Icon=io.github.kesboh.Bareboard
+Terminal=false
+Categories=Development;Electronics;
+Keywords=PCB;Gerber;Excellon;ODB++;IPC-2581;
+MimeType=application/vnd.gerber;application/x-excellon;

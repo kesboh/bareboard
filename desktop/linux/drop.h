@@ -1,5 +1,6 @@
 #pragma once
 #include <webkit/webkit.h>
+#include <vector>
 
 // WebKitGTK can expose a native drag as text/uri-list with an empty FileList.
 // Keep the paths in GTK and give them to the normal multi-file input once.
@@ -21,17 +22,13 @@ static void script(WebKitWebView* view, const char* code) {
     webkit_web_view_evaluate_javascript(view, code, -1, nullptr, nullptr, nullptr, nullptr, nullptr);
 }
 
-static gboolean receive(GtkDropTarget*, const GValue* value, double, double, WebKitWebView* view) {
-    auto* list = static_cast<GdkFileList*>(g_value_get_boxed(value));
-    auto* items = gdk_file_list_get_files(list);
-    auto count = g_slist_length(items);
+// Both desktop file activation and native drops supply GFiles from GTK.
+static gboolean openFiles(WebKitWebView* view, GFile* const* items, unsigned count) {
     if (!count || count > 12000) return FALSE;
     g_auto(GStrv) files = g_new0(char*, count + 1);
-    unsigned i = 0;
-    for (auto* item = items; item; item = item->next) {
-        files[i] = g_file_get_path(G_FILE(item->data));
+    for (unsigned i = 0; i < count; ++i) {
+        files[i] = g_file_get_path(items[i]);
         if (!files[i] || !g_file_test(files[i], G_FILE_TEST_IS_REGULAR)) return FALSE;
-        ++i;
     }
     g_object_set_data_full(G_OBJECT(view), key, g_steal_pointer(&files),
                            [](gpointer p) { g_strfreev(static_cast<GStrv>(p)); });
@@ -41,6 +38,14 @@ static gboolean receive(GtkDropTarget*, const GValue* value, double, double, Web
         try { input.click(); } finally { input.removeAttribute('accept'); }
     })())JS");
     return TRUE;
+}
+
+static gboolean receive(GtkDropTarget*, const GValue* value, double, double, WebKitWebView* view) {
+    auto* list = static_cast<GdkFileList*>(g_value_get_boxed(value));
+    std::vector<GFile*> files;
+    for (auto* item = gdk_file_list_get_files(list); item; item = item->next)
+        files.push_back(G_FILE(item->data));
+    return openFiles(view, files.data(), files.size());
 }
 
 static void install(WebKitWebView* view) {

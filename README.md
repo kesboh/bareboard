@@ -25,6 +25,8 @@ With Node.js 22 or newer, run `node scripts/smoke-desktop.mjs` to test the EXE a
 
 ## Linux development build
 
+For a single-file GitHub release download, see [Flatpak build and installation](desktop/flatpak/README.md).
+
 Build with a C++17 compiler, pkg-config and WebKitGTK 6.0 development files. Run `desktop/linux/build.sh` and launch `desktop/.build/linux/bareboard`. Keep the generated HTML beside the executable. See [Linux development and testing](desktop/linux/README.md) for rendering options, sample boards and parity checks.
 
 ## Browser viewer

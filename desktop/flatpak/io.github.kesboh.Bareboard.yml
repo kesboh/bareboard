@@ -1,0 +1,39 @@
+app-id: io.github.kesboh.Bareboard
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: bareboard
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # WebKit saves PNG and CSV downloads here.
+  - --filesystem=xdg-download
+modules:
+  - name: bareboard
+    buildsystem: simple
+    build-commands:
+      - c++ -std=c++17 $CXXFLAGS -Wall -Wextra main.cpp $LDFLAGS $(pkg-config --cflags --libs webkitgtk-6.0) -o bareboard
+      - install -Dm755 bareboard /app/libexec/bareboard/bareboard
+      - install -Dm644 index.html /app/libexec/bareboard/index.html
+      - mkdir -p /app/bin
+      - ln -s ../libexec/bareboard/bareboard /app/bin/bareboard
+      - install -Dm644 -t /app/share/licenses/$FLATPAK_ID LICENSE LICENSE-Boost.txt LICENSE-JSBN.txt
+      - install -Dm644 $FLATPAK_ID.desktop -t /app/share/applications
+      - install -Dm644 $FLATPAK_ID.metainfo.xml -t /app/share/metainfo
+      - python3 extract-icon.py Bareboard.ico icon.png
+      - install -Dm644 icon.png /app/share/icons/hicolor/256x256/apps/$FLATPAK_ID.png
+    sources:
+      - {type: file, path: ../linux/main.cpp}
+      - {type: file, path: ../linux/wheel.h}
+      - {type: file, path: ../linux/folder.h}
+      - {type: file, path: ../linux/drop.h}
+      - {type: file, path: ../../dist/index.html}
+      - {type: file, path: ../../LICENSE}
+      - {type: file, path: ../../LICENSE-Boost.txt}
+      - {type: file, path: ../../LICENSE-JSBN.txt}
+      - {type: file, path: ../Bareboard.ico}
+      - {type: file, path: extract-icon.py}
+      - {type: file, path: io.github.kesboh.Bareboard.desktop}
+      - {type: file, path: io.github.kesboh.Bareboard.metainfo.xml}

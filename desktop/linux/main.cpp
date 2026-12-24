@@ -104,9 +104,10 @@ static void restrictBrowserUI(WebKitWebView* view) {
     gtk_widget_add_controller(GTK_WIDGET(view), keys);
 }
 
-static void activate(GtkApplication* app, gpointer data) {
+static void openWindow(GtkApplication* app, GFile** files, int count, const char*, gpointer data) {
     auto* window = gtk_application_window_new(app);
     gtk_window_set_title(GTK_WINDOW(window), "Bareboard");
+    gtk_window_set_icon_name(GTK_WINDOW(window), g_application_get_application_id(G_APPLICATION(app)));
     if (!data) {
         auto* message = gtk_label_new("Could not load index.html beside Bareboard.\n"
                                       "Rebuild the viewer or restore the missing file.");
@@ -149,6 +150,23 @@ static void activate(GtkApplication* app, gpointer data) {
         g_signal_connect(manager, "script-message-received::report", G_CALLBACK(report), nullptr);
         webkit_user_content_manager_register_script_message_handler(manager, "report", nullptr);
     }
+    if (count) {
+        auto* pending = g_ptr_array_new_with_free_func(g_object_unref);
+        for (int i = 0; i < count; ++i) g_ptr_array_add(pending, g_object_ref(files[i]));
+        g_object_set_data_full(G_OBJECT(view), "launch-files", pending,
+                               [](gpointer p) { g_ptr_array_unref(static_cast<GPtrArray*>(p)); });
+        auto loaded = +[](WebKitWebView* web, WebKitLoadEvent event, gpointer) {
+            if (event != WEBKIT_LOAD_FINISHED) return;
+            g_autoptr(GPtrArray) list =
+                static_cast<GPtrArray*>(g_object_steal_data(G_OBJECT(web), "launch-files"));
+            if (!list) return;
+            std::vector<GFile*> items;
+            for (unsigned i = 0; i < list->len; ++i) items.push_back(G_FILE(list->pdata[i]));
+            if (!drop::openFiles(web, items.data(), items.size()))
+                g_warning("Cannot open the selected files");
+        };
+        g_signal_connect(view, "load-changed", G_CALLBACK(loaded), nullptr);
+    }
     gtk_window_set_child(GTK_WINDOW(window), GTK_WIDGET(view));
     webkit_web_view_load_html(view, static_cast<const char*>(data), viewerUri);
     gtk_window_present(GTK_WINDOW(window));
@@ -167,7 +185,10 @@ int main(int argc, char** argv) {
         g_clear_pointer(&html, g_free);
     }
     g_autoptr(GtkApplication) app =
-        gtk_application_new("io.github.kesboh.Bareboard", G_APPLICATION_NON_UNIQUE);
+        gtk_application_new("io.github.kesboh.Bareboard",
+                            GApplicationFlags(G_APPLICATION_NON_UNIQUE | G_APPLICATION_HANDLES_OPEN));
+    auto activate = +[](GtkApplication* app, gpointer data) { openWindow(app, nullptr, 0, nullptr, data); };
+    g_signal_connect(app, "open", G_CALLBACK(openWindow), html);
     g_signal_connect(app, "activate", G_CALLBACK(activate), html);
     const int status = g_application_run(G_APPLICATION(app), argc, argv);
     return html ? status : 1;

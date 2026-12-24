@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.kesboh.Bareboard</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Bareboard</name>
+  <summary>View and compare PCB manufacturing files</summary>
+  <developer id="io.github.kesboh">
+    <name>Karl Emil Sandvik Bohne</name>
+  </developer>
+  <description>
+    <p>Inspect Gerber and Excellon layers, ODB++ jobs and IPC-2581 exports.
+    Measure board features, trace copper connections, review the drill table
+    and compare revisions. Files are processed locally.</p>
+  </description>
+  <launchable type="desktop-id">io.github.kesboh.Bareboard.desktop</launchable>
+  <url type="homepage">https://github.com/kesboh/bareboard</url>
+  <url type="bugtracker">https://github.com/kesboh/bareboard/issues</url>
+  <content_rating type="oars-1.1"/>
+  <provides><binary>bareboard</binary></provides>
+</component>
