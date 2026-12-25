@@ -3,7 +3,7 @@ import {drillReachesCopper} from './board-details.js';
 import {SpatialIndex} from './spatial.js';
 import {boundsOf} from './inspection.js';
 import {insidePlot,shapePaths} from './plots.js';
-import {transmission,viaDelay} from './signal-stack.js';
+import {viaDelay} from './signal-stack.js';
 
 export const position=p=>p.map(v=>Math.round(v*100000)).join('/');
 const key=(i,p)=>i+':'+position(p);
@@ -84,7 +84,7 @@ export function pathGraph(net,copper,holes) {
   return {ends,route};
 }
 
-export function measurePath(route,stack,solve=transmission) {
+export function measurePath(route,stack,solve) {
   if(route.error) return route;
   let planar=0,vertical=0,delay=0,vias=0;
   const sections=route.path.map(s=>{

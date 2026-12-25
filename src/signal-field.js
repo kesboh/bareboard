@@ -23,39 +23,36 @@ function mode(cap,[w,t,h1,e1,h2,e2,cover,mask],gap,odd) {
 // spacing naturally invalidates only the affected cross-sections.
 export function fieldSolver() {
   const cache=new Map();
-  return function calculation(enabled=true) {
+  return function calculation() {
     let cap;
-    if(enabled) {
-      try {cap=signalKernel().capacitance;} catch { /* Restricted WebAssembly host. */ }
-    }
-    const stats={enabled,solves:0,cached:0,reason:enabled&&!cap?'WebAssembly unavailable':''};
+    try {cap=signalKernel().capacitance;} catch { /* Restricted WebAssembly host. */ }
+    const stats={solves:0,cached:0};
     const reserved=new Set();
     let modes=0;
     function solve(stack,i,w,gap=0) {
       if(stack.length<2) return {};
-      const fallback=()=>gap?null:{...transmission(stack,i,w),method:'formula'};
-      if(!cap) return fallback();
+      function fallback(reason) {
+        if(gap) {stats.pairReason=reason;return null;}
+        return {...transmission(stack,i,w),method:'formula',fallbackReason:reason};
+      }
+      if(!cap) return fallback('WebAssembly unavailable');
       const dims=geometry(stack,i,w);
       const key=[...dims,gap].join('/');
       if(!reserved.has(key)) {
-        if(modes+(gap?2:1)>96) {
-          stats.reason='Cross-section limit reached';
-          return fallback();
-        }
+        if(modes+(gap?2:1)>96) return fallback('Cross-section limit reached');
         reserved.add(key);modes+=gap?2:1;
       }
       if(cache.has(key)) {
         const cached=cache.get(key);
         if(cached) {stats.cached++;return cached;}
-        stats.reason='Unsupported dimensions';return fallback();
+        return fallback('Unsupported dimensions');
       }
       if(cache.size>=256) cache.delete(cache.keys().next().value);
       stats.solves+=gap?2:1;
       const even=mode(cap,dims,gap,false);
       const odd=gap&&mode(cap,dims,gap,true);
       if(!even||gap&&!odd) {
-        stats.reason='Unsupported dimensions';
-        cache.set(key,null);return fallback();
+        cache.set(key,null);return fallback('Unsupported dimensions');
       }
       const model=gap?{gap,even,odd,differential:2*odd.z,coupling:(odd.pfPerM-even.pfPerM)/(odd.pfPerM+even.pfPerM)}:
         {...even,method:'field'};

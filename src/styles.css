@@ -281,6 +281,7 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 .signal-metrics{display:grid;grid-template-columns:1.3fr 1fr .55fr;padding:9px 7px;background:var(--surface);color:var(--text-control);border-radius:5px}
 .signal-metrics strong{display:block;font:600 11px/1.7 var(--mono);color:var(--ink)}
 .signal-profile canvas{display:block;width:100%;cursor:crosshair}
+.signal-fallback{display:block;color:var(--warning);font-size:10.5px;font-weight:600}
 .signal-panel .tools-check{padding:4px}
 .signal-panel .section-title{margin-top:6px}
 .signal-assumptions{display:grid;gap:4px;padding:7px 9px;background:var(--panel-deep);border-radius:5px}

@@ -26,14 +26,9 @@
   document.querySelector('.signal-limits input').value='140';
   click('Set');
   if(!original||original===swatch()) throw Error('Impedance scale did not update');
-  const method=document.querySelector('.signal-panel select');
-  method.value='formula';method.dispatchEvent(new Event('change'));
-  await wait('.signal-metrics');
-  const formula=document.querySelector('.signal-profile .inspection-note').textContent;
-  if(formula===impedance) throw Error('Field solver did not change the impedance');
-  const field=document.querySelector('.signal-panel select');
-  field.value='field';field.dispatchEvent(new Event('change'));
-  await wait('.signal-metrics');
+  if(document.querySelector('.signal-panel option[value="formula"]')) throw Error('Unexpected solver selector');
+  if(document.querySelector('.signal-fallback')||!document.querySelector('.signal-assumptions details').textContent.includes('2D field solver'))
+    throw Error('Expected field solver on the demo route');
   click('Fit route');
   click('Risks');
   const hits=await wait('.signal-panel .tool-list .tool-result');
@@ -52,5 +47,5 @@
   const after=(await wait('.signal-metrics')).textContent;
   if(before===after) throw Error('Stackup edit did not update the delay');
   document.querySelector('[data-action="tools-tab"]').click();
-  return {before,after,impedance,formula,overlap:hits.textContent};
+  return {before,after,impedance,overlap:hits.textContent};
 })()

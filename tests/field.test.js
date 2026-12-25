@@ -79,7 +79,7 @@ test('2D microstrip supports air, coating and scale invariance, including cache 
   assert.equal(stats.solves,3);
   Object.assign(stack[0],{gap:.2,thickness:.03,cover:.04});
   close(solve(stack,0,.4).z,masked.z);
-  assert.equal(calc(false).solve(stack,0,.4).method,'formula');
+  assert.equal(calc().solve(stack,0,.4).method,'field');
 });
 
 test('off-centre stripline changes impedance and is invariant to reflection',()=>{
@@ -109,7 +109,24 @@ test('odd and even modes split only the matched run and preserve route length an
   assert.ok(pair.even.z>z&&pair.odd.z<z&&pair.coupling>0&&pair.coupling<1);
   close(pair.differential,2*pair.odd.z);
   assert.equal(a.sections[0].pair,undefined);
-  assert.equal(run({...query,field:false}).sections.length,1);
+  assert.ok(a.sections.every(s=>s.method==='field'&&!s.fallbackReason));
+});
+
+test('only sections beyond the solver budget use formulas, including on repeat requests',()=>{
+  const tracks=Array.from({length:97},(_,i)=>stroke([[i,0],[i+1,0]],.1+i*.001,{net:'TX'}));
+  tracks.push(stroke([[0,1],[1,1]],.1,{net:'RX'}));
+  const board=[copper('top','Top',tracks),layers[1]];
+  const run=signalIndex({layers:board}),query={name:'TX',stack:signalStack(board),group:['TX','RX'],limit:0};
+  for(const solves of [96,0]) {
+    const out=run(query);
+    assert.equal(out.stats.solves,solves);
+    assert.equal(out.sections.filter(s=>s.method==='field'&&!s.fallbackReason).length,96);
+    const last=out.sections.at(-1);
+    assert.equal(last.method,'formula');
+    assert.equal(last.fallbackReason,'Cross-section limit reached');
+    assert.ok(last.z>0&&last.delay>0);
+    assert.deepEqual(out.group.map(g=>g.fallback),[true,false]);
+  }
 });
 
 test('colour bands distinguish low, in tolerance, high and unavailable sections',()=>{
@@ -127,8 +144,9 @@ test('bundled worker without WebAssembly reports formula fallback',async()=>{
   const scope={WebAssembly:undefined,atob,navigator:{userAgent:'test'},postMessage:m=>{reply=m;}};
   scope.self=scope;vm.runInNewContext(source,scope);
   const board=[copper('top','Top',[stroke([[0,0],[5,0]],.2,{net:'TX'})]),layers[1]];
-  scope.onmessage({data:{task:'signal',layers:board,query:{name:'TX',stack:signalStack(board)}}});
-  assert.equal(reply.result.stats.reason,'WebAssembly unavailable');
+  scope.onmessage({data:{task:'signal',layers:board,query:{name:'TX',stack:signalStack(board),group:['TX']}}});
+  assert.equal(reply.result.sections[0].fallbackReason,'WebAssembly unavailable');
+  assert.equal(reply.result.group[0].fallback,true);
   assert.equal(reply.result.sections[0].method,'formula');
   assert.ok(reply.result.sections[0].z>0);
 });

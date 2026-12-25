@@ -45,14 +45,21 @@ function editStack(panel,settings,defaults,back) {
   panel.append(row(button('Apply',save,'primary'),link('Cancel',back),link('Reset',()=>{settings.stack=defaults();back();})));
 }
 
-function assumptions(stack,step,settings,out) {
+function assumptions(stack,step,out) {
   const el=element('div','signal-assumptions');
+  const fallback=out.sections?.filter(s=>s.method==='formula')||[];
+  if(fallback.length) {
+    const reasons=[...new Set(fallback.map(s=>s.fallbackReason))];
+    el.append(element('strong','signal-fallback','Formula fallback on '+fallback.length+' route section'+
+      (fallback.length===1?'':'s')+' · '+reasons.join(' · ')));
+  }
+  if(out.stats?.pairReason) el.append(note('Some differential results unavailable · '+out.stats.pairReason));
   const uncertain=new Set();
   const fmt=(n,k)=>k==='dk'||k==='maskDk'?+n.toFixed(3):+(n*1000).toFixed(2)+' µm';
   const fields=[['thickness','Copper'],['gap','Gap'],['dk','Dk'],['cover','Mask'],['maskDk','Mask Dk']];
   for(const [k,label] of fields) {
     const values=stack.filter(l=>l[k]&&!l.imported[k]&&!l.edited?.[k]&&
-      (k!=='dk'||l.gap)&&(k!=='maskDk'||settings.field&&l.cover));
+      (k!=='dk'||l.gap)&&(k!=='maskDk'||l.cover));
     if(values.length) uncertain.add(label+' '+[...new Set(values.map(l=>fmt(l[k],k)))].join(' / '));
   }
   const count=step.stackup?.copperCount;
@@ -71,10 +78,9 @@ function assumptions(stack,step,settings,out) {
     details.append(element('strong',null,l.name),note(info.join(' · ')));
   }
   details.append(note('All adjacent foils are treated as solid planes. Delay uses isolated traces. Pads and via impedance are excluded.'));
-  if(settings.field) details.append(note('Outer layers use air above the trace or a uniform mask where specified. Inner layers use the actual gaps. Only matched parallel pairs include coupling.'));
-  else details.append(note('Formulas assume centred stripline and omit solder mask and coupling.'));
+  details.append(note('The 2D field solver uses air or a uniform mask above outer traces and the specified gaps on inner layers. Only matched parallel pairs include coupling.'));
+  if(fallback.length) details.append(note('Sections marked “Formula fallback” assume centred stripline for inner traces and omit solder mask and coupling.'));
   el.append(details);
-  if(out.stats?.reason) el.append(note(out.stats.reason+'. Formula fallback for unsupported sections. Pair results may be unavailable.'));
   return el;
 }
 
@@ -82,7 +88,6 @@ function sectionInfo(s) {
   const parts=[mm(s.length)];
   if(!s.w) return parts.concat('Via').join(' · ');
   parts.push(mm(s.w)+' wide',ohms(s.z)+' single');
-  if(s.method==='formula') parts.push('Formula');
   if(s.er) parts.push('Effective Dk '+s.er.toFixed(2),s.ps.toFixed(2)+' ps/mm',s.pfPerM.toFixed(1)+' pF/m');
   if(s.pair) {
     const {gap,differential,even,odd,coupling}=s.pair;
@@ -99,7 +104,6 @@ export function signalPanel({body,state,settings,initial,run,focus,highlight,cle
   settings.stack??=defaults();
   settings.paths??=new Map();
   settings.limit??=.5;
-  settings.field??=true;
   settings.page??='Route';
   const scroll=()=>{body.closest('.inspector-content').scrollTop=0;};
   if(!settings.stack.length) {panel.append(note('Assign copper layers to inspect signals.'));return;}
@@ -162,7 +166,7 @@ export function signalPanel({body,state,settings,initial,run,focus,highlight,cle
     const {name,stack,group,limit}=settings;
     clearOverlay();scroll();
     panel.replaceChildren(button('Analyse '+name,analyse));
-    run('signal',{query:{name,stack,group,limit,field:settings.field,paths:Object.fromEntries(settings.paths)}},render);
+    run('signal',{query:{name,stack,group,limit,paths:Object.fromEntries(settings.paths)}},render);
   }
   function render(out) {
     const {stack,name,page}=settings;
@@ -172,10 +176,8 @@ export function signalPanel({body,state,settings,initial,run,focus,highlight,cle
       b.setAttribute('aria-pressed',String(page===tab));return b;
     }));
     tabs.classList.add('signal-tabs');
-    panel.replaceChildren(result(name,'Change signal ›',()=>picker(false),trace),
-      row(choice([['field','2D field solver'],['formula','Formulas']],settings.field?'field':'formula',v=>{
-        settings.field=v==='field';analyse();
-      }),link('Edit stackup',edit)),assumptions(stack,state.step,settings,out),tabs,target);
+    panel.replaceChildren(row(result(name,'Change signal ›',()=>picker(false),trace),link('Edit stackup',edit)),
+      assumptions(stack,state.step,out),tabs,target);
     const sections=out.sections||[],features=sections.map(ink);
     const map=impedanceMap(sections,settings,()=>render(out));
     const colours=new Map();
@@ -220,9 +222,11 @@ export function signalPanel({body,state,settings,initial,run,focus,highlight,cle
         const mate=out.group.find(m=>m.name===pairName(g.name)&&!m.error);
         const delta=g.delay!=null&&ref?.delay!=null?' · Δ '+ps(g.delay-ref.delay):'';
         const pair=mate&&mate.delay!=null&&g.delay!=null?' · Pair '+ps(Math.abs(mate.delay-g.delay)):'';
-        return result(g.name+(mate?' ↔ '+mate.name:''),g.error||mm(g.length)+' · '+ps(g.delay)+delta+pair,()=>{
+        const item=result(g.name+(mate?' ↔ '+mate.name:''),g.error||mm(g.length)+' · '+ps(g.delay)+delta+pair,()=>{
           settings.page='Route';select(g.name,true);
         },g.error?alert:g.name===name?trace:null);
+        if(g.fallback) item.append(element('span','signal-fallback','Formula fallback'));
+        return item;
       });
       return;
     }
@@ -264,7 +268,11 @@ export function signalPanel({body,state,settings,initial,run,focus,highlight,cle
       note('Assumes solid references. Sampled gaps do not adjust Z₀.'),
       title('ROUTE SECTIONS'),rows);
     if(out.mate) target.insertBefore(note('Inferred mate '+out.mate+'. Differential values require equal-width parallel runs within 1 mm.'),map.el);
-    list(rows,sections,s=>result(label(stack,s),sectionInfo(s),()=>zoom(s),map.color(s)));
+    list(rows,sections,s=>{
+      const item=result(label(stack,s),sectionInfo(s),()=>zoom(s),map.color(s));
+      if(s.method==='formula') item.append(element('span','signal-fallback','Formula fallback · '+s.fallbackReason));
+      return item;
+    });
   }
   if(initial?.edit) edit();else load();
 }

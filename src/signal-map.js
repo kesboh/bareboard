@@ -63,7 +63,7 @@ export function profile(sections,stack,map,show,restore) {
   const spans=sections.map(s=>{
     const left=x;
     x+=s.length/length*200;
-    return {left,right:x,s};
+    return {left,right:x,s,fallback:!map.diff&&s.method==='formula'};
   });
   function draw(active) {
     c.clearRect(0,0,240,93);
@@ -77,8 +77,12 @@ export function profile(sections,stack,map,show,restore) {
     }
     c.fillStyle='#bbb';c.fillText('0',35,86);c.textAlign='right';c.fillText(length.toFixed(3)+' mm',235,86);c.textAlign='left';
     let prev;
-    for(const {s,left,right} of spans) {
+    for(const {s,left,right,fallback} of spans) {
       const z=map.value(s);
+      if(fallback) {
+        c.fillStyle='#f4cc83';
+        c.fillRect(left+35,2,Math.max(1,right-left),3);
+      }
       if(s===active||!z) {
         c.fillStyle=s===active?'#ffffff30':'#a7a7b644';
         c.fillRect(left+35,9,Math.max(1,right-left),61);
@@ -90,12 +94,15 @@ export function profile(sections,stack,map,show,restore) {
       }
       prev=z;
     }
-    hint.textContent=active?stack[active.i].name+' · '+active.length.toFixed(3)+' mm · '+ohms(map.value(active)):
+    hint.textContent=active?stack[active.i].name+' · '+active.length.toFixed(3)+' mm · '+ohms(map.value(active))+
+      (!map.diff&&active.method==='formula'?' · Formula fallback':''):
       (map.diff?'Differential':'Single-ended')+' · '+ohms(min)+(ohms(min)===ohms(max)?'':' to '+ohms(max));
   }
   const at=e=>spans.find(r=>r.right>=e.offsetX*240/canvas.clientWidth-35)?.s;
   canvas.onpointermove=e=>{const s=at(e);draw(s);if(s) show(s,false);else restore();};
   canvas.onpointerleave=()=>{draw();restore();};
   canvas.onclick=e=>{const s=at(e);if(s) show(s,true);};
-  draw();el.append(canvas,hint);return el;
+  draw();el.append(canvas,hint);
+  if(spans.some(r=>r.fallback)) el.append(element('span','signal-fallback','Amber line above plot · Formula fallback'));
+  return el;
 }

@@ -51,17 +51,18 @@ export function signalIndex({layers,profile},progress=()=>{}) {
     }
     return graphs.get(name);
   }
-  return ({name,stack,group=[],paths={},limit=.5,field=true})=>{
+  return ({name,stack,group=[],paths={},limit=.5})=>{
     if(!name) return {names};
     const selected=graph(name);
     if(!selected) return {error:'No named trace strokes on this net.'};
-    const {solve,stats}=calculate(field);
-    const mate=field&&nets.has(pairName(name))?pairName(name):null;
+    const {solve,stats}=calculate();
+    const mate=nets.has(pairName(name))?pairName(name):null;
     const measure=n=>measurePath(graph(n)?.route(Object.hasOwn(paths,n)?paths[n]:undefined)??{error:'No path'},stack,solve);
     const out={ends:selected.ends,...measure(name),stats,mate,group:[],hits:[],gaps:[]};
     for(const n of group) {
       const summary=n===name?out:measure(n);
-      out.group.push({name:n,error:summary.error,length:summary.length,delay:summary.delay,vias:summary.vias});
+      const fallback=summary.sections?.some(s=>s.method==='formula')||false;
+      out.group.push({name:n,error:summary.error,length:summary.length,delay:summary.delay,vias:summary.vias,fallback});
     }
     if(out.error) return out;
     progress('Checking nearby copper…');
