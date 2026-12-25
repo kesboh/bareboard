@@ -84,7 +84,7 @@ export function pathGraph(net,copper,holes) {
   return {ends,route};
 }
 
-export function measurePath(route,stack) {
+export function measurePath(route,stack,solve=transmission) {
   if(route.error) return route;
   let planar=0,vertical=0,delay=0,vias=0;
   const sections=route.path.map(s=>{
@@ -93,9 +93,9 @@ export function measurePath(route,stack) {
       vertical+=via.length;delay+=via.delay;vias++;
       return {...s,...via};
     }
-    const {z,ps}=transmission(stack,s.i,s.w),length=distance(s.a,s.b);
-    delay+=length*ps;planar+=length;
-    return {...s,length,z,delay:length*ps};
+    const model=solve(stack,s.i,s.w),length=distance(s.a,s.b);
+    delay+=length*model.ps;planar+=length;
+    return {...s,...model,length,delay:Number.isFinite(model.ps)?length*model.ps:null};
   });
   return {sections,assumed:route.assumed,planar,vertical,vias,length:planar+vertical,delay:Number.isFinite(delay)?delay:null};
 }

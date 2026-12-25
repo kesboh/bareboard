@@ -1,3 +1,4 @@
+import {impedanceMap,profile,ohms} from './signal-map.js';
 import {element,note,row,button,choice,field,number,result,list,toggle} from './controls.js';
 import {signalStack,pairName,channelKey} from './signal-stack.js';
 import {stroke,flash,circle,boardBounds} from './model.js';
@@ -8,19 +9,18 @@ const ps=v=>v==null?'—':v.toFixed(1)+' ps';
 const link=(text,fn)=>button(text,fn,'link-button');
 const title=text=>element('h3','section-title',text);
 const box=()=>element('div','tool-list');
-const ink=s=>s.w?stroke([s.a,s.b],s.w):flash(...s.a,circle(.4));
+const ink=s=>s.w?stroke([s.a,s.b],s.w,{minPixels:3}):flash(...s.a,circle(.4));
 const label=(stack,s)=>stack[s.i].name+(s.w?'':' → '+stack[s.to].name);
-const impedance=s=>s.z?s.z.toFixed(1)+' Ω':'—';
 
 function editStack(panel,settings,defaults,back) {
   const draft=structuredClone(settings.stack);
   const inputs=[];
   function input(layer,key,caption,scale=1) {
-    const control=number(+(layer[key]*scale).toFixed(6),key==='dk'?1:.001);
-    control.max=key==='dk'?100:100000;
+    const control=number(+(layer[key]*scale).toFixed(6),key==='cover'?0:key==='dk'||key==='maskDk'?1:.001);
+    control.max=key==='dk'||key==='maskDk'?100:100000;
     control.required=true;
     inputs.push({control,layer,key,scale});
-    const source=layer.edited?.[key]?'Edited':layer.imported[key]?'Imported':'Assumed';
+    const source=layer.edited?.[key]?'Edited':layer.source[key];
     return field(caption+' · '+source,control);
   }
   function save() {
@@ -34,62 +34,62 @@ function editStack(panel,settings,defaults,back) {
     }
     settings.stack=draft;back();
   }
-  panel.replaceChildren(title('SIGNAL STACKUP'),note('Top to bottom. Each dielectric separates the two adjacent copper layers. Edits apply to this board step until it changes.'));
-  for(const [i,l] of draft.entries()) {
+  panel.replaceChildren(title('SIGNAL STACKUP'),note('Top to bottom. Each dielectric separates the two adjacent copper layers. Set mask thickness above copper to zero for bare copper. Edits last until the board step or layer assignments change.'));
+  for(const l of draft) {
     const card=element('div','tool-detail');
     card.append(element('strong',null,l.name),input(l,'thickness','Copper (µm)',1000));
     if(l.gap) card.append(row(input(l,'gap','Gap (µm)',1000),input(l,'dk','Dk')));
+    if(l.cover!==undefined) card.append(row(input(l,'cover','Mask (µm)',1000),input(l,'maskDk','Mask Dk')));
     panel.append(card);
   }
   panel.append(row(button('Apply',save,'primary'),link('Cancel',back),link('Reset',()=>{settings.stack=defaults();back();})));
 }
 
-function profile(sections,stack,show,restore) {
-  const el=element('div','signal-profile'),canvas=element('canvas'),hint=note('');
-  const values=sections.filter(s=>s.z).map(s=>s.z);
-  if(!values.length) return note('Impedance unavailable for this geometry.');
-  const low=Math.floor(values.reduce((a,b)=>Math.min(a,b))/10)*10-5;
-  const high=Math.ceil(values.reduce((a,b)=>Math.max(a,b))/10)*10+5;
-  const length=sections.reduce((n,s)=>n+s.length,0);
-  const y=z=>9+61*(high-z)/(high-low);
-  canvas.width=480;canvas.height=186;
-  const c=canvas.getContext('2d');
-  c.scale(2,2);c.font='10px monospace';
-  let x=0;
-  const spans=sections.map(s=>{
-    const left=x;
-    x+=s.length/length*200;
-    return {left,right:x,s};
-  });
-  function draw(active) {
-    c.clearRect(0,0,240,93);
-    c.lineWidth=1;
-    for(const z of [low,high]) {
-      c.fillStyle='#bbb';c.fillText(z+'Ω',0,y(z)+3);
-      c.fillStyle='#4d4b48';c.fillRect(35,y(z),200,1);
-    }
-    c.fillStyle='#bbb';c.fillText('0',35,86);c.textAlign='right';c.fillText(mm(length),235,86);c.textAlign='left';
-    let prev;
-    c.beginPath();
-    for(const {s,left,right} of spans) {
-      if(s===active||!s.w) {
-        c.fillStyle=s===active?'#ffffff25':'#e2a46788';
-        c.fillRect(left+35,9,Math.max(1,right-left),61);
-      }
-      if(s.z) {
-        if(prev) c.lineTo(left+35,y(s.z));else c.moveTo(left+35,y(s.z));
-        c.lineTo(right+35,y(s.z));
-      }
-      prev=s.z;
-    }
-    c.strokeStyle=trace;c.lineWidth=1.8;c.stroke();
-    hint.textContent=active?label(stack,active)+' · '+mm(active.length)+' · '+impedance(active):'Estimated single-ended Z₀ along the route';
+function assumptions(stack,step,settings,out) {
+  const el=element('div','signal-assumptions');
+  const uncertain=new Set();
+  const fmt=(n,k)=>k==='dk'||k==='maskDk'?+n.toFixed(3):+(n*1000).toFixed(2)+' µm';
+  const fields=[['thickness','Copper'],['gap','Gap'],['dk','Dk'],['cover','Mask'],['maskDk','Mask Dk']];
+  for(const [k,label] of fields) {
+    const values=stack.filter(l=>l[k]&&!l.imported[k]&&!l.edited?.[k]&&
+      (k!=='dk'||l.gap)&&(k!=='maskDk'||settings.field&&l.cover));
+    if(values.length) uncertain.add(label+' '+[...new Set(values.map(l=>fmt(l[k],k)))].join(' / '));
   }
-  const at=e=>spans.find(r=>r.right>=e.offsetX*240/canvas.clientWidth-35)?.s;
-  canvas.onpointermove=e=>{const s=at(e);draw(s);if(s) show(s,false);else restore();};
-  canvas.onpointerleave=()=>{draw();restore();};
-  canvas.onclick=e=>{const s=at(e);if(s) show(s,true);};
-  draw();el.append(canvas,hint);return el;
+  const count=step.stackup?.copperCount;
+  if(count&&count!==stack.length) el.append(note('Missing or extra copper layers. Verify the stack before using impedance values.'));
+  if(uncertain.size) el.append(element('strong',null,'Assumed or estimated · '+[...uncertain].join(' · ')));
+  const details=element('details');
+  details.append(element('summary',null,'Model inputs · '+(step.stackup?.source||'No stackup supplied')));
+  const total=stack.reduce((n,l)=>n+l.thickness+l.gap,0);
+  if(stack.some(l=>l.gap&&!l.imported.gap&&!l.edited?.gap)) details.append(note('Missing gaps share the remaining thickness from '+(step.stackup?.thickness?mm(+step.stackup.thickness)+' reported':'1.6 mm assumed')+'.'));
+  if(step.stackup?.thickness&&Math.abs(total-step.stackup.thickness)>.05)
+    el.append(note('Copper and gaps total '+mm(total)+'. Board reports '+mm(+step.stackup.thickness)+'.'));
+  if(stack.some(l=>l.thickness<.001||l.gap&&l.gap<.001)) el.append(note('Sub-micron layer detected. Check for placeholder values.'));
+  for(const l of stack) {
+    const info=fields.filter(([k])=>l[k]&&(k!=='dk'||l.gap)&&(k!=='maskDk'||l.cover))
+      .map(([k,label])=>label+' '+fmt(l[k],k)+' ('+(l.edited?.[k]?'edited':l.source[k].toLowerCase())+')');
+    details.append(element('strong',null,l.name),note(info.join(' · ')));
+  }
+  details.append(note('All adjacent foils are treated as solid planes. Delay uses isolated traces. Pads and via impedance are excluded.'));
+  if(settings.field) details.append(note('Outer layers use air above the trace or a uniform mask where specified. Inner layers use the actual gaps. Only matched parallel pairs include coupling.'));
+  else details.append(note('Formulas assume centred stripline and omit solder mask and coupling.'));
+  el.append(details);
+  if(out.stats?.reason) el.append(note(out.stats.reason+'. Formula fallback for unsupported sections. Pair results may be unavailable.'));
+  return el;
+}
+
+function sectionInfo(s) {
+  const parts=[mm(s.length)];
+  if(!s.w) return parts.concat('Via').join(' · ');
+  parts.push(mm(s.w)+' wide',ohms(s.z)+' single');
+  if(s.method==='formula') parts.push('Formula');
+  if(s.er) parts.push('Effective Dk '+s.er.toFixed(2),s.ps.toFixed(2)+' ps/mm',s.pfPerM.toFixed(1)+' pF/m');
+  if(s.pair) {
+    const {gap,differential,even,odd,coupling}=s.pair;
+    parts.push(mm(gap)+' pair gap',ohms(differential)+' differential',ohms(odd.z)+' odd',ohms(even.z)+' even',
+      'Capacitive coupling '+(100*coupling).toFixed(1)+'%');
+  }
+  return parts.join(' · ');
 }
 
 export function signalPanel({body,state,settings,initial,run,focus,highlight,clearOverlay}) {
@@ -99,6 +99,7 @@ export function signalPanel({body,state,settings,initial,run,focus,highlight,cle
   settings.stack??=defaults();
   settings.paths??=new Map();
   settings.limit??=.5;
+  settings.field??=true;
   settings.page??='Route';
   const scroll=()=>{body.closest('.inspector-content').scrollTop=0;};
   if(!settings.stack.length) {panel.append(note('Assign copper layers to inspect signals.'));return;}
@@ -161,11 +162,10 @@ export function signalPanel({body,state,settings,initial,run,focus,highlight,cle
     const {name,stack,group,limit}=settings;
     clearOverlay();scroll();
     panel.replaceChildren(button('Analyse '+name,analyse));
-    run('signal',{query:{name,stack,group,limit,paths:Object.fromEntries(settings.paths)}},render);
+    run('signal',{query:{name,stack,group,limit,field:settings.field,paths:Object.fromEntries(settings.paths)}},render);
   }
   function render(out) {
     const {stack,name,page}=settings;
-    const assumed=stack.some(l=>['thickness',...(l.gap?['gap','dk']:[])].some(k=>!l.imported[k]&&!l.edited?.[k]));
     const target=element('div','tool-body');
     const tabs=row(...['Route','Skew','Risks'].map(tab=>{
       const b=button(tab,()=>{settings.page=tab;render(out);},'secondary');
@@ -173,20 +173,35 @@ export function signalPanel({body,state,settings,initial,run,focus,highlight,cle
     }));
     tabs.classList.add('signal-tabs');
     panel.replaceChildren(result(name,'Change signal ›',()=>picker(false),trace),
-      row(element('span',null,assumed?'Assumed stack values':'Signal model'),link('Edit stackup',edit)),tabs,target);
+      row(choice([['field','2D field solver'],['formula','Formulas']],settings.field?'field':'formula',v=>{
+        settings.field=v==='field';analyse();
+      }),link('Edit stackup',edit)),assumptions(stack,state.step,settings,out),tabs,target);
     const sections=out.sections||[],features=sections.map(ink);
+    const map=impedanceMap(sections,settings,()=>render(out));
+    const colours=new Map();
+    const mateFeatures=map.diff&&out.matePath?.map(ink);
+    if(mateFeatures) colours.set(map.color({}),mateFeatures.slice());
+    sections.forEach((s,i)=>{
+      const c=map.color(s);
+      if(!colours.has(c)) colours.set(c,[]);
+      colours.get(c).push(features[i]);
+      if(map.diff&&s.mateRun) colours.get(c).push(ink(s.mateRun));
+    });
     if(out.assumed&&page!=='Route') target.append(note('Unspecified drill spans assumed through.'));
     function paint(extra=[]) {
-      if(features.length) highlight([[trace,features,extra.length?.5:1],...extra],.74);
-      else clearOverlay();
+      if(!features.length) return clearOverlay();
+      const groups=Array.from(colours,([c,fs])=>[c,fs,extra.length?.38:1]);
+      highlight(groups.concat(extra),.74);
     }
     function zoom(s,fit=true) {
-      const marks=[ink(s)],groups=[[alert,marks]];
+      const marks=[ink(s)],groups=[[s.i!==undefined&&s.z?'#fff':alert,marks]];
+      if(map.diff&&s.mateRun) marks.push(ink(s.mateRun));
       if(s.neighbor) groups.push([other,[ink(s.neighbor)]]);
       paint(groups);
       if(fit) focus(boardBounds([{features:marks}]),2);
     }
     paint();
+    if(features.length&&page!=='Route') target.append(map.el);
     if(page==='Skew') {
       const valid=out.group.filter(g=>!g.error),delays=valid.map(g=>g.delay).filter(Number.isFinite);
       const ref=valid.find(g=>g.name===settings.reference)||valid[0];
@@ -244,11 +259,12 @@ export function signalPanel({body,state,settings,initial,run,focus,highlight,cle
     const mate=out.group.find(g=>g.name===pairName(name)&&g.delay!=null);
     if(mate&&out.delay!=null) target.append(link('Pair skew '+ps(Math.abs(out.delay-mate.delay))+' · '+mate.name,()=>{settings.page='Skew';render(out);}));
     target.append(metrics,note(mm(out.planar)+' planar + '+mm(out.vertical)+' vertical'+(out.assumed?' · Assumed drill span':'')),
-      profile(sections,stack,zoom,()=>paint()),
-      row(link('Fit route',()=>{paint();focus(boardBounds([{features}]));}),link(out.gaps.length+' reference gaps',()=>{settings.page='Risks';render(out);})),
-      note('Nominal estimates assume solid adjacent reference planes. Gaps, pads and coupling are excluded from the electrical model.'),
+      map.el,profile(sections,stack,map,zoom,()=>paint()),
+      row(link('Fit route',()=>{paint();focus(boardBounds([{features},{features:mateFeatures||[]}]));}),link(out.gaps.length+' reference gaps',()=>{settings.page='Risks';render(out);})),
+      note('Assumes solid references. Sampled gaps do not adjust Z₀.'),
       title('ROUTE SECTIONS'),rows);
-    list(rows,sections,s=>result(label(stack,s),mm(s.length)+(s.w?' · '+mm(s.w)+' wide · '+impedance(s):' · Via'),()=>zoom(s),s.w?trace:alert));
+    if(out.mate) target.insertBefore(note('Inferred mate '+out.mate+'. Differential values require equal-width parallel runs within 1 mm.'),map.el);
+    list(rows,sections,s=>result(label(stack,s),sectionInfo(s),()=>zoom(s),map.color(s)));
   }
   if(initial?.edit) edit();else load();
 }

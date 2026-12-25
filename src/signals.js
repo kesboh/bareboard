@@ -1,7 +1,8 @@
 import {items} from './inspection.js';
 import {contours,segments,distance} from './measure.js';
 import {materialInverted} from './materials.js';
-import {signalLayers} from './signal-stack.js';
+import {fieldSolver,pairedSections} from './signal-field.js';
+import {signalLayers,pairName} from './signal-stack.js';
 import {position,pathGraph,measurePath} from './signal-path.js';
 import {referenceGaps,referenceProbe,parallelRuns} from './signal-screen.js';
 
@@ -40,7 +41,7 @@ export function signalIndex({layers,profile},progress=()=>{}) {
     holes.get(k).push(r);
   }
   const names=[...nets.keys()].filter(name=>nets.get(name).segments.length);
-  const graphs=new Map();
+  const graphs=new Map(),calculate=fieldSolver();
   function graph(name) {
     if(!graphs.has(name)) {
       const entry=nets.get(name);
@@ -50,21 +51,23 @@ export function signalIndex({layers,profile},progress=()=>{}) {
     }
     return graphs.get(name);
   }
-  return ({name,stack,group=[],paths={},limit=.5})=>{
+  return ({name,stack,group=[],paths={},limit=.5,field=true})=>{
     if(!name) return {names};
     const selected=graph(name);
     if(!selected) return {error:'No named trace strokes on this net.'};
-    const measure=n=>measurePath(graph(n)?.route(Object.hasOwn(paths,n)?paths[n]:undefined)??{error:'No path'},stack);
-    const out={ends:selected.ends,...measure(name),group:[],hits:[],gaps:[]};
+    const {solve,stats}=calculate(field);
+    const mate=field&&nets.has(pairName(name))?pairName(name):null;
+    const measure=n=>measurePath(graph(n)?.route(Object.hasOwn(paths,n)?paths[n]:undefined)??{error:'No path'},stack,solve);
+    const out={ends:selected.ends,...measure(name),stats,mate,group:[],hits:[],gaps:[]};
     for(const n of group) {
       const summary=n===name?out:measure(n);
       out.group.push({name:n,error:summary.error,length:summary.length,delay:summary.delay,vias:summary.vias});
     }
     if(out.error) return out;
     progress('Checking nearby copper…');
-    const hits=new Map();
+    const hits=new Map(),sections=[];
     for(const s of out.sections) {
-      if(!s.w) continue;
+      if(!s.w) {sections.push(s);continue;}
       const plane=planes[s.i];
       const refs=s.i>0&&s.i<copper.length-1?[s.i-1,s.i+1]:[stack[s.i].reference];
       for(const ref of refs) if(ref>=0) {
@@ -72,15 +75,26 @@ export function signalIndex({layers,profile},progress=()=>{}) {
         const probe=p.probe??=referenceProbe(copper[ref],p.records,profile);
         for(const gap of referenceGaps(s,probe)) out.gaps.push({...gap,w:s.w,ref,i:s.i});
       }
-      if(limit>0&&!out.unavailable) {
+      let neighbors=[];
+      if((limit>0||mate)&&!out.unavailable) {
         try {plane.scan??=parallelRuns(plane.lines);}
-        catch {out.unavailable=true;continue;}
-        for(const hit of plane.scan(s,name,limit)) {
+        catch {out.unavailable=true;}
+        if(plane.scan) neighbors=plane.scan(s,name,Math.max(limit,mate?1:0));
+        for(const hit of neighbors) {
+          if(!limit||hit.gap>limit) continue;
           const prev=hits.get(hit.name);
           if(!prev||prev.length<hit.length) hits.set(hit.name,hit);
         }
       }
+      if(mate&&s.method==='field') {
+        for(const part of pairedSections(s,neighbors,mate,stack,solve)) sections.push(part);
+      } else sections.push(s);
     }
+    if(mate&&sections.some(s=>s.pair)) {
+      // Keep the unmatched bends and via transitions visible in grey.
+      out.matePath=graph(mate)?.route(Object.hasOwn(paths,mate)?paths[mate]:undefined).path;
+    }
+    out.sections=sections;
     out.hits=[...hits.values()].sort((a,b)=>b.length-a.length);
     return out;
   };

@@ -185,7 +185,11 @@ export class Artwork {
     } else if(f.type==='region') this.applyRegion(ctx,f);
     else {
       makePath(ctx,f);
-      if(f.type==='stroke'&&!f.ap) { setLine(ctx,f); ctx.stroke(); }
+      if(f.type==='stroke'&&!f.ap) {
+        setLine(ctx,f);
+        if(f.minPixels) ctx.lineWidth=Math.max(ctx.lineWidth,f.minPixels/drawScale);
+        ctx.stroke();
+      }
       else ctx.fill('nonzero');
     }
   }

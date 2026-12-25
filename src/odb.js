@@ -314,11 +314,19 @@ export function parseODB(entries,root) {
       const kind=layer.type==='DIELECTRIC'?'Dielectric':layer.subtype==='COVERLAY'?'Coverlay':classified.kind;
       if(!['Copper','Dielectric','Coverlay','Solder mask'].includes(kind)) continue;
       const attrs=read(base+'layers/'+name+'/attrlist');
-      const thickness=kind==='Copper'?undefined:positiveLength(attrs,'layer_dielectric',unit);
-      const copperWeight=kind==='Copper'?Number(kv(attrs,'\\.copper_weight')):undefined;
+      // Attribute units can differ from the feature file. ODB++ metric
+      // copper_weight is a thickness in µm, imperial is oz/ft².
+      const metric=unitOf(attrs,unit)===1;
+      const weight=kind==='Copper'?Number(kv(attrs,'\\.copper_weight')):0;
+      const dielectric=positiveLength(attrs,'layer_dielectric',unit);
+      const dk=Number(kv(attrs,'\\.dielectric_constant'));
+      const thickness=kind==='Copper'?(metric&&weight>0?weight/1000:undefined):dielectric;
       const side=classified.side||(kind==='Copper'?layer.order===copperRows[0]?'Top':layer.order===copperRows.at(-1)?'Bottom':'Inner':'');
       rows.push({name,kind,side,order:layer.order,thickness,
-        copperWeight:copperWeight>0?copperWeight:undefined});
+        ...(dk>1&&Number.isFinite(dk)?{dk}:{}),
+        ...(!metric&&weight>0?{copperWeight:weight}:{}),
+        // Legacy matrices store the dielectric below a copper row.
+        ...(kind==='Copper'&&dielectric?{gapBelow:dielectric}:{})});
     }
     rows.sort((a,b)=>a.order-b.order);
     const thickness=positiveLength(read(base+'attrlist'),'board_thickness',unit)||

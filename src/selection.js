@@ -155,7 +155,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     if(part?.f.part) panel.append(note(part.f.part));
     panel.append(row(link(component?'Fit component':'Fit net',()=>show(true)),browseButton(component)),
       element('h3','section-title','LAYERS'),note([...new Set(members.map(r=>r.layer.name))].join(', ')));
-    if(!component) panel.append(link('Analyse signal',()=>open('signals',{name})));
+    if(!component) panel.append(link('Analyse signal · impedance map',()=>open('signals',{name})));
     appendPins(pins,component);
     // Follow a link to a distant part without disturbing a nearby inspection.
     if(component&&source&&!zoom) {

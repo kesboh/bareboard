@@ -81,19 +81,35 @@ Polygon analysis runs on demand in a separate worker and can be cancelled. Curve
 
 ## Signal integrity
 
-Choose **Tools → Signal integrity** or **Analyse signal** from a selected net. Click the signal name to search. On the Atlas demo try `GPIO_02`. Results use all copper layers, including hidden ones. The tool keeps its index in a cancellable worker while the panel is open.
+Choose **Tools → Signal integrity** or **Analyse signal · impedance map** from a selected net. Click the signal name to search. On the Atlas demo try `GPIO_02`. Results use all copper layers, including hidden ones. The tool keeps its index in a cancellable worker while the panel is open.
 
 - **Route** shows centreline length, estimated via travel, propagation delay and a single-ended impedance profile. Hover over the profile to locate a section. Click a section to zoom in. On branches, choose **From** and **To**. A coordinate labelled **Trace end** has no matching named pin.
 - **Skew** suggests groups from names such as `CLK_P1` and `CLK_N1`. Use **Edit group** to compare up to 128 paths and select a timing reference. Spread is the maximum minus minimum estimated delay among resolved routes. Pair skew is the absolute difference within an inferred pair. Pair-to-pair spread uses the mean delay of each pair. Check inferred names and unresolved routes before interpreting the results.
 - **Risks** lists the longest individual near-parallel overlap per named neighbour on the same layer, within 5° and the chosen edge clearance. Click a finding to see both conductors. A nearby pair mate may be intentional. Reference gaps mark missing copper in centreline samples on adjacent layers, normally spaced at most 0.1 mm apart, up to 4,096 samples per section. Narrow gaps can be missed. Copper coverage alone cannot verify a continuous ground return.
 
+### Read the impedance map
+
+The route, profile and section list share one colour scale. Expand **Target** to change the target impedance and tolerance. Green falls within tolerance, cyan and blue are below, and amber and red are above. Blue and red start beyond twice the tolerance. Grey marks unsupported sections such as vias. The default targets are 50 Ω single-ended and 100 Ω differential, both ±10%. These are display settings, independent of the board data. The overlay keeps thin routes at least three device pixels wide for visibility.
+
+The default **2D field solver** estimates local characteristic impedance. Select **Formulas** for a quick comparison. When an inferred pair has equal-width parallel runs on the same layer within 1 mm, choose **Differential** in the impedance map. Both conductors are coloured over the matched length. Sections outside that length are grey. Gaps are rounded to 1 µm for caching. The section list includes odd- and even-mode impedances and capacitive coupling. Differential impedance is twice the odd-mode value. Skew and delay continue to use isolated-trace propagation.
+
 ### Check the physical assumptions
 
-Open **Stackup → Edit signal stackup** to check copper thickness, dielectric gaps in µm and relative permittivity (Dk). The editor distinguishes imported, assumed and edited values. Defaults use 35 µm copper, Dk 4.2 and equal spacing from the reported board thickness or 1.6 mm. Copper weight, when available, gives an approximate foil thickness. These settings, channel groups and endpoints stay in memory until the board, step or layer assignments change. They leave the original export untouched.
+Review the highlighted assumptions and expand **Model inputs** for layer-by-layer provenance. **Stackup → Edit signal stackup** lets you correct copper thickness, gap, relative permittivity (Dk), and the uniform mask cover above outer copper. Use zero cover to omit the mask. Settings, groups and paths stay in memory until the board, step or layer assignments change.
+
+- The importer prefers explicit dielectric rows. Legacy [ODB++ v7](https://odbplusplus.com/wp-content/uploads/sites/2/2020/03/ODB_Format_Description_v7.pdf#page=264) jobs can carry the gap below each foil on the copper layer itself. For [metric ODB++](https://odbplusplus.com/wp-content/uploads/sites/2/2021/02/odb_spec_user.pdf#page=24), copper weight represents thickness in µm. Imperial weights are converted at approximately 34.8 µm per oz/ft².
+- Missing values default to 35 µm copper, Dk 4.2 and no mask. A mask with known thickness but missing Dk uses 3.5. Missing gaps share the remaining reported board thickness, assuming 1.6 mm overall if absent. An inconsistent stack with no remaining thickness uses 0.1 mm for each missing gap. Verify the physical stack, especially on flex and mixed-material boards.
+- For example, on the Parallella carrier, check `CLK_P1`. The imported gaps on either side of layer 3 are 127 and 86.36 µm. Copper thickness and Dk remain assumptions.
 
 Use exports with **named trace strokes**. ODB++ EDA records, IPC-2581 sets and Gerber net attributes can supply these names. Test points, pads or pours alone cannot reconstruct a centreline. Routing follows matching draw endpoints, T-junctions and plated contacts within the drill span. Unspecified spans may be assumed through. Curves are approximated. The graph skips clearance draws, filled areas and complex apertures. It cannot verify final connectivity after copper clearances or bridge series components. Loops and disconnected paths can prevent a measurement.
 
-The estimates assume outer-layer microstrip or centred inner-layer stripline with solid adjacent references. The tool checks reference coverage separately. Electrical estimates exclude coupling, pad and via discontinuities, mask, losses, package delays and driver behaviour. Via travel uses foil centre distances and dielectric Dk. Treat the results as layout screening. Use a validated simulation or measurement for sign-off.
+### Model and limits
+
+The [Rust solver](rust/field.rs) uses a graded 2D finite-volume mesh with rectangular conductors. It solves for capacitance in the dielectric stack and in vacuum and uses the [quasi-TEM capacitance relation](https://eng.libretexts.org/Bookshelves/Electrical_Engineering/Electronics/Fundamentals_of_Microwave_and_RF_Design_%28Steer%29/04%3A_Planar_Transmission_Lines/4.04%3A_Microstrip_Transmission_Lines) to estimate impedance, effective Dk and delay. Inner traces may have different gaps and dielectric constants above and below. Multiple dielectric plies within one gap use a series-equivalent Dk. Outer traces see air or a uniform mask. A mirror boundary between matched traces models odd and even excitations.
+
+Both methods assume solid adjacent reference planes. Sampled gaps are reported separately. The field model excludes arbitrary side pours, unrelated neighbours, bends, pad and via impedance, losses, dispersion and driver behaviour. Via delay uses foil centre distances and dielectric Dk. The formula mode assumes centred stripline and omits mask and pair coupling. Use these estimates for layout screening and verify critical results with simulation or measurement.
+
+[Field tests](tests/field.test.js) compare five thin homogeneous striplines against the [analytical stripline benchmark](https://www.sonnetsoftware.com/support/downloads/publications/transnov94_striplinestandard.pdf). The 2% test threshold is specific to those geometries.
 
 ## Build from source
 
@@ -112,9 +128,9 @@ Open the rebuilt `dist/index.html` in a browser, or run `npm start` to serve it 
 
 ### Signal screening kernel
 
-The offline analysis worker embeds a small Rust/WebAssembly kernel for parallel-run screening. Both desktop apps and the standalone viewer use the same generated [module](src/signals-wasm.js). Ordinary builds need only Node.js and the existing dependencies. If WebAssembly is disabled, the panel reports that parallel screening was skipped.
+The offline worker embeds Rust/WebAssembly for field calculations and parallel-run screening. It caches up to 256 cross-sections and limits each request to 96 distinct modes. The panel flags formula fallback and omits uncached pair results beyond the limit. Both desktop apps and the standalone viewer use the same generated [module](src/signals-wasm.js). Ordinary builds need only Node.js and the existing dependencies. If WebAssembly is disabled, the panel falls back to formulas and skips parallel screening.
 
-After changing [rust/signals.rs](rust/signals.rs), regenerate the module from the repository root. The checked-in version was built with Rust 1.90.0. Commit the generated module and rebuilt HTML together.
+After changing [rust/signals.rs](rust/signals.rs) or [rust/field.rs](rust/field.rs), regenerate the module from the repository root. The checked-in version was built with Rust 1.90.0. Commit the generated module and rebuilt HTML together.
 
 ```sh
 rustup target add wasm32-unknown-unknown

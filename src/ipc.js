@@ -56,8 +56,10 @@ export function parseIPC(source,name) {
   const unit=/inch/i.test(units)?25.4:/^mil$/i.test(units)?.0254:/micron/i.test(units)?.001:1;
   const scale=(node,key)=>Number(a(node,key,0))*unit;
   const stackups=children(cad,'Stackup');
-  const dielectricSpecs=new Map();
+  const dielectricSpecs=new Map(),materials=new Map();
   for(const spec of children(first(ecad,'CadHeader'),'Spec')) {
+    const material=children(spec,'General').find(d=>a(d,'type')==='MATERIAL');
+    if(material) materials.set(a(spec,'name'),a(first(material,'Property'),'text'));
     const dielectric=children(spec,'Dielectric').find(d=>a(d,'type')==='DIELECTRIC_CONSTANT');
     if(dielectric) dielectricSpecs.set(a(spec,'name'),a(first(dielectric,'Property'),'value'));
   }
@@ -71,12 +73,15 @@ export function parseIPC(source,name) {
         const name=a(row,'layerOrGroupRef',a(row,'layerRef'));
         const attr=key=>a(children(row,'NonstandardAttribute').find(e=>a(e,'name')===key),'value');
         const def=definitions.get(name), fn=a(def,'layerFunction')||attr('LAYER_TYPE');
-        const defined=children(row,'SpecRef').map(ref=>dielectricSpecs.get(a(ref,'id'))).find(Boolean);
+        const specs=children(row,'SpecRef').map(ref=>a(ref,'id'));
+        const defined=specs.map(id=>dielectricSpecs.get(id)).find(Boolean);
+        const material=a(row,'materialType')||specs.map(id=>materials.get(id)).find(Boolean);
         const dk=Number(defined||attr('LAYER_DIELECTRIC_CONSTANT'));
         const classified=layerType(name,fn+','+a(def,'side'));
-        const kind=/^diel/i.test(fn)?'Dielectric':/^copper$/i.test(a(row,'materialType'))?'Copper':
+        const kind=/^solder[ _-]?(mask|resist)$/i.test(material)?'Solder mask':
+          /^diel/i.test(fn)?'Dielectric':/^copper$/i.test(material)?'Copper':
           classified.kind==='Other'?fn:classified.kind;
-        return {name,kind,...(dk>1&&Number.isFinite(dk)?{dk}:{}),
+        return {name,kind,material,...(dk>1&&Number.isFinite(dk)?{dk}:{}),
           side:classified.side,group:groups.length>1?a(group,'name'):undefined,
           thickness:scale(row,'thickness')||undefined,order:Number(a(row,'sequence',index+1))};
       }).sort((a,b)=>a.order-b.order)

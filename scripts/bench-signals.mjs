@@ -25,8 +25,8 @@ for(let i=0;i<7;i++) {
   const t=performance.now();
   const next=run(query);
   times.push(performance.now()-t);
-  assert.deepEqual(next,result);
+  assert.deepEqual({...next,stats:result.stats},result);
 }
 console.log({name,planarMm:result.planar,vias:result.vias,group:group.length,
-  resolved:result.group.filter(r=>!r.error).length,neighbors:result.hits.length,
+  fieldModes:result.stats.solves,resolved:result.group.filter(r=>!r.error).length,neighbors:result.hits.length,
   indexMs:indexed-start,firstMs:end-first,medianRepeatMs:times.sort((a,b)=>a-b)[3]});

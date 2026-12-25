@@ -2,26 +2,45 @@ import {compareCopperLayers} from './model.js';
 
 export const signalLayers=layers=>layers.filter(l=>l.kind==='Copper'&&l.context!=='MISC').sort(compareCopperLayers);
 
-// Each gap belongs to the foil above it. Only trust exported distances if
-// the physical sequence agrees with the viewer's assigned copper order.
+// Each gap belongs to the foil above it. Preserve known dimensions when
+// estimating missing gaps. Never shift rows across a missing copper layer.
 export function signalStack(layers,stackup) {
   const copper=signalLayers(layers),rows=stackup?.rows||[];
   const foils=rows.filter(r=>/^copper$/i.test(r.kind));
   const aligned=foils.length===copper.length&&copper.every((l,i)=>!l.manualAssignment&&!foils[i].group&&
     (l.format==='Gerber'||foils[i].name.toLowerCase()===l.name.toLowerCase()));
+  const dielectric=r=>/^(diel|core|prepreg)/i.test(r.kind);
+  const legacy=aligned&&!rows.some(dielectric);
   const count=copper.length;
-  const assumedGap=Math.max(.05,((stackup?.thickness||1.6)-count*.035)/Math.max(1,count-1));
-  return copper.map((l,i)=>{
+  const positive=v=>Number.isFinite(+v)&&+v>0?+v:0;
+  const stack=copper.map((l,i)=>{
     const foil=aligned?foils[i]:null;
     const between=foil&&i+1<count?rows.slice(rows.indexOf(foil)+1,rows.indexOf(foils[i+1])):[];
-    const known=between.length&&between.every(r=>/^diel/i.test(r.kind)&&r.thickness>0);
-    const gap=known?between.reduce((s,r)=>s+Number(r.thickness),0):assumedGap;
-    const dk=known&&between.every(r=>r.dk>=1)?gap/between.reduce((s,r)=>s+r.thickness/r.dk,0):null;
-    const thickness=foil?.thickness>0?+foil.thickness:foil?.copperWeight>0?foil.copperWeight*.0348:.035;
-    return {name:l.name,thickness,
-      gap:i+1<count?gap:0,dk:dk||4.2,reference:count===1?-1:i===count-1?i-1:i+1,
-      imported:{gap:!!known,dk:!!dk,thickness:foil?.thickness>0}};
+    const plies=between.length&&between.every(dielectric);
+    const complete=plies&&between.every(r=>positive(r.thickness));
+    const below=legacy&&i+1<count?positive(foil.gapBelow):0;
+    const gap=complete?between.reduce((s,r)=>s+Number(r.thickness),0):below;
+    const dk=complete&&between.every(r=>positive(r.dk)>=1)?gap/between.reduce((s,r)=>s+r.thickness/r.dk,0):
+      plies&&between.length===1?positive(between[0].dk):legacy?positive(foil.dk):0;
+    const thickness=positive(foil?.thickness),weight=positive(foil?.copperWeight);
+    const outer=i===0||i===count-1;
+    const face=outer&&aligned?(i===0?rows.slice(0,rows.indexOf(foil)).reverse():rows.slice(rows.indexOf(foil)+1)):[];
+    const mask=face.find(r=>/^solder[ _-]?mask$/i.test(r.kind));
+    const cover=positive(mask?.thickness),maskDk=positive(mask?.dk);
+    const source={thickness:thickness?'Imported':weight?'From oz/ft²':'Assumed',
+      gap:below?'Below foil':complete?'Imported':'Estimated',dk:dk>=1?'Imported':'Assumed'};
+    if(outer) {
+      source.cover=cover?'Imported':'Omitted';
+      source.maskDk=maskDk>=1?'Imported':'Assumed';
+    }
+    return {name:l.name,...(outer?{cover,maskDk:maskDk>=1?maskDk:3.5}:{}),thickness:thickness||weight*.0348||.035,gap,dk:dk>=1?dk:4.2,
+      reference:count===1?-1:i===count-1?i-1:i+1,source,
+      imported:{cover:!!cover,maskDk:maskDk>=1,gap:!!gap,dk:dk>=1,thickness:!!thickness}};
   });
+  const missing=stack.slice(0,-1).filter(l=>!l.gap);
+  const remaining=(positive(stackup?.thickness)||1.6)-stack.reduce((v,l)=>v+l.thickness+l.gap,0);
+  for(const l of missing) l.gap=remaining>0?remaining/missing.length:.1;
+  return stack;
 }
 
 // First-order, single-ended Z0 and ps/mm. The inner-layer model assumes

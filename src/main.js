@@ -257,7 +257,7 @@ function renderStackup(pane) {
       const kind=l.kind?.toLowerCase();
       const color=kind==='copper'?materialSwatches.Copper:kind==='dielectric'?materialSwatches.Laminate:
         /mask|coverlay/.test(kind)?materialSwatches['Solder mask']:'#8495b0';
-      return {name:l.name,description:[l.side,l.kind,l.material,l.group].filter(Boolean).join(' · '),color,
+      return {name:l.name,description:[l.side,l.kind,l.material,l.group,l.dk&&'Dk '+l.dk,l.gapBelow&&'Gap below '+length(l.gapBelow)].filter(Boolean).join(' · '),color,
         value:l.thickness>0?length(+l.thickness):l.copperWeight>0?n(l.copperWeight,3)+' oz/ft²':'—'};
     }),true));
   if(!rows.length||state.layers.some((l,i)=>l.manualAssignment&&(l.kind==='Copper'||state.step.layers[i].kind==='Copper'))) {

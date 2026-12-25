@@ -44,15 +44,16 @@ export function referenceGaps(s,probe) {
 }
 
 let kernel;
-function wasm() {
+export function signalKernel() {
+  if(kernel) return kernel;
   const bytes=Uint8Array.from(atob(signalBytes),c=>c.charCodeAt(0));
   const api=new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
-  return {screen:api.screen,data:new Float64Array(api.memory.buffer,api.buffer(),512*5)};
+  return kernel={capacitance:api.capacitance,screen:api.screen,data:new Float64Array(api.memory.buffer,api.buffer(),512*5)};
 }
 
 export function parallelRuns(segments) {
   const near=lookup(segments);
-  const {screen,data}=kernel??=wasm();
+  const {screen,data}=signalKernel();
   return (s,name,limit)=>{
     const [x,y]=s.a,[u,v]=s.b;
     const d=limit+s.w/2;
@@ -70,7 +71,7 @@ export function parallelRuns(segments) {
         const i=k*5,end=data[i+1];
         if(!end) continue;
         const start=data[i],other=rows[j+k];
-        hits.push({name:other.name,gap:data[i+2],length:end-start,i:s.i,
+        hits.push({start,end,name:other.name,gap:data[i+2],length:end-start,i:s.i,
           a:lerp(s.a,s.b,start/s.length),b:lerp(s.a,s.b,end/s.length),w:s.w,
           neighbor:{a:other.a,b:other.b,w:other.w}});
       }
