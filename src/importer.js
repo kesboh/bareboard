@@ -82,7 +82,7 @@ function importArtwork(entries,sourceName,hasPrimary) {
     copperCount:Number.isSafeInteger(declaredCopperCount)&&declaredCopperCount>0?declaredCopperCount:materialCopperCount||undefined,
     finish:manifest.GeneralSpecs?.Finish,
     rows:materials.filter(m=>typeof m?.Type==='string').map((m,i)=>({
-      name:m.Name||m.Type,kind:m.Type,material:m.Material,order:i+1,thickness:m.Thickness
+      name:m.Name||m.Type,kind:m.Type,material:m.Material,...(m.DielectricConstant>1?{dk:+m.DielectricConstant}:{}),order:i+1,thickness:m.Thickness
     })),
     rules:rules.filter(r=>r?.MinLineWidth>0).map(r=>({name:r.Layers||'All layers',width:r.MinLineWidth}))
   }:undefined;

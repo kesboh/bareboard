@@ -274,3 +274,12 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 }
 @media(max-width:490px){.view-controls{gap:5px}.segmented button{padding-inline:8px}}
 @media(max-height:500px){.minimap{display:none}.panel-heading{height:40px;min-height:40px}.tool-rail{gap:1px}.tool-rail .icon{height:26px;width:26px}}
+
+.signal-panel .signal-tabs{gap:3px}
+.signal-tabs .button{flex:1;justify-content:center}
+.signal-tabs [aria-pressed="true"]{color:var(--accent-text);border-color:var(--accent-border);background:var(--accent-dim)}
+.signal-metrics{display:grid;grid-template-columns:1.3fr 1fr .55fr;padding:9px 7px;background:var(--surface);color:var(--text-control);border-radius:5px}
+.signal-metrics strong{display:block;font:600 11px/1.7 var(--mono);color:var(--ink)}
+.signal-profile canvas{display:block;width:100%;cursor:crosshair}
+.signal-panel .tools-check{padding:4px}
+.signal-panel .section-title{margin-top:6px}

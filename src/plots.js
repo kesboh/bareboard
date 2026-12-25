@@ -63,12 +63,13 @@ export function offset(paths,delta,open=false,butt=false) {
   c.Execute(out,delta*scale);
   return out;
 }
-export function shapePaths(r) {
+export function shapePaths(r,{rawRegion=false}={}) {
   const {f,layer,parents}=r;
   if(f.ap?.features) return paintPaths(items(layer,f.ap.features,[f,...parents]));
   if(f.type==='text') return [];
   const g=contours(r,tolerance);
   const paths=g.paths.map(p=>p.map(integer));
+  if(rawRegion&&f.type==='region') return paths;
   if(g.radius) {
     const p=paths[0];
     if(!p?.length) return [];

@@ -1,3 +1,4 @@
+import {signalPanel} from './signal-panel.js';
 import {element,note,row,button,choice,field,number,toggle,result,list} from './controls.js';
 import {catalog,artworkOf,drillCsv,attachNets,electricalLayer} from './inspection.js';
 import {snapPoint,constrain,distance} from './measure.js';
@@ -6,7 +7,7 @@ import {saveBlob,exportCamera,exportPng} from './export.js';
 import {svg} from './icons.js';
 import {revisionPanel,sectionView} from './review.js';
 
-const entries=[['parts','Components','chip'],['nets','Nets','nets'],['drills','Drill table','holes'],
+const entries=[['parts','Components','chip'],['nets','Nets','nets'],['signals','Signal integrity','signal'],['drills','Drill table','holes'],
   ['checks','Manufacturing checks','check'],['section','Cross-section','section'],['revision','Compare revisions','revisions'],
   ['measure','Measurements','ruler'],['export','Export image','download']];
 const accent='#73efcf',palette=['#6ce0cc','#ffbe75','#92b7ff','#ed93de','#f8df76','#a7e883','#ff967d'];
@@ -17,6 +18,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   const pane=document.getElementById('tools-pane'),dialog=document.getElementById('dialog');
   const content=element('div','tool-content');
   let current='',index,netIndex,worker,tracer,overlay,first,mode='Auto',sectionStart,cutting=false;
+  let signalWorker,signalState={};
   let findings=null,revision={},dispose,sectionResult;
   const format=v=>state.units==='in'?(v/25.4).toFixed(4)+' in':size(v);
   const isGerber=()=>(state.step.format||state.board.format)==='Gerber';
@@ -82,6 +84,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   function cancel() {
     viewer.queue.releaseTrace();
     if(worker&&worker===tracer) {tracer=null;selection.cancelTrace();}
+    if(worker===signalWorker) signalWorker=null;
     worker?.terminate();worker=null;
     status.hidden=true;body.inert=false;
   }
@@ -104,7 +107,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   }
   function run(task,params,done,source='analysis-source') {
     cancel();
-    const tracing=task==='connectivity',reuse=tracing&&tracer;
+    const tracing=task==='connectivity',signal=task==='signal',reuse=tracing?tracer:signal&&signalWorker;
     (state.tab==='selection'?document.getElementById('selection-pane'):content).prepend(status);
     status.hidden=false;body.inert=true;
     const label=element('span',null,tracing?'Tracing copper…':'Working…');
@@ -113,13 +116,14 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     try {
       worker=reuse||makeWorker(source);
       if(tracing) tracer=worker;
+      if(signal) signalWorker=worker;
       const pending=worker;
       worker.onmessage=({data})=>{
         if(pending!==worker) return;
         if(tracing) viewer.queue.releaseTrace();
         if(data.progress) {label.textContent=data.progress;return;}
         if(data.error) return fail(data.error);
-        if(tracing) {
+        if(tracing||signal) {
           pending.onmessage=pending.onerror=null;
           worker=null;
         }
@@ -127,6 +131,11 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
       };
       worker.onerror=e=>{if(pending===worker) fail(e.message||'Analysis worker stopped.');};
       const request={...params,task};
+      if(signal&&!reuse) {
+        prepareNets();
+        request.layers=state.layers.filter(electricalLayer);
+        request.profile=viewer.profile;
+      }
       if(tracing&&!reuse) startTrace(request,()=>{
         pending.terminate();worker=tracer=null;
         run(task,params,done,source);
@@ -141,12 +150,14 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     leave();
     body.replaceChildren();redrawMeasures=null;
     tracer?.terminate();tracer=null;
+    signalState={};
     selection.reset();index=netIndex=findings=sectionResult=null;
     revision.output?.bitmaps?.forEach(b=>b.close());revision={};
     if(!keepDimensions) state.dimensions=[];
     current='';state.tool='select';
   }
   function leave() {
+    signalWorker?.terminate();signalWorker=null;
     cancel();dispose?.();dispose=null;clearOverlay();
     if(first) state.selection=null;
     state.snap=null;state.measure=[];first=sectionStart=null;cutting=false;
@@ -168,6 +179,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     if(id==='measure') measurePanel();
     if(id==='parts'||id==='nets') selection.browser(body,id);
     if(id==='drills') drillPanel();
+    if(id==='signals') signalPanel({body,state,run,highlight,clearOverlay,focus,initial,settings:signalState});
     if(id==='checks') checkPanel();
     if(id==='section') sectionPanel(initial);
     if(id==='revision') dispose=revisionPanel({body,state,viewer,run,revision,highlight,clearOverlay,focus,showToast});

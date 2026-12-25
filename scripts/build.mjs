@@ -42,7 +42,7 @@ const analysisSource=notices.map(s=>s.split('\n').map(line=>'// '+line.trimEnd()
 const inlineApp=safeCode(app),inlineWorker=safeCode(worker);
 const html=template
   .replace('<!doctype html>',()=> '<!doctype html>\n<!--\n'+license.trimEnd()+'\n-->')
-  .replace("script-src 'self' 'unsafe-inline';",()=> 'script-src '+hash(inlineApp)+';')
+  .replace("script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval';",()=> "script-src "+hash(inlineApp)+" 'wasm-unsafe-eval';")
   .replace('<link rel="stylesheet" href="./styles.css">',()=>'<style>\n'+css+'</style>')
   .replace('</body>',()=>'<script type="text/plain" id="analysis-source">'+safeCode(analysisSource).replace(/[ \t]+$/gm,'')+'</script>\n</body>')
   .replace('<script type="module" src="./main.js"></script>',()=>'<script type="text/plain" id="worker-source">'+inlineWorker+'</script>\n<script type="text/plain" id="render-worker-source">'+safeCode(renderWorker)+'</script>\n<script>'+inlineApp+'</script>');

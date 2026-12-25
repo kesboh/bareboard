@@ -236,6 +236,11 @@ function renderStackup(pane) {
   if(widths.length) params.push(['Narrowest drawn trace',length(Math.min(...widths.map(l=>l.width)))]);
   details(properties,params);
   pane.replaceChildren(node('h3','section-title','BOARD PARAMETERS'),properties);
+  if(copper.length) {
+    const edit=node('button','button secondary','Edit signal stackup');
+    edit.onclick=()=>tools.open('signals',{edit:true});
+    pane.append(edit);
+  }
   if(widths.length) {
     pane.append(node('p','inspection-note','Drawn widths come from positive copper strokes. Copper drawn as filled shapes is not measured.'));
     const byLayer=node('details','inspection-disclosure');

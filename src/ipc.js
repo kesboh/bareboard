@@ -56,6 +56,11 @@ export function parseIPC(source,name) {
   const unit=/inch/i.test(units)?25.4:/^mil$/i.test(units)?.0254:/micron/i.test(units)?.001:1;
   const scale=(node,key)=>Number(a(node,key,0))*unit;
   const stackups=children(cad,'Stackup');
+  const dielectricSpecs=new Map();
+  for(const spec of children(first(ecad,'CadHeader'),'Spec')) {
+    const dielectric=children(spec,'Dielectric').find(d=>a(d,'type')==='DIELECTRIC_CONSTANT');
+    if(dielectric) dielectricSpecs.set(a(spec,'name'),a(first(dielectric,'Property'),'value'));
+  }
   function stackupFor(step) {
     const ref=a(step,'stackupRef',a(first(step,'StackupRef'),'name'));
     const stack=ref?stackups.find(s=>a(s,'name')===ref):stackups.length===1?stackups[0]:undefined;
@@ -64,9 +69,14 @@ export function parseIPC(source,name) {
     const rows=(groups.length?groups:[stack]).flatMap(group=>
       children(group,'StackupLayer').map((row,index)=>{
         const name=a(row,'layerOrGroupRef',a(row,'layerRef'));
-        const def=definitions.get(name), fn=a(def,'layerFunction');
+        const attr=key=>a(children(row,'NonstandardAttribute').find(e=>a(e,'name')===key),'value');
+        const def=definitions.get(name), fn=a(def,'layerFunction')||attr('LAYER_TYPE');
+        const defined=children(row,'SpecRef').map(ref=>dielectricSpecs.get(a(ref,'id'))).find(Boolean);
+        const dk=Number(defined||attr('LAYER_DIELECTRIC_CONSTANT'));
         const classified=layerType(name,fn+','+a(def,'side'));
-        return {name,kind:/^diel/i.test(fn)?'Dielectric':classified.kind==='Other'?fn:classified.kind,
+        const kind=/^diel/i.test(fn)?'Dielectric':/^copper$/i.test(a(row,'materialType'))?'Copper':
+          classified.kind==='Other'?fn:classified.kind;
+        return {name,kind,...(dk>1&&Number.isFinite(dk)?{dk}:{}),
           side:classified.side,group:groups.length>1?a(group,'name'):undefined,
           thickness:scale(row,'thickness')||undefined,order:Number(a(row,'sequence',index+1))};
       }).sort((a,b)=>a.order-b.order)

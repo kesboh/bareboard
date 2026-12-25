@@ -4,7 +4,10 @@ import {circle, diagnostics, flash, label, layerType, rectangle, region, sheet, 
 function kv(source,key) {
   return new RegExp('^[ \\t]*'+key+'[ \\t]*=[ \\t]*([^\\r\\n]*)','im').exec(source)?.[1].trim();
 }
-const unitOf=(source,fallback=25.4)=>/^(MM|METRIC)$/i.test(kv(source,'UNITS')||'')?1:/^INCH$/i.test(kv(source,'UNITS')||'')?25.4:fallback;
+function unitOf(source,fallback=25.4) {
+  const unit=kv(source,'UNITS')||/^[ \t]*U[ \t]+(MM|INCH)[ \t]*$/im.exec(source)?.[1];
+  return /^(MM|METRIC)$/i.test(unit)?1:/^INCH$/i.test(unit)?25.4:fallback;
+}
 const num='([\\d.]+)';
 const sizePatterns = [
   [/^r([\d.]+)$/i, (v)=>circle(v[0])],

@@ -67,6 +67,10 @@ try {
   };
   await send('Runtime.enable');
   await until(()=>evaluate('document.querySelector("#board-title")?.textContent === "Atlas Controller" && document.querySelector("#minimap")'), 'Demo UI failed to load');
+  const probe = await readFile(new URL('./smoke-signals.js',import.meta.url),'utf8');
+  const signals = await send('Runtime.evaluate', {expression:probe,awaitPromise:true,returnByValue:true});
+  assert.ok(!signals.exceptionDetails,signals.result.description);
+  console.log('Signal analysis',signals.result.value);
   const {root} = await send('DOM.getDocument');
   const {nodeId} = await send('DOM.querySelector', {nodeId:root.nodeId, selector:'input[type=file]:not([webkitdirectory])'});
   assert.ok(nodeId, 'File input missing');

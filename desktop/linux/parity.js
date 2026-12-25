@@ -33,6 +33,7 @@
   run['hide-all']();check('hide',state.layers.every(l=>!l.visible));
   run['show-all']();check('show',state.layers.every(l=>l.visible));
   run.help();check('help',$('dialog').open);run.close();
+  audit.signals=await __SIGNAL_PROBE__;
   let revision;
   for(const [name,b64] of __FILES__){
     const old=state.board, file=new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],name);

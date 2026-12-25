@@ -1,3 +1,4 @@
+import {signalIndex} from './signals.js';
 import {connectivityIndex,checkBoard,section,comparePlots} from './analysis.js';
 import {Artwork} from './artwork.js';
 import {materialInverted} from './materials.js';
@@ -59,7 +60,11 @@ function measurable(r) {
   return placedItem(asRegion(shapePaths(r)),{});
 }
 globalThis.ClipperLib.Error=message=>{throw Error(message);};
-let connectivity;
+let connectivity,signals;
+function signal(data,progress) {
+  signals??=signalIndex(data,progress);
+  return signals(data.query);
+}
 function trace(data,progress) {
   connectivity??=connectivityIndex(data,progress);
   return data.query.list?connectivity.list():connectivity.select(data.query);
@@ -77,7 +82,7 @@ self.onmessage=({data})=>{
     return;
   }
   try {
-    const run={connectivity:trace,checks:checkBoard,section,geometry:comparePlots,raster,
+    const run={signal,connectivity:trace,checks:checkBoard,section,geometry:comparePlots,raster,
       minimum:({first,second})=>minimumPair(measurable(first),measurable(second))};
     const result=run[data.task](data,progress=>self.postMessage({progress}));
     if(data.a?.kind==='Drill'&&data.b?.kind==='Drill') {

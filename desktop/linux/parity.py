@@ -20,6 +20,7 @@ for name in ['Gerber/x3-stickhub.zip','ODB++/kicad-ir-thermometer.tgz','IPC-2581
     path = root / 'examples' / name
     inputs.append([path.name, base64.b64encode(path.read_bytes()).decode()])
 script = (compare.here/'parity.js').read_text().replace('__FILES__',json.dumps(inputs))
+script = script.replace('__SIGNAL_PROBE__',(root/'scripts/smoke-signals.js').read_text())
 results = []
 for engine, path in [('chromium', args.windows_html), ('webkit', None)]:
     data = compare.run(engine, script, desktop=args.desktop, timeout=120, viewer_path=path)['audit']

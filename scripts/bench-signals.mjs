@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {basename} from 'node:path';
+import Clip from 'clipper-lib';
+import {importBoard} from '../src/importer.js';
+import {attachNets} from '../src/inspection.js';
+import {channelKey,signalStack} from '../src/signal-stack.js';
+import {demo} from '../src/demo.js';
+
+globalThis.ClipperLib=Clip;
+const {signalIndex}=await import('../src/signals.js');
+const [path,name='GPIO_02']=process.argv.slice(2);
+const board=path?await importBoard([new File([await readFile(path)],basename(path))]):demo;
+attachNets(board.boards);
+const step=board.boards.find(s=>s.name===board.initial);
+const stack=signalStack(step.layers,step.stackup);
+const start=performance.now(),run=signalIndex(step),indexed=performance.now();
+const group=run({}).names.filter(n=>channelKey(n)===channelKey(name));
+const query={name,group,stack};
+const first=performance.now(),result=run(query),end=performance.now();
+assert.ok(!result.error,result.error);
+assert.ok(!result.unavailable,'WebAssembly screening unavailable');
+const times=[];
+for(let i=0;i<7;i++) {
+  const t=performance.now();
+  const next=run(query);
+  times.push(performance.now()-t);
+  assert.deepEqual(next,result);
+}
+console.log({name,planarMm:result.planar,vias:result.vias,group:group.length,
+  resolved:result.group.filter(r=>!r.error).length,neighbors:result.hits.length,
+  indexMs:indexed-start,firstMs:end-first,medianRepeatMs:times.sort((a,b)=>a-b)[3]});

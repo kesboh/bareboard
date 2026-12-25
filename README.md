@@ -4,6 +4,8 @@ Bareboard is an offline PCB manufacturing file viewer for **Windows and Linux**.
 
 You can also [open the standalone HTML viewer](#use-bareboard-in-a-browser) in a browser without installing the desktop app.
 
+**1.1 development build** · Open the [standalone viewer](dist/index.html) from this branch or rebuild the desktop app to try [Signal integrity](#signal-integrity). The packaged downloads below are the 1.0 release.
+
 ## Download Bareboard 1.0
 
 | Platform | Download | Also available |
@@ -77,6 +79,22 @@ Open **Tools** in the inspector. Analysis uses the current board step, including
 
 Polygon analysis runs on demand in a separate worker and can be cancelled. Curves and compound geometry are approximated for analysis. The viewer and PNG export render from the original artwork. The viewer includes Clipper and JSBN. See the [Boost license](LICENSE-Boost.txt) and [JSBN notice](LICENSE-JSBN.txt).
 
+## Signal integrity
+
+Choose **Tools → Signal integrity** or **Analyse signal** from a selected net. Click the signal name to search. On the Atlas demo try `GPIO_02`. Results use all copper layers, including hidden ones. The tool keeps its index in a cancellable worker while the panel is open.
+
+- **Route** shows centreline length, estimated via travel, propagation delay and a single-ended impedance profile. Hover over the profile to locate a section. Click a section to zoom in. On branches, choose **From** and **To**. A coordinate labelled **Trace end** has no matching named pin.
+- **Skew** suggests groups from names such as `CLK_P1` and `CLK_N1`. Use **Edit group** to compare up to 128 paths and select a timing reference. Spread is the maximum minus minimum estimated delay among resolved routes. Pair skew is the absolute difference within an inferred pair. Pair-to-pair spread uses the mean delay of each pair. Check inferred names and unresolved routes before interpreting the results.
+- **Risks** lists the longest individual near-parallel overlap per named neighbour on the same layer, within 5° and the chosen edge clearance. Click a finding to see both conductors. A nearby pair mate may be intentional. Reference gaps mark missing copper in centreline samples on adjacent layers, normally spaced at most 0.1 mm apart, up to 4,096 samples per section. Narrow gaps can be missed. Copper coverage alone cannot verify a continuous ground return.
+
+### Check the physical assumptions
+
+Open **Stackup → Edit signal stackup** to check copper thickness, dielectric gaps in µm and relative permittivity (Dk). The editor distinguishes imported, assumed and edited values. Defaults use 35 µm copper, Dk 4.2 and equal spacing from the reported board thickness or 1.6 mm. Copper weight, when available, gives an approximate foil thickness. These settings, channel groups and endpoints stay in memory until the board, step or layer assignments change. They leave the original export untouched.
+
+Use exports with **named trace strokes**. ODB++ EDA records, IPC-2581 sets and Gerber net attributes can supply these names. Test points, pads or pours alone cannot reconstruct a centreline. Routing follows matching draw endpoints, T-junctions and plated contacts within the drill span. Unspecified spans may be assumed through. Curves are approximated. The graph skips clearance draws, filled areas and complex apertures. It cannot verify final connectivity after copper clearances or bridge series components. Loops and disconnected paths can prevent a measurement.
+
+The estimates assume outer-layer microstrip or centred inner-layer stripline with solid adjacent references. The tool checks reference coverage separately. Electrical estimates exclude coupling, pad and via discontinuities, mask, losses, package delays and driver behaviour. Via travel uses foil centre distances and dielectric Dk. Treat the results as layout screening. Use a validated simulation or measurement for sign-off.
+
 ## Build from source
 
 On pushes to `main` and `linux-dev`, [GitHub Actions](https://github.com/kesboh/bareboard/actions/workflows/ci.yml) builds both desktop packages after the tests pass. Each package is available as a separate workflow artifact.
@@ -91,6 +109,18 @@ npm run build
 ```
 
 Open the rebuilt `dist/index.html` in a browser, or run `npm start` to serve it on `http://127.0.0.1:4173`.
+
+### Signal screening kernel
+
+The offline analysis worker embeds a small Rust/WebAssembly kernel for parallel-run screening. Both desktop apps and the standalone viewer use the same generated [module](src/signals-wasm.js). Ordinary builds need only Node.js and the existing dependencies. If WebAssembly is disabled, the panel reports that parallel screening was skipped.
+
+After changing [rust/signals.rs](rust/signals.rs), regenerate the module from the repository root. The checked-in version was built with Rust 1.90.0. Commit the generated module and rebuilt HTML together.
+
+```sh
+rustup target add wasm32-unknown-unknown
+npm run build:signals
+npm test
+```
 
 ### Windows build
 
@@ -121,6 +151,8 @@ For a distributable bundle, follow the [Flatpak build instructions](desktop/flat
 ## Tests and benchmarks
 
 Run `npm ci` once to install the polygon library and test-only Canvas implementation, then `npm test` to build and test the viewer. Commit the regenerated `dist/index.html` with source changes that affect the build. CI rebuilds it and checks that it matches the committed file.
+
+Run `node scripts/bench-signals.mjs` on the demo, or pass a board and a signal name, for example `node scripts/bench-signals.mjs examples/ODB++/allegro-parallella-meta-carrier.zip CLK_P1`. It times indexing, the first route and group analysis, and the median of seven repeated checks, excluding import, worker messaging and rendering. The desktop parity harness and Windows smoke test share [the same signal controls probe](scripts/smoke-signals.js).
 
 Run `node scripts/bench-connectivity.mjs` for median timings over three runs on synthetic two-layer pad arrays. It measures the first pick, repeat picks and total time through listing all islands in the analysis engine. It excludes file import, worker messaging and the UI.
 
