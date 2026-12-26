@@ -27,6 +27,6 @@ for(let i=0;i<7;i++) {
   times.push(performance.now()-t);
   assert.deepEqual({...next,stats:result.stats},result);
 }
-console.log({name,planarMm:result.planar,vias:result.vias,group:group.length,
+console.log({name,planarMm:result.net.planar,vias:result.net.vias,group:group.length,
   fieldModes:result.stats.solves,resolved:result.group.filter(r=>!r.error).length,neighbors:result.hits.length,
   indexMs:indexed-start,firstMs:end-first,medianRepeatMs:times.sort((a,b)=>a-b)[3]});

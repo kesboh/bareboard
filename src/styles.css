@@ -306,8 +306,9 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 .stack-band small{display:block;color:var(--text-secondary);font-size:10px}
 .stack-band .assignment-field{min-width:0;gap:1px;text-align:center}
 .stack-band .assignment-field input{min-height:27px;padding:3px 4px;font:12px var(--mono);background:var(--canvas);scroll-margin-top:96px}
-.signal-panel .signal-name{display:block;flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;font-size:13px;padding-left:0}
-.signal-panel .signal-name:hover{text-decoration:underline}
+.signal-panel .signal-back{display:block;flex:1;text-align:left;padding:2px 0;color:var(--accent-text)}
+.signal-back .signal-name{display:block;overflow:hidden;text-overflow:ellipsis;font-size:13px;color:var(--ink)}
+.signal-panel .signal-back:hover span{text-decoration:underline}
 .signal-panel .signal-tabs{border-bottom:1px solid var(--border)}
 .signal-tabs .button{flex:1;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);font-size:12px}
 .signal-tabs .button:hover{background:var(--surface)}

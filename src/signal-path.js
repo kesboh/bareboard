@@ -13,7 +13,7 @@ const pointBox=([x,y])=>[x-.001,y-.001,x+.001,y+.001];
 // a poured region, ambiguous crossing or unplated drill.
 export function pathGraph(net,copper,holes) {
   const {segments,pads}=net;
-  const nodes=new Map(),edges=new Set(),contacts=new Set();
+  const nodes=new Map(),edges=new Set(),contacts=new Set(),spans=[];
   function node(i,p) {
     const id=key(i,p);
     if(!nodes.has(id)) nodes.set(id,{id,i,p,links:[]});
@@ -24,7 +24,9 @@ export function pathGraph(net,copper,holes) {
     const id=[a.id,b.id].sort().join('|');
     if(edges.has(id)) return;
     edges.add(id);
-    a.links.push({to:b,w});b.links.push({to:a,w});
+    const edge=spans.length;
+    spans.push({i:a.i,to:b.i,a:a.p,b:b.p,w});
+    a.links.push({to:b,edge});b.links.push({to:a,edge});
   }
   for(const {i,a,b} of segments) {node(i,a);node(i,b);}
   // Split at a branch that ends on an interior point of a straight draw.
@@ -60,42 +62,49 @@ export function pathGraph(net,copper,holes) {
     id:n.id,label:(n.pin||'Trace end')+' · '+copper[n.i].name+' · '+n.p.map(v=>+v.toFixed(3)).join(', ')
   }));
   function route(ids) {
-    const [a,b]=(ids||ends.map(e=>e.id)).map(id=>nodes.get(id));
     if(!ids&&ends.length!==2) return {error:ends.length<2?'No open route':'Choose endpoints'};
+    const [a,b]=(ids||ends.map(e=>e.id)).map(id=>nodes.get(id));
     if(!a||!b||a===b) return {error:'Choose two different endpoints'};
     const seen=new Map([[a,null]]);
     let loop=false;
-    for(const [n,prev] of seen) for(const {to,w} of n.links) {
+    for(const [n,prev] of seen) for(const {to,edge} of n.links) {
       if(to===prev?.from) continue;
       if(seen.has(to)) loop=true;
-      else seen.set(to,{from:n,w});
+      else seen.set(to,{from:n,edge});
     }
     if(!seen.has(b)) return {error:'No continuous centreline between these endpoints'};
     if(loop) return {error:'Multiple paths or a loop in this route'};
     if(!ids&&seen.size!==nodes.size) return {error:'Disconnected draws. Choose endpoints'};
     const path=[];
     for(let n=b;n!==a;) {
-      const {from,w}=seen.get(n);
-      path.push({i:from.i,to:n.i,a:from.p,b:n.p,w});
+      const {from,edge}=seen.get(n);
+      path.push({i:from.i,to:n.i,a:from.p,b:n.p,w:spans[edge].w,edge});
       n=from;
     }
-    return {path:path.reverse(),assumed};
+    return {path:path.reverse()};
   }
-  return {ends,route};
+  return {ends,route,spans,assumed};
 }
 
-export function measurePath(route,stack,solve) {
-  if(route.error) return route;
-  let planar=0,vertical=0,delay=0,vias=0;
-  const sections=route.path.map(s=>{
-    if(!s.w) {
-      const via=viaDelay(stack,s.i,s.to);
-      vertical+=via.length;delay+=via.delay;vias++;
-      return {...s,...via};
-    }
+export function measureSections(spans,stack,solve) {
+  return spans.map(s=>{
+    if(!s.w) return {...s,...viaDelay(stack,s.i,s.to)};
     const model=solve(stack,s.i,s.w),length=distance(s.a,s.b);
-    delay+=length*model.ps;planar+=length;
     return {...s,...model,length,delay:Number.isFinite(model.ps)?length*model.ps:null};
   });
-  return {sections,assumed:route.assumed,planar,vertical,vias,length:planar+vertical,delay:Number.isFinite(delay)?delay:null};
+}
+
+export function dimensions(sections) {
+  let planar=0,vertical=0,vias=0;
+  for(const s of sections) {
+    if(s.w) planar+=s.length;
+    else {vertical+=s.length;vias++;}
+  }
+  return {planar,vertical,vias,length:planar+vertical};
+}
+
+// Timing is meaningful only along one continuous, ordered path.
+export function pathTiming(sections) {
+  const delay=sections.every(s=>s.delay!=null)?sections.reduce((t,s)=>t+s.delay,0):null;
+  return {...dimensions(sections),delay};
 }

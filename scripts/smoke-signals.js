@@ -88,6 +88,49 @@
   if(saved.valueAsNumber!==3||!saved.parentElement.textContent.includes('Edited'))
     throw Error('Missing edited dielectric Dk');
   click('Cancel');
+  // GPIO_25 has two disconnected runs. Both belong on the map, but only
+  // the chosen run can contribute to the profile and propagation delay.
+  click('Browse nets');
+  const filter=await wait('.signal-panel input[type=search]');
+  filter.value='GPIO_25';filter.dispatchEvent(new Event('input'));
+  filter.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
+  const overview=(await wait('.signal-metrics')).textContent;
+  const allSections=()=>[...document.querySelectorAll('.signal-section')];
+  const range=()=>document.querySelector('.signal-range').textContent;
+  const fullRange=range();
+  if(!overview.includes('Endpoints4')||document.querySelector('.signal-profile')||
+    allSections().length!==7||allSections().some(s=>!s.querySelector('b').textContent.includes('Ω')))
+    throw Error('Incomplete whole-net overview');
+  document.querySelector('.signal-ends summary').click();
+  await wait('.signal-ends select');
+  document.querySelectorAll('.signal-ends select')[1].selectedIndex=2;
+  click('Trace selected path');
+  await wait('.signal-ends .inspection-note');
+  if(document.querySelector('.signal-profile')||range()!==fullRange||allSections().length!==7)
+    throw Error('Invalid endpoint pair hid local impedance');
+  document.querySelectorAll('.signal-ends select')[1].selectedIndex=1;
+  click('Trace selected path');
+  await wait('.signal-profile');
+  if(!document.querySelector('.signal-metrics').textContent.includes('Delay')||range()!==fullRange||
+    allSections().filter(s=>s.textContent.includes('Off path')).length!==3)
+    throw Error('Path selection changed the net map');
+  const checkNet=()=>{
+    if(document.querySelector('#selection-pane').hidden||document.querySelector('.signal-mode')||
+      document.querySelector('#selection-details .board-card h3')?.textContent!=='GPIO_25')
+      throw Error('Expected to return to the active net selection');
+    const analyse=[...document.querySelectorAll('#selection-details button')].find(b=>b.textContent.startsWith('Analyse signal'));
+    analyse.click();
+  };
+  document.querySelector('.signal-back').click();
+  checkNet();
+  await wait('.signal-profile');
+  document.querySelector('[data-action="selection-tab"]').click();
+  checkNet();
+  await wait('.signal-profile');
+  click('Clear path');
+  await wait('.signal-ends:first-child');
+  if(document.querySelector('.signal-profile')||document.querySelector('.signal-metrics').textContent!==overview)
+    throw Error('Clearing a path did not restore the whole net');
   document.querySelector('[data-action="tools-tab"]').click();
   if(document.querySelector('.signal-profile,.signal-mode')) throw Error('Signal overlay still active');
   return {before,after,impedance,overlap:hits.textContent};

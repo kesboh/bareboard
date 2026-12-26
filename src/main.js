@@ -728,7 +728,7 @@ const run={
   export:tools.exportDialog,
   'board-tab':()=>switchTab('board'),
   'stackup-tab':()=>switchTab('stackup'),
-  'selection-tab':()=>tools.selection.activate(),
+  'selection-tab':tools.showSelection,
   fit:()=>{viewer.fit();refreshStatus();},
   grid:()=>{state.grid=!state.grid;refreshTool();viewer.schedule();},
   'zoom-in':()=>{viewer.zoom(1.28);refreshStatus();},'zoom-out':()=>{viewer.zoom(1/1.28);refreshStatus();},

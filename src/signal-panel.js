@@ -103,30 +103,46 @@ function assumptions(stack,step,out,edit) {
   if(fallback.length) details.append(note('Sections marked “Formula fallback” assume centred stripline for inner traces and omit solder mask and coupling.'));
   if(out.assumed) el.append(note('Unspecified drill spans assumed through.'));
   if(out.mate) details.append(note('Inferred mate '+out.mate+'. Differential values require equal-width parallel runs within 1 mm.'));
-  if(out.sections) details.append(note(mm(out.planar)+' planar + '+mm(out.vertical)+' vertical. Sampled gaps do not adjust impedance.'));
+  if(out.net) details.append(note('Entire net · '+mm(out.net.planar)+' planar + '+mm(out.net.vertical)+' vertical. Sampled gaps do not adjust impedance.'));
   el.append(row(details,link('Edit stackup',edit)));
   return el;
 }
 
 function endpoints(out,settings,analyse) {
-  const opts=out.ends.map(e=>[e.id,e.label]),ids=settings.paths.get(settings.name)||opts.map(e=>e[0]);
-  const a=choice(opts,ids[0]),b=choice(opts,ids[1]);
-  const names=[a,b].map((e,i)=>{
-    const pin=e.selectedOptions[0].textContent.split(' · ')[0];
+  const {ends,pathCount,pathError}=out;
+  if(ends.length<2) return {el:note('No endpoint pair for path measurements.')};
+  const ids=settings.paths.get(settings.name);
+  const names=pathCount>0&&[0,1].map(i=>{
+    const end=ids?ends.find(e=>e.id===ids[i]):ends[i];
+    const pin=end.label.split(' · ')[0];
     return pin==='Trace end'||pin.length>18?(i?'End':'Start'):pin;
   });
   const el=element('details','signal-ends');
-  el.open=!!out.error;
-  const change=()=>{
-    settings.paths.set(settings.name,[a.value,b.value]);analyse(true);
-  };
-  const apply=button('Trace selected path',change,'secondary');
-  a.onchange=b.onchange=e=>{
-    if(opts.length===2&&a.value===b.value) (e.target===a?b:a).selectedIndex=1-e.target.selectedIndex;
-    apply.disabled=a.value===b.value;
-  };
-  el.append(element('summary',null,names.join(' → ')+' · Endpoints'),field('From',a),field('To',b),apply);
-  return {el,names};
+  const summary=names?names.join(' → ')+' · Endpoints':'Choose endpoints for delay and profile';
+  el.append(element('summary',null,summary));
+  function update(pair) {
+    const paths=new Map(settings.paths);
+    if(pair) paths.set(settings.name,pair);
+    else paths.delete(settings.name);
+    analyse(false,{paths});
+  }
+  // Large fan-out nets only need the two option lists when measuring a path.
+  function populate() {
+    if(!el.open||el.childElementCount>1) return;
+    const opts=ends.map(e=>[e.id,e.label]);
+    const a=choice(opts,ids?.[0]??opts[0][0]),b=choice(opts,ids?.[1]??opts[1][0]);
+    const apply=button('Trace selected path',()=>update([a.value,b.value]),'secondary');
+    a.onchange=b.onchange=e=>{
+      if(opts.length===2&&a.value===b.value) (e.target===a?b:a).selectedIndex=1-e.target.selectedIndex;
+      apply.disabled=a.value===b.value;
+    };
+    el.append(field('From',a),field('To',b),apply);
+    if(pathError&&ids) el.append(note(pathError+'. Choose a different pair.'));
+  }
+  el.ontoggle=populate;
+  el.open=!!(ids&&pathError);
+  const clear=ids&&(ends.length>2||pathCount<out.sections.length)?link('Clear path',()=>update()):null;
+  return {el,names,clear};
 }
 
 export function signalPanel({body,state,settings,initial,viewer,selection,run,focus,highlight,clearOverlay}) {
@@ -141,7 +157,7 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
   if(!settings.stack.length) {panel.append(note('Assign copper layers to inspect signals.'));return;}
   const workspace=panel.closest('.workspace');
   workspace.classList.add('signal-mode');
-  let names,available,view,last,back,editing=false;
+  let names,available,view,last,back,editing=false,activeNet=initial?.name;
   panel.onkeydown=e=>{
     if(e.key==='Escape'&&back) {e.preventDefault();e.stopPropagation();back();}
   };
@@ -149,7 +165,7 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
     view?.dispose?.();view=null;back=null;editing=false;clearOverlay();scroll();
   }
   function idle(hit) {
-    reset();last=null;settings.page='Route';
+    reset();last=null;activeNet=null;settings.page='Route';
     panel.replaceChildren(title('NET'),note('Click a pad, via or trace to inspect its net.'),
       link('Browse nets',browse),link('Edit stackup',edit));
     if(hit?.layer.kind==='Copper') panel.append(note('This copper has no net name. Signal analysis needs named trace strokes.'),
@@ -230,14 +246,14 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
     search.oninput=filter;panel.replaceChildren(nav,rows);filter();search.focus();
   }
   function analyse(fit=false,changes={}) {
-    const {name,stack,group,limit}={...settings,...changes};
+    const {name,stack,group,limit,paths}={...settings,...changes};
     if(!available.has(name)) return render(last);
     // Keep the current result visible until the next net is ready.
     if(!view) {
       reset();
       panel.replaceChildren(button('Analyse '+name,()=>analyse(fit,changes)));
     }
-    run('signal',{query:{name,stack,group,limit,paths:Object.fromEntries(settings.paths)}},out=>{
+    run('signal',{query:{name,stack,group,limit,paths:Object.fromEntries(paths)}},out=>{
       // A cancelled request must leave the current route and its controls in sync.
       Object.assign(settings,changes);
       render(out,fit);
@@ -246,6 +262,7 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
   function render(out,fitOnOpen=false) {
     reset();last=out;
     const {stack,name,page}=settings;
+    activeNet=name;
     const redraw=()=>render(out);
     const show=tab=>{settings.page=tab;render(out,true);};
     const target=element('div','tool-body');
@@ -255,9 +272,11 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
       b.setAttribute('aria-pressed',String(page===tab));return b;
     }));
     tabs.classList.add('signal-tabs');
-    const current=button(name,()=>selection.choose('net',name),'signal-name');
-    current.title='Inspect net '+name;current.setAttribute('aria-label',current.title);
-    const fitButton=link(page==='Skew'?'Fit group':'Fit route',()=>view?.fit());
+    const current=button('',()=>selection.choose('net',name),'signal-back');
+    current.append(element('span',null,'‹ Back to net'),element('strong','signal-name',name));
+    current.title='Back to net '+name;current.setAttribute('aria-label',current.title);
+    const whole=out.pathCount>0&&out.pathCount===out.sections.length;
+    const fitButton=link(page==='Skew'?'Fit group':whole?'Fit route':'Fit net',()=>view?.fit());
     nav.append(row(current,fitButton,link('Browse nets',browse)));
     if(out.group) nav.append(tabs);
     panel.replaceChildren(nav,target);
@@ -267,11 +286,9 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
       fitButton.disabled=!view.canFit;
       target.append(model);
     } else if(out.error) {
-      fitButton.textContent='Fit net';
       view={fit:()=>selection.previewNet(name,true)};
       if(!fitOnOpen) selection.previewNet(name,false);
-      target.append(note(out.error.replace(/\.$/,'')+'. Only connected, unambiguous drawn paths can be measured.'));
-      if(out.ends?.length>=2) target.append(endpoints(out,settings,analyse).el);
+      target.append(note(out.error));
       target.append(model);
     } else if(page==='Risks') {
       const fit=()=>focus(boardBounds([{features:out.sections.map(ink)}]),2,true);
@@ -280,9 +297,13 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
     } else {
       const ends=endpoints(out,settings,analyse);
       const metrics=element('div','signal-metrics');
-      for(const [key,value] of [['Length',mm(out.length)],['Delay',ps(out.delay)],['Vias',out.vias]]) {
+      const values=out.pathCount?
+        [[whole?'Length':'Path length',mm(out.length)],['Delay',ps(out.delay)],['Vias',out.vias]]:
+        [['Trace length',mm(out.net.planar)],['Endpoints',out.ends.length],['Vias',out.net.vias]];
+      for(const [key,value] of values) {
         const el=element('div',null,key);el.append(element('strong',null,value));metrics.append(el);
       }
+      if(ends.clear) target.append(row(element('strong',null,out.pathCount?'Selected path':'Entire net'),ends.clear));
       target.append(ends.el,metrics);
       const mate=out.group.find(g=>g.name===out.mate&&g.delay!=null);
       if(out.mate) target.append(row(link('↔ '+out.mate,()=>select(out.mate,true)),
@@ -300,6 +321,7 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
   else if(initial?.name) select(initial.name);
   else idle();
   return {
+    get net(){return activeNet;},
     clicked(hit,p) {
       if(editing) return;
       const name=hit?.info.net;

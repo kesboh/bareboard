@@ -411,6 +411,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   }
   content.append(status,body);pane.append(content);
   return {open,reset,leave,pointer,clicked,featureActions,exportDialog,selection,
+    showSelection(){if(signals?.net) selection.choose('net',signals.net);else selection.activate();},
     stopTrace(){if(worker&&worker===tracer) cancel();},
     pick(p){prepareNets();selection.pick(p);},
     cancelPoint(){if(signals&&!worker) return signals.escape();state.snap=null;first=sectionStart=null;cutting=false;if(state.tab==='tools') {cancel();clearOverlay();}else selection.clear();},

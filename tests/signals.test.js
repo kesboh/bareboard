@@ -54,15 +54,73 @@ test('pair and bus suggestions preserve lane numbers and polarity',()=>{
   assert.equal(pairName('OPEN'),undefined);
 });
 
-test('branched draws require explicit endpoints, and a side stub adds no delay',()=>{
-  const layers=[copper([line([0,0],[10,0]),line([5,0],[5,5]),flash(0,0,circle(1),{component:'U1',pin:'2',net:'CLK_P1'})]),plane()];
-  const out=query(layers);
-  assert.match(out.error,/endpoints/);assert.equal(out.ends.length,3);
+test('the full net includes stubs once while timing and skew follow only the chosen path',()=>{
+  const layers=[copper([line([0,0],[10,0]),line([5,0],[5,5],'CLK_P1',.4),
+    line([5,5],[5,0],'CLK_P1',.4),flash(0,0,circle(1),{component:'U1',pin:'2',net:'CLK_P1'}),
+    line([5.4,0],[5.4,5],'OTHER')]),plane()];
+  const group=['CLK_P1'];
+  const out=query(layers,{group});
+  assert.equal(out.error,undefined);assert.equal(out.ends.length,3);
   assert.match(out.ends[0].label,/U1.2/);
-  const {planar,sections}=query(layers,{paths:{CLK_P1:out.ends.slice(0,2).map(e=>e.id)}});
-  assert.equal(planar,10);assert.equal(sections.length,2);
-  assert.ok(query([copper([line([0,0],[1,0]),line([2,0],[3,0])])]).error);
-  assert.ok(query([copper([line([0,0],[1,0]),line([1,0],[1,1]),line([1,1],[0,0])])]).error);
+  assert.equal(out.sections.length,3);
+  assert.equal(out.net.planar,15);assert.equal(out.pathCount,0);assert.equal(out.delay,null);
+  assert.equal(out.stats.solves,2);
+  assert.ok(out.sections.every(s=>s.method==='field'&&s.z>0));
+  assert.ok(out.sections[2].z<out.sections[0].z);
+  assert.match(out.group[0].error,/endpoints/);assert.equal(out.group[0].path,undefined);
+  const [a,b,c]=out.ends.map(e=>e.id);
+  const selected=query(layers,{group,paths:{CLK_P1:[b,a]}});
+  assert.equal(selected.planar,10);assert.equal(selected.pathCount,2);
+  assert.equal(selected.sections.length,3);assert.deepEqual(selected.net,out.net);
+  assert.deepEqual(selected.group[0].path,[[10,0],[5,0],[0,0]]);
+  close(selected.delay,selected.sections[0].ps*10);
+  assert.equal(selected.group[0].delay,selected.delay);
+  assert.equal(selected.hits[0].name,'OTHER');assert.equal(selected.gaps.length,3);
+  const side=query(layers,{group,paths:{CLK_P1:[c,b]}});
+  assert.deepEqual(side.group[0].path,[[5,5],[5,0],[10,0]]);
+  assert.deepEqual(side.net,out.net);
+});
+
+test('disconnected draws, invalid choices and loops keep local impedance without invented timing',()=>{
+  const layers=[copper([line([0,0],[1,0]),line([2,0],[3,0])]),plane()];
+  const initial=query(layers);
+  const [a,b,c]=initial.ends.map(e=>e.id);
+  for(const out of [initial,query(layers,{paths:{CLK_P1:[a,c]}}),query(layers,{paths:{CLK_P1:[a,a]}}),
+    query([copper([line([0,0],[1,0]),line([1,0],[1,1]),line([1,1],[0,0])]),plane()])]) {
+    assert.equal(out.error,undefined);
+    assert.ok(out.pathError);assert.equal(out.pathCount,0);assert.equal(out.delay,null);
+    assert.ok(out.sections.length>=2&&out.sections.every(s=>s.z>0));
+  }
+  const path=query(layers,{paths:{CLK_P1:[a,b]}});
+  assert.equal(path.length,1);assert.equal(path.net.planar,2);assert.ok(path.delay>0);
+});
+
+test('choosing a path does not change the solver budget for the net',()=>{
+  const traces=Array.from({length:97},(_,i)=>line([i,0],[i+1,0],'CLK_P1',.1+i*.001));
+  traces.push(line([96,0],[96,1]));
+  const layers=[copper(traces),plane()];
+  const run=signalIndex({layers}),opts={name:'CLK_P1',stack:signalStack(layers),limit:0};
+  const net=run(opts);
+  const reverse=run({...opts,paths:{CLK_P1:net.ends.slice(0,2).map(e=>e.id).reverse()}});
+  assert.equal(net.sections[96].method,'formula');
+  assert.equal(reverse.sections[0].method,'formula');
+  assert.equal(reverse.stats.solves,0);
+  assert.equal(reverse.pathCount,97);
+  assert.deepEqual(reverse.sections.slice(0,97).map(s=>s.z).reverse(),net.sections.slice(0,97).map(s=>s.z));
+});
+
+test('pair splits preserve the path boundary and include the other branches of both nets',()=>{
+  const layers=[copper([line([0,0],[10,0]),line([5,0],[5,5]),
+    line([1,.3],[3,.3],'CLK_N1'),line([5.3,0],[5.3,5],'CLK_N1')]),plane()];
+  const all=query(layers);
+  assert.equal(all.sections.filter(s=>s.pair).length,2);assert.equal(all.pathCount,0);
+  assert.equal(all.matePath.length,2);
+  const out=query(layers,{paths:{CLK_P1:all.ends.slice(0,2).map(e=>e.id)}});
+  assert.equal(out.pathCount,4);
+  assert.deepEqual(out.sections.map(s=>s.length),[1,2,2,5,5]);
+  assert.equal(out.sections.filter(s=>s.pair).length,2);
+  assert.ok(out.sections.at(-1).pair);
+  close(out.delay,out.sections.slice(0,out.pathCount).reduce((t,s)=>t+s.delay,0));
 });
 
 test('within-span plated vias contribute length and delay, non-plated and blind holes cannot bridge',()=>{
@@ -72,8 +130,8 @@ test('within-span plated vias contribute length and delay, non-plated and blind 
   assert.equal(path.planar,7);assert.equal(path.vias,1);close(path.vertical,1.565);
   close(path.length,8.565);
   assert.ok(path.delay>path.planar*3.34);
-  drill.span='Top';assert.ok(query(layers).error);
-  drill.span='Through';drill.features[0].plating='Non-plated';assert.ok(query(layers).error);
+  drill.span='Top';assert.equal(query(layers).pathCount,0);
+  drill.span='Through';drill.features[0].plating='Non-plated';assert.equal(query(layers).pathCount,0);
 });
 
 test('arc lengths, transforms, clear draws and single-layer estimates',()=>{
