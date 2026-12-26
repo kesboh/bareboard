@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import Clip from 'clipper-lib';
 import {parseODB} from '../src/odb.js';
 import {signalStack,usedStackInputs} from '../src/signal-stack.js';
-import {impedanceScale,impedanceSummary,sectionAt} from '../src/signal-map.js';
+import {impedanceScale,impedanceSummary} from '../src/signal-map.js';
 import {sheet,stroke} from '../src/model.js';
 
 globalThis.ClipperLib=Clip;
@@ -186,10 +186,13 @@ test('impedance summaries count measured distance and locate the largest excursi
   assert.equal(empty.measured,0);assert.equal(empty.worst,-1);assert.equal(empty.range,'Unavailable');
 });
 
-test('profile pointer resolves boundaries, tiny sections and positions outside the plot',()=>{
-  const ends=[1,1.0001,5,8];
-  assert.deepEqual([-.1,0,1,1.00001,5,8,8.1].map(x=>sectionAt(ends,x)),[-1,0,0,1,2,3,-1]);
-  assert.equal(sectionAt([],0),-1);
+test('a uniform route keeps its readout and flags a worst section only outside tolerance',()=>{
+  const sections=[{length:.6,z:56.7},{length:1.24,z:56.7}];
+  const summary=target=>impedanceSummary(sections,s=>s.z,impedanceScale(target,10));
+  assert.equal(summary(50).range,'56.7 Ω');
+  close(summary(50).outside,1.84);
+  assert.equal(summary(50).worst,0);
+  assert.equal(summary(55).worst,-1);
 });
 
 test('bundled worker without WebAssembly reports formula fallback',async()=>{

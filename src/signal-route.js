@@ -1,4 +1,4 @@
-import {impedanceMap,impedanceSummary,profile,ohms} from './signal-map.js';
+import {impedanceMap,ohms} from './signal-map.js';
 import {element,note,row} from './controls.js';
 import {stroke,flash,circle,boardBounds} from './model.js';
 import {distance,nearest} from './measure.js';
@@ -85,7 +85,7 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
   const {sections,pathCount}=out,{stack}=settings;
   const path=pathCount===sections.length?sections:sections.slice(0,pathCount);
   const partial=pathCount>0&&pathCount<sections.length;
-  let pinned=-1,active=-1,chart;
+  let pinned=-1,active=-1;
   const map=impedanceMap(sections,settings,redraw,pin);
   const colours=new Map(),branches=new Map(),annotate=pathCount?endpoints(path,names):null;
   if(map.diff&&out.matePath) branches.set(map.color({}),out.matePath.map(ink));
@@ -110,9 +110,8 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
   }
   const index=routeHit(sections,map);
   const readout=element('div','signal-readout');
-  const hint=note('Hover to preview, click to inspect.'+(map.diff?' Grey outside paired runs.':' Grey for vias or missing data.'));
   function describe(i) {
-    if(i<0) {readout.replaceChildren(hint);return;}
+    if(i<0) {readout.replaceChildren();return;}
     const s=sections[i];
     const value=s.w?ohms(map.value(s)):'Via';
     const head=row(element('strong',null,label(stack,s)),element('b',null,value));
@@ -126,7 +125,7 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
   function preview(i) {
     if(i<0) i=pinned;
     if(i===active) return;
-    active=i;chart?.show(i<pathCount?i:-1);paint(i);describe(i);
+    active=i;paint(i);describe(i);
   }
   function pin(i,zoom=true) {
     pinned=i;
@@ -141,14 +140,8 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
   }
   target.append(map.el);
   if(pathCount<sections.length) map.el.prepend(element('strong',null,'Entire net · Impedance'));
-  const summary=partial?impedanceSummary(path,map.value,map.scale):map.summary;
-  if(pathCount&&summary.measured) {
-    chart=profile(path,stack,{...map,summary},preview,pin);
-    if(partial) chart.el.prepend(note('Selected path · Other branches are dimmed.'));
-    map.el.append(chart.el);
-  } else if(partial&&map.diff) map.el.append(note('No paired runs on the selected path.'));
+  if(partial&&map.diff&&!path.some(s=>s.pair)) map.el.append(note('No paired runs on the selected path.'));
   map.el.append(readout);
-  describe(-1);
   target.append(model);
   paint(-1);
   viewer.resize();
@@ -170,7 +163,6 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
     dispose() {
       board.removeEventListener('pointermove',move);
       board.removeEventListener('pointerleave',leave);
-      chart?.dispose();
     }
   };
 }

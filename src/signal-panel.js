@@ -123,7 +123,7 @@ function endpoints(out,settings,analyse) {
     return pin==='Trace end'||pin.length>18?(i?'End':'Start'):pin;
   });
   const el=element('details','signal-ends');
-  const summary=names?names.join(' → ')+' · Endpoints':'Choose endpoints for delay and profile';
+  const summary=names?names.join(' → ')+' · Endpoints':'Choose endpoints for length and delay';
   el.append(element('summary',null,summary));
   function update(pair) {
     const paths=new Map(settings.paths);

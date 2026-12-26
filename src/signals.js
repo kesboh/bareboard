@@ -60,7 +60,7 @@ export function signalIndex({layers,profile},progress=()=>{}) {
     const route=n=>graph(n)?.route(Object.hasOwn(paths,n)?paths[n]:undefined)??{error:'No path'};
     const chosen=route(name);
     // Solve in board order so changing endpoints cannot change which cross-
-    // sections reach the solver budget. Orient path edges for the profile.
+    // sections reach the solver budget. Orient path edges from start to end.
     const spans=selected.spans.slice();
     for(const s of chosen.path||[]) spans[s.edge]=s;
     const measured=measureSections(spans,stack,solve);
@@ -92,8 +92,8 @@ export function signalIndex({layers,profile},progress=()=>{}) {
       }
       return mate&&s.method==='field'?pairedSections(s,neighbors,mate,stack,solve):[s];
     }
-    // The profile covers the ordered path, including any pair splits.
-    // Remaining branches appear once, outside the distance profile.
+    // Keep the selected path first, including any pair splits, so the
+    // board overlay can dim the remaining branches.
     const parts=measured.map(inspect),sections=[];
     for(const s of path||[]) {
       for(const piece of parts[s.edge]) sections.push(piece);

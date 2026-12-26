@@ -32,36 +32,36 @@
   search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
   const before=(await wait('.signal-metrics')).textContent;
   if(document.querySelector('.signal-name').textContent!=='GPIO_01') throw Error('Wrong search result');
-  if(!document.querySelector('.inspector .signal-profile canvas')||boardRect()!==initialRect)
-    throw Error('Impedance profile must stay inside the inspector without resizing the board');
+  if(!document.querySelector('.inspector .signal-scale')||boardRect()!==initialRect)
+    throw Error('Impedance summary must stay inside the inspector without resizing the board');
   click('Browse nets');
-  if(boardRect()!==initialRect) throw Error('Closing the profile moved the board');
+  if(boardRect()!==initialRect) throw Error('Closing the route moved the board');
   if(document.querySelector('.signal-panel .tool-search').value!=='GPIO_01') throw Error('Lost net filter');
   click('Cancel');
   const compact=()=>{
+    if(document.querySelector('.signal-panel canvas,.signal-step')||
+      !document.querySelector('.signal-scale .signal-bar')||!document.querySelector('.signal-scale .signal-report'))
+      throw Error('Expected the colour scale and tolerance summary without a distance graph');
     if(document.querySelector('.signal-panel .tool-list,.signal-sections,.signal-section')||
       [...document.querySelectorAll('.signal-panel button')].some(b=>/parallel runs?|reference gaps?/i.test(b.textContent)))
       throw Error('Route should not include a section list or risk counters');
   };
   compact();
   const readout=()=>document.querySelector('.signal-readout');
-  const advance=()=>document.querySelector('.signal-profile [aria-label="Next section"]').click();
+  const impedance=document.querySelector('.signal-range').textContent;
+  if(!impedance.includes('Ω')||!document.querySelector('.signal-assumptions strong')) throw Error('Missing impedance or assumptions');
   click('Show worst');
   const selected=await wait('.signal-readout .signal-extra');
   if(!selected.textContent.includes('Effective Dk')) throw Error('Missing section details');
-  advance();
-  if(selected.isConnected||!readout().querySelector('.signal-extra')) throw Error('Profile did not advance section');
+  const original=readout().querySelector('b').style.color;
   click('Fit route');
-  if(readout().querySelector('.signal-extra')) throw Error('Fit did not clear section');
+  if(readout().childElementCount||readout().offsetHeight) throw Error('Fit did not clear section');
   if(document.querySelector('.inspector-content').scrollTop>1) throw Error('Fit did not restore summary');
-  const impedance=document.querySelector('.signal-range').textContent;
-  const swatch=()=>{advance();return readout().querySelector('b').style.color;};
-  const original=swatch();
-  if(!impedance.includes('Ω')||!document.querySelector('.signal-assumptions strong')) throw Error('Missing impedance or assumptions');
   document.querySelector('.signal-limits').open=true;
-  document.querySelector('.signal-limits input').value='140';
+  document.querySelector('.signal-limits input').value='200';
   click('Set');
-  if(!original||original===swatch()) throw Error('Impedance scale did not update');
+  click('Show worst');
+  if(!original||original===readout().querySelector('b').style.color) throw Error('Impedance scale did not update');
   if(document.querySelector('.signal-panel option[value="formula"]')) throw Error('Unexpected solver selector');
   if(document.querySelector('.signal-fallback')||!document.querySelector('.signal-assumptions details').textContent.includes('2D field solver'))
     throw Error('Expected field solver on the demo route');
@@ -74,7 +74,7 @@
   document.querySelector('.signal-modes button:last-child').click();
   if(!document.querySelector('.signal-panel .tool-list').textContent.includes('missing under')) throw Error('Missing reference gaps');
   click('Skew');
-  if(document.querySelector('.signal-profile')||!document.querySelector('.signal-channel .signal-delta')) throw Error('Missing timing comparison');
+  if(document.querySelector('.signal-scale')||!document.querySelector('.signal-channel .signal-delta')) throw Error('Missing timing comparison');
   click('Edit group');
   click('Clear');
   document.querySelector('.signal-panel input[type=checkbox]').click();
@@ -97,7 +97,7 @@
     throw Error('Missing edited dielectric Dk');
   click('Cancel');
   // GPIO_25 has two disconnected runs. Both belong on the map, but only
-  // the chosen run can contribute to the profile and propagation delay.
+  // the chosen run can contribute to path length and propagation delay.
   click('Browse nets');
   const filter=await wait('.signal-panel input[type=search]');
   filter.value='GPIO_25';filter.dispatchEvent(new Event('input'));
@@ -106,7 +106,7 @@
   compact();
   const range=()=>document.querySelector('.signal-range').textContent;
   const fullRange=range();
-  if(!overview.includes('Endpoints4')||document.querySelector('.signal-profile')||
+  if(!overview.includes('Endpoints4')||overview.includes('Delay')||
     !fullRange.includes('Ω')||!fullRange.includes('–'))
     throw Error('Incomplete whole-net overview');
   document.querySelector('.signal-ends summary').click();
@@ -114,14 +114,17 @@
   document.querySelectorAll('.signal-ends select')[1].selectedIndex=2;
   click('Trace selected path');
   await wait('.signal-ends .inspection-note');
-  if(document.querySelector('.signal-profile')||range()!==fullRange)
+  if(document.querySelector('.signal-metrics').textContent!==overview||range()!==fullRange)
     throw Error('Invalid endpoint pair hid local impedance');
   document.querySelectorAll('.signal-ends select')[1].selectedIndex=1;
   click('Trace selected path');
-  await wait('.signal-profile');
-  if(!document.querySelector('.signal-metrics').textContent.includes('Delay')||range()!==fullRange||
-    !document.querySelector('.signal-profile').textContent.includes('4 sections'))
-    throw Error('Path selection changed the net map');
+  const checkPath=async()=>{
+    const metrics=await wait('.signal-ends:not([open]) + .signal-metrics');
+    compact();
+    if(!metrics.textContent.includes('Path length')||!metrics.textContent.includes('Delay')||range()!==fullRange)
+      throw Error('Expected path measurements and the whole-net impedance map');
+  };
+  await checkPath();
   const checkNet=()=>{
     if(document.querySelector('#selection-pane').hidden||document.querySelector('.signal-mode')||
       document.querySelector('#selection-details .board-card h3')?.textContent!=='GPIO_25')
@@ -131,15 +134,15 @@
   };
   document.querySelector('.signal-back').click();
   checkNet();
-  await wait('.signal-profile');
+  await checkPath();
   document.querySelector('[data-action="selection-tab"]').click();
   checkNet();
-  await wait('.signal-profile');
+  await checkPath();
   click('Clear path');
   await wait('.signal-ends:first-child');
-  if(document.querySelector('.signal-profile')||document.querySelector('.signal-metrics').textContent!==overview)
+  if(document.querySelector('.signal-metrics').textContent!==overview)
     throw Error('Clearing a path did not restore the whole net');
   document.querySelector('[data-action="tools-tab"]').click();
-  if(document.querySelector('.signal-profile,.signal-mode')) throw Error('Signal overlay still active');
+  if(document.querySelector('.signal-mode')) throw Error('Signal overlay still active');
   return {before,after,impedance,overlap:hits.textContent};
 })()
