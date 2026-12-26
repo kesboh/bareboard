@@ -18,7 +18,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   const pane=document.getElementById('tools-pane'),dialog=document.getElementById('dialog');
   const content=element('div','tool-content');
   let current='',index,netIndex,worker,tracer,overlay,first,mode='Auto',sectionStart,cutting=false;
-  let signalWorker,signalState={};
+  let signalWorker,signals,signalState={};
   let findings=null,revision={},dispose,sectionResult;
   const format=v=>state.units==='in'?(v/25.4).toFixed(4)+' in':size(v);
   const isGerber=()=>(state.step.format||state.board.format)==='Gerber';
@@ -45,8 +45,8 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   function clearOverlay() {
     overlay=null;state.decorate=null;viewer.schedule();
   }
-  function highlight(groups=[],dim=.66,frame=null,bitmap=null) {
-    overlay={groups,dim,frame,bitmap};
+  function highlight(groups=[],dim=.66,frame=null,bitmap=null,annotate=null) {
+    overlay={groups,dim,frame,bitmap,annotate};
     state.decorate=drawOverlay;viewer.schedule();
   }
   function drawOverlay(v) {
@@ -72,14 +72,15 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
       ctx.setLineDash([4/view.s,3/view.s]);ctx.strokeRect(l-p,b-p,r-l+2*p,t-b+2*p);
     }
     ctx.restore();
+    overlay.annotate?.(v);
   }
-  function focus(bounds,margin=2) {
+  function focus(bounds,margin=2,keepPanel=false) {
     if(!bounds?.every(Number.isFinite)) return;
     const [l,b,r,t]=bounds;
     viewer.view.x=(l+r)/2;viewer.view.y=(b+t)/2;
     const s=Math.min(viewer.width*.73/(r-l+margin),viewer.height*.68/(t-b+margin));
     viewer.zoom(s/viewer.view.s);refreshStatus();
-    if(matchMedia('(max-width:620px)').matches) document.querySelector('.workspace').classList.remove('inspector-overlay');
+    if(!keepPanel&&matchMedia('(max-width:620px)').matches) document.querySelector('.workspace').classList.remove('inspector-overlay');
   }
   function cancel() {
     viewer.queue.releaseTrace();
@@ -157,6 +158,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     current='';state.tool='select';
   }
   function leave() {
+    signals?.dispose();signals=null;
     signalWorker?.terminate();signalWorker=null;
     cancel();dispose?.();dispose=null;clearOverlay();
     if(first) state.selection=null;
@@ -179,7 +181,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     if(id==='measure') measurePanel();
     if(id==='parts'||id==='nets') selection.browser(body,id);
     if(id==='drills') drillPanel();
-    if(id==='signals') signalPanel({body,state,run,highlight,clearOverlay,focus,initial,settings:signalState});
+    if(id==='signals') signals=signalPanel({body,state,viewer,run,highlight,clearOverlay,focus,initial,settings:signalState});
     if(id==='checks') checkPanel();
     if(id==='section') sectionPanel(initial);
     if(id==='revision') dispose=revisionPanel({body,state,viewer,run,revision,highlight,clearOverlay,focus,showToast});
@@ -261,6 +263,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     viewer.schedule();
   }
   function clicked(p,alt) {
+    if(signals&&!alt) {if(!worker) signals.clicked(p);return true;}
     if(state.tool!=='measure'&&!cutting) return false;
     if(worker) return true;
     const point=viewer.world(...p);pointer(point,alt);
@@ -400,7 +403,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   return {open,reset,leave,pointer,clicked,featureActions,exportDialog,selection,
     stopTrace(){if(worker&&worker===tracer) cancel();},
     pick(p){prepareNets();selection.pick(p);},
-    cancelPoint(){state.snap=null;first=sectionStart=null;cutting=false;if(state.tab==='tools') {cancel();clearOverlay();}else selection.clear();},
+    cancelPoint(){if(signals&&!worker) return signals.escape();state.snap=null;first=sectionStart=null;cutting=false;if(state.tab==='tools') {cancel();clearOverlay();}else selection.clear();},
     get cutting(){return cutting;},
     get picking(){return !!first;},
     get active(){return current;},

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import Clip from 'clipper-lib';
 import {parseODB} from '../src/odb.js';
 import {signalStack} from '../src/signal-stack.js';
-import {impedanceScale} from '../src/signal-map.js';
+import {impedanceScale,impedanceSummary,sectionAt} from '../src/signal-map.js';
 import {sheet,stroke} from '../src/model.js';
 
 globalThis.ClipperLib=Clip;
@@ -135,6 +135,22 @@ test('colour bands distinguish low, in tolerance, high and unavailable sections'
   assert.equal(new Set([30,44,50,58,70,undefined].map(color)).size,6);
   assert.equal(color(45),color(55));assert.equal(color(100),color(70));
   assert.equal(impedanceScale(100,10).color(100),color(50));
+});
+
+test('impedance summaries count measured distance and locate the largest excursion in each mode',()=>{
+  const sections=[{length:.5,z:45},{length:2},{length:3,z:55,pair:112},{length:4,z:65,pair:90},{length:1,z:32}];
+  const single=impedanceSummary(sections,s=>s.z,impedanceScale(50,10));
+  close(single.measured,8.5);close(single.outside,5);assert.equal(single.worst,4);
+  const diff=impedanceSummary(sections,s=>s.pair,impedanceScale(100,10));
+  close(diff.measured,7);close(diff.outside,3);assert.equal(diff.worst,2);
+  const empty=impedanceSummary([{length:1}],s=>s.z,impedanceScale(50,10));
+  assert.equal(empty.measured,0);assert.equal(empty.worst,-1);assert.equal(empty.range,'Unavailable');
+});
+
+test('profile pointer resolves boundaries, tiny sections and positions outside the plot',()=>{
+  const ends=[1,1.0001,5,8];
+  assert.deepEqual([-.1,0,1,1.00001,5,8,8.1].map(x=>sectionAt(ends,x)),[-1,0,0,1,2,3,-1]);
+  assert.equal(sectionAt([],0),-1);
 });
 
 test('bundled worker without WebAssembly reports formula fallback',async()=>{

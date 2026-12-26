@@ -750,6 +750,8 @@ const run={
   },
   layers:()=>{
     if(matchMedia('(max-width:620px)').matches) workspace.classList.toggle('layers-overlay');
+    else if(workspace.matches('.signal-mode.inspector-overlay')&&matchMedia('(max-width:850px)').matches)
+      workspace.classList.remove('inspector-overlay','layers-hidden');
     else workspace.classList.toggle('layers-hidden');
   }
 };

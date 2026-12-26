@@ -10,7 +10,7 @@
     return document.querySelector(selector);
   };
   const click=text=>{
-    const button=[...document.querySelectorAll('#tools-pane button')].find(b=>b.textContent===text);
+    const button=[...document.querySelectorAll('#tools-pane button:not([hidden] *)')].find(b=>b.textContent===text);
     if(!button) throw Error('Missing '+text);
     button.click();
   };
@@ -18,7 +18,25 @@
   document.querySelector('[data-action="tools-tab"]').click();
   click('Signal integrity');
   const before=(await wait('.signal-metrics')).textContent;
-  const impedance=document.querySelector('.signal-profile .inspection-note').textContent;
+  const initial=document.querySelector('.signal-change').textContent;
+  document.querySelector('[aria-label="Next signal"]').click();
+  await wait('.signal-metrics');
+  if(document.querySelector('.signal-change').textContent===initial) throw Error('Next signal did not advance');
+  document.querySelector('.signal-change').click();
+  const search=document.querySelector('.signal-panel input[type=search]');
+  search.value=initial;search.dispatchEvent(new Event('input'));
+  search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
+  await wait('.signal-metrics');
+  if(document.querySelector('.signal-change').textContent!==initial) throw Error('Search did not restore signal');
+  click('Show worst');
+  const selected=await wait('.signal-section[aria-pressed=true]');
+  if(!selected.querySelector('.signal-extra').textContent.includes('Effective Dk')) throw Error('Missing section details');
+  document.querySelector('.signal-profile [aria-label="Next section"]').click();
+  if(selected.getAttribute('aria-pressed')==='true') throw Error('Profile did not advance section');
+  click('Fit route');
+  if(document.querySelector('.signal-section[aria-pressed=true]')) throw Error('Fit did not clear section');
+  if(document.querySelector('.inspector-content').scrollTop>1) throw Error('Fit did not restore summary');
+  const impedance=document.querySelector('.signal-range').textContent;
   const swatch=()=>document.querySelector('.signal-panel .tool-list .tool-result').style.borderLeftColor;
   const original=swatch();
   if(!impedance.includes('Ω')||!document.querySelector('.signal-assumptions strong')) throw Error('Missing impedance or assumptions');
@@ -34,7 +52,11 @@
   const hits=await wait('.signal-panel .tool-list .tool-result');
   if(!hits.textContent.includes('overlap')) throw Error('Missing WebAssembly overlap result');
   hits.click();
+  if(hits.getAttribute('aria-pressed')!=='true') throw Error('Finding not selected');
+  document.querySelector('.signal-modes button:last-child').click();
+  if(!document.querySelector('.signal-panel .tool-list').textContent.includes('missing under')) throw Error('Missing reference gaps');
   click('Skew');
+  if(document.querySelector('.signal-profile')||!document.querySelector('.signal-channel .signal-delta')) throw Error('Missing timing comparison');
   click('Edit group');
   click('Clear');
   document.querySelector('.signal-panel input[type=checkbox]').click();
@@ -47,5 +69,6 @@
   const after=(await wait('.signal-metrics')).textContent;
   if(before===after) throw Error('Stackup edit did not update the delay');
   document.querySelector('[data-action="tools-tab"]').click();
+  if(document.querySelector('.signal-profile,.signal-mode')) throw Error('Signal overlay still active');
   return {before,after,impedance,overlap:hits.textContent};
 })()

@@ -59,11 +59,20 @@ export function signalIndex({layers,profile},progress=()=>{}) {
     const mate=nets.has(pairName(name))?pairName(name):null;
     const measure=n=>measurePath(graph(n)?.route(Object.hasOwn(paths,n)?paths[n]:undefined)??{error:'No path'},stack,solve);
     const out={ends:selected.ends,...measure(name),stats,mate,group:[],hits:[],gaps:[]};
+    // Return only centrelines for the skew overlay. Bound the preview cost
+    // independently of the length of the paths used for timing.
+    let points=0;
     for(const n of group) {
       const summary=n===name?out:measure(n);
       const fallback=summary.sections?.some(s=>s.method==='formula')||false;
-      out.group.push({name:n,error:summary.error,length:summary.length,delay:summary.delay,vias:summary.vias,fallback});
+      const item={name:n,error:summary.error,length:summary.length,delay:summary.delay,vias:summary.vias,fallback};
+      if(summary.sections?.length&&summary.delay!=null) {
+        points+=summary.sections.length+1;
+        if(points<=8192) item.path=[summary.sections[0].a,...summary.sections.map(s=>s.b)];
+      }
+      out.group.push(item);
     }
+    if(points>8192) for(const g of out.group) delete g.path;
     if(out.error) return out;
     progress('Checking nearby copper…');
     const hits=new Map(),sections=[];

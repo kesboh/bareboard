@@ -27,7 +27,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-voNrdh8L3KEaeszhugkyib2FRuVs2LN2C+ZU/lfwMGA=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6tjyqDYyhBX2QFjEbUqaOK1CElgx5mIwF9Sb52g6NHM=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
 <meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
@@ -54,7 +54,7 @@ button:hover:not(:disabled){filter:brightness(1.13)}
 button:active:not(:disabled){filter:brightness(.93)}
 button [data-icon],.svg-icon{display:inline-flex;vertical-align:middle;flex-shrink:0}
 .svg-icon{width:17px;height:17px}
-.app{height:100vh;height:100dvh;display:grid;grid-template-rows:64px minmax(0,1fr) 34px}
+.app{grid-template-columns:minmax(0,1fr);height:100vh;height:100dvh;display:grid;grid-template-rows:64px minmax(0,1fr) 34px}
 .topbar{display:flex;align-items:center;padding:0 21px;gap:19px;background:var(--chrome);border-bottom:1px solid var(--line);z-index:5}
 .brand,.project,.top-actions,.button,.local-badge{display:flex;align-items:center}
 .brand{gap:10px;flex-shrink:0}
@@ -246,7 +246,7 @@ dialog:has(.cut-view){width:min(840px,96vw)}
 .pin-row .tool-result strong,.pin-row .tool-result span{min-width:0}
 .tool-message{bottom:61px}
 @media(max-width:1040px){.export-button>span:last-child,.help-button>span:last-child{display:none}}
-@media(max-width:780px){.local-badge span:last-child{display:none}.local-badge{margin-right:0}}
+@media(max-width:890px){.local-badge span:last-child{display:none}.local-badge{margin-right:0}}
 @media(max-width:620px){.top-actions .export-button{grid-area:2/3;justify-self:end;min-height:24px}.local-badge span:last-child{display:inline}.tabs{margin-inline:9px}}
 .statusbar{z-index:4;display:flex;align-items:center;justify-content:space-between;background:var(--chrome);border-top:1px solid var(--line);padding:0 13px;font-size:10px;color:var(--text-secondary)}
 .status-left,.status-right{display:flex;align-items:center;gap:9px;min-width:0}
@@ -308,26 +308,87 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 @media(max-width:490px){.view-controls{gap:5px}.segmented button{padding-inline:8px}}
 @media(max-height:500px){.minimap{display:none}.panel-heading{height:40px;min-height:40px}.tool-rail{gap:1px}.tool-rail .icon{height:26px;width:26px}}
 
-.signal-panel .signal-tabs{gap:3px}
-.signal-tabs .button{flex:1;justify-content:center}
-.signal-tabs [aria-pressed="true"]{color:var(--accent-text);border-color:var(--accent-border);background:var(--accent-dim)}
-.signal-metrics{display:grid;grid-template-columns:1.3fr 1fr .55fr;padding:9px 7px;background:var(--surface);color:var(--text-control);border-radius:5px}
-.signal-metrics strong{display:block;font:600 11px/1.7 var(--mono);color:var(--ink)}
-.signal-profile canvas{display:block;width:100%;cursor:crosshair}
-.signal-fallback{display:block;color:var(--warning);font-size:10.5px;font-weight:600}
-.signal-panel .tools-check{padding:4px}
-.signal-panel .section-title{margin-top:6px}
-.signal-assumptions{display:grid;gap:4px;padding:7px 9px;background:var(--panel-deep);border-radius:5px}
-.signal-assumptions>strong{color:var(--warning);font-size:10.5px;font-weight:500}
-.signal-panel summary{cursor:pointer;color:var(--accent-text)}
+/* Signal inspection keeps the route profile aligned with the board. */
+@media(min-width:851px){
+ .workspace.signal-mode{grid-template-rows:minmax(0,1fr) auto}
+ .workspace.signal-mode:not(.inspector-hidden){grid-template-columns:clamp(205px,18vw,244px) minmax(0,1fr) clamp(316px,27vw,370px)}
+ .workspace.signal-mode.layers-hidden:not(.inspector-hidden){grid-template-columns:0 minmax(0,1fr) clamp(316px,27vw,370px)}
+ .signal-mode .inspector{grid-column:3;grid-row:1/3}
+ .signal-mode .layer-panel{grid-column:1;grid-row:1/3}
+ .signal-mode .viewport{grid-column:2;grid-row:1}
+ .signal-mode>.signal-profile{grid-column:2;grid-row:2}
+}
+@media(min-width:621px) and (max-width:850px){
+ .workspace.signal-mode.inspector-overlay{grid-template-columns:0 minmax(0,1fr) min(46vw,330px)}
+ .signal-mode.inspector-overlay .layer-panel{display:none}
+ .signal-mode .viewport{grid-column:2}
+ .signal-mode.inspector-overlay .inspector{position:relative;width:auto;grid-column:3}
+}
+@media(max-width:620px){.signal-mode .inspector{width:min(340px,100vw)}}
+@media(max-height:800px){.signal-mode .minimap{width:112px}}
+@media(max-width:1060px),(max-height:670px){.signal-mode .minimap{display:none}}
+.signal-mode .inspector-content{padding-top:4px;scrollbar-gutter:stable}
+.signal-panel,.signal-panel .tool-body{font-size:12px;gap:10px}
+.signal-panel .signal-nav{position:sticky;top:-4px;z-index:2;gap:6px;padding:5px 0;background:var(--panel)}
+.signal-nav .tools-row{gap:4px}
+.signal-panel .signal-change,.signal-panel .signal-step{background:var(--surface);border-color:var(--border);border-radius:5px}
+.signal-panel .signal-step{font-size:18px;line-height:1;width:28px}
+.signal-panel .signal-change{display:block;flex:1;text-align:left;position:relative;overflow:hidden;text-overflow:ellipsis;padding-right:23px;font-size:13px}
+.signal-change:after{content:'⌄';position:absolute;right:9px;top:3px;color:var(--accent-text)}
+.signal-panel .signal-tabs{border-bottom:1px solid var(--border)}
+.signal-tabs .button{flex:1;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);font-size:12px}
+.signal-tabs .button:hover{background:var(--surface)}
+.signal-tabs [aria-pressed="true"]{color:var(--accent-text);border-bottom-color:var(--accent)}
+.signal-panel .signal-modes button{flex:1;border:0;min-height:26px}
+.signal-panel summary{cursor:pointer;color:var(--accent-text);font-size:11px}
+.signal-panel summary:hover,.signal-panel .link-button:hover{text-decoration:underline}
+.signal-ends[open]>*{margin-bottom:7px}
+.signal-metrics{display:grid;grid-template-columns:1.3fr 1fr .55fr;color:var(--text-control);font-size:11px}
+.signal-metrics strong{display:block;font:600 13px/1.7 var(--mono);color:var(--ink)}
+.signal-profile{background:var(--panel-deep);padding:8px 17px 12px;min-width:0;border-top:1px solid var(--border)}
+.signal-profile strong{font-size:12px}
+.signal-profile .button{min-height:24px;font-size:11px}
+.signal-profile canvas{display:block;width:100%;height:clamp(102px,15vh,165px);cursor:crosshair}
+.signal-profile .inspection-note{margin:5px 0 0;font-size:11px}
+.signal-panel .signal-profile{padding:5px}
+.signal-fallback{display:block;color:var(--warning);font-size:11px;font-weight:600}
+.signal-panel .tools-check{padding:5px}
+.signal-panel .tools-check:hover{background:var(--surface)}
+.signal-assumptions{display:grid;gap:3px;padding:6px 9px 2px;background:var(--panel-deep);border-radius:5px}
+.signal-assumptions>strong{color:var(--warning);font-size:11px;font-weight:500}
+.signal-assumptions>.tools-row{align-items:baseline;flex-wrap:wrap}
+.signal-assumptions details[open]{width:100%}
 .signal-assumptions details[open] summary{margin-bottom:7px}
-.signal-assumptions details .inspection-note{font-size:10px;margin:2px 0 6px}
-.signal-scale{display:grid;gap:5px}
-.signal-bar,.signal-ticks{display:grid;grid-template-columns:repeat(5,1fr);gap:1px}
-.signal-bar{height:6px;overflow:hidden;border-radius:2px}
-.signal-ticks{font:10px var(--mono);color:var(--text-secondary);text-align:center;grid-template-columns:repeat(4,1fr);margin-inline:10%}
-.signal-scale .inspection-note{font-size:10px;margin:0}
+.signal-assumptions details .inspection-note{font-size:11px;margin:2px 0 6px}
+.signal-scale,.signal-summary{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:11px 12px;background:var(--surface);border-radius:7px}
+.signal-range{font-size:17px;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
+.signal-range-row{flex-wrap:wrap}
+.signal-limits[open]{width:100%}
 .signal-limits[open] summary{margin-bottom:6px}
+.signal-bar,.signal-ticks{display:grid;grid-template-columns:repeat(5,1fr);gap:2px}
+.signal-bar{height:6px;overflow:hidden;border-radius:2px}
+.signal-ticks{font:11px var(--mono);color:var(--text-secondary);text-align:center;grid-template-columns:repeat(4,1fr);margin-inline:10%}
+.signal-report{font-size:11px}
+.signal-panel .signal-report .button{min-height:22px;padding-block:1px}
+.signal-panel .tool-list .tool-result{padding:8px 10px;font-size:12px}
+.signal-panel .tool-result small{font-size:11px}
+.signal-panel .tool-result b{font:600 12px var(--mono);white-space:nowrap}
+.signal-panel .tool-result.is-preview,.signal-panel .tool-result.is-current{background:var(--control-active)}
+.signal-panel .tool-result[aria-pressed="true"]{background:var(--accent-dim);border-color:var(--accent-border)}
+.signal-section[aria-pressed="false"] .signal-extra{display:none}
+.signal-delta{display:block;position:relative;height:5px;margin:7px 0;background:var(--panel-deep);border-radius:2px}
+.signal-delta>span{position:absolute;height:100%}
+.signal-delta:after{content:'';position:absolute;left:50%;width:1px;top:-2px;bottom:-2px;background:var(--ink)}
+.signal-section{scroll-margin-top:84px}
+.signal-section .signal-extra{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 6px;padding-top:7px;margin-top:6px;border-top:1px solid var(--accent-border);color:var(--text-control);font-size:11px;line-height:1.45;font-weight:400}
+.signal-panel .signal-extra b{text-align:right;color:var(--ink);font:11px/1.45 var(--mono)}
+.signal-profile-name{flex:1;margin-left:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--accent-text)}
+.signal-profile .signal-step{font-size:17px;min-height:24px;line-height:1;padding:0 8px;background:var(--surface);border:1px solid var(--border)}
+.signal-panel .signal-profile-name{display:none}
+.signal-panel .signal-profile .signal-step{min-height:24px}
+.signal-panel .signal-profile>.tools-row{gap:2px}
+.signal-panel .signal-profile strong{font-size:11px}
+.signal-mode .signal-profile>.tools-row{flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -5502,7 +5563,7 @@ return {Viewer};
 })();
 
 const module_signal_map_js = (()=>{
-const {element,note,row,button,choice,field,number} = module_controls_js;
+const {element,note,row,button,field,number} = module_controls_js;
 
 const palette=['#659dff','#5ad7ff','#70e7af','#ffc86a','#ff826c'];
 const neutral='#a7a7b6';
@@ -5519,476 +5580,182 @@ function impedanceScale(target,tolerance) {
   return {color,bounds,target};
 }
 
-// A single scale drives the board overlay, graph and list. Changing
-// display settings never starts a new analysis job.
-function impedanceMap(sections,settings,redraw) {
+// Weight by measured distance. Vias, unsupported sections and unpaired
+// portions of a differential path have no impedance to compare.
+function impedanceSummary(sections,value,scale) {
+  let measured=0,outside=0,min=Infinity,max=-Infinity,worst=-1;
+  const [,low,high]=scale.bounds;
+  sections.forEach((s,i)=>{
+    const z=value(s);
+    if(!Number.isFinite(z)) return;
+    measured+=s.length;
+    if(z<low||z>high) {
+      outside+=s.length;
+      if(worst<0||Math.abs(z-scale.target)>Math.abs(value(sections[worst])-scale.target)) worst=i;
+    }
+    min=Math.min(min,z);max=Math.max(max,z);
+  });
+  const range=!measured?'Unavailable':ohms(min)===ohms(max)?ohms(min):min.toFixed(1)+'–'+ohms(max);
+  return {measured,outside,min,max,worst,range};
+}
+
+// Changing the impedance display never starts another analysis job.
+function impedanceMap(sections,settings,redraw,locate) {
   const paired=sections.some(s=>s.pair);
-  const diff=paired&&settings.differential;
+  const diff=paired&&!!settings.differential;
   const key=diff?'pairTarget':'target';
   settings[key]??=diff?100:50;
   settings.tolerance??=10;
   const scale=impedanceScale(settings[key],settings.tolerance);
   const value=s=>diff?s.pair?.differential:s.z;
   const color=s=>scale.color(value(s));
+  const summary=impedanceSummary(sections,value,scale);
   const el=element('div','signal-scale');
-  if(paired) el.append(field('Impedance map',choice([['single','Single-ended Z₀'],['pair','Differential Zdiff']],
-    diff?'pair':'single',v=>{settings.differential=v==='pair';redraw();})));
-  const bar=element('div','signal-bar'),ticks=element('div','signal-ticks');
-  for(const c of palette) {
-    const band=element('span');
-    band.style.background=c;bar.append(band);
+  if(paired) {
+    const modes=element('div','segmented signal-modes');
+    for(const [mode,text] of [[false,'Single-ended'],[true,'Differential']]) {
+      const b=button(text,()=>{if(mode!==diff){settings.differential=mode;redraw();}});
+      b.setAttribute('aria-pressed',String(mode===diff));modes.append(b);
+    }
+    el.append(modes);
   }
-  for(const b of scale.bounds) ticks.append(element('span',null,compact(b)));
-  const details=element('details','signal-limits');
-  details.append(element('summary',null,'Target '+compact(scale.target)+' Ω ±'+settings.tolerance+'%'));
+  const {measured,outside,worst,range}=summary;
+  const limits=element('details','signal-limits');
   const target=number(scale.target,1),tolerance=number(settings.tolerance,1);
   target.max=1000;tolerance.max=49;target.required=tolerance.required=true;
-  details.append(row(field('Target (Ω)',target),field('± %',tolerance),button('Set',()=>{
-    if(!target.reportValidity()||!tolerance.reportValidity()) return;
-    settings[key]=target.valueAsNumber;settings.tolerance=tolerance.valueAsNumber;redraw();
-  })));
-  el.append(details,bar,ticks,note('Low → high (Ω) · Grey '+(diff?'outside paired runs':'for vias or missing data')));
-  return {el,value,color,diff,scale};
+  const form=element('form');
+  const apply=button('Set',null,'secondary');apply.type='submit';
+  form.append(row(field('Target (Ω)',target),field('± %',tolerance),apply));
+  form.onsubmit=e=>{
+    e.preventDefault();settings[key]=target.valueAsNumber;settings.tolerance=tolerance.valueAsNumber;redraw();
+  };
+  limits.append(element('summary',null,'Target '+compact(scale.target)+' Ω ±'+settings.tolerance+'%'),form);
+  const head=row(element('strong','signal-range',range),limits);
+  head.classList.add('signal-range-row');el.append(head);
+  if(!measured) {el.append(note('Impedance needs a trace and an adjacent copper reference.'));return {el,value,color,diff,scale,summary};}
+  const bar=element('div','signal-bar'),ticks=element('div','signal-ticks');
+  for(const [i,c] of palette.entries()) {
+    const band=element('span');
+    band.style.background=c;
+    band.title=['Very low','Low','Within tolerance','High','Very high'][i];
+    bar.append(band);
+  }
+  for(const b of scale.bounds) ticks.append(element('span',null,compact(b)));
+  const lengthLabel=n=>n<.01?'<0.01':compact(n);
+  const total=lengthLabel(measured)+' mm'+(diff?' paired':'');
+  const reportText=!outside?total+' within tolerance':outside===measured?total+' outside tolerance':
+    lengthLabel(outside)+' of '+total+' outside tolerance';
+  const status=element('span',null,reportText);
+  const report=row(status);report.classList.add('signal-report');
+  if(worst>=0) report.append(button('Show worst',()=>locate(worst),'link-button'));
+  el.append(bar,ticks,report);
+  return {el,value,color,diff,scale,summary};
 }
 
-function profile(sections,stack,map,show,restore) {
-  const el=element('div','signal-profile'),canvas=element('canvas'),hint=note('');
-  const values=sections.map(map.value).filter(Number.isFinite);
-  if(!values.length) return note('Impedance unavailable for this geometry.');
-  const min=values.reduce((a,b)=>Math.min(a,b)),max=values.reduce((a,b)=>Math.max(a,b));
-  const low=Math.max(0,Math.floor(min/5)*5-5);
-  const high=Math.ceil(max/5)*5+5;
-  const length=sections.reduce((n,s)=>n+s.length,0);
-  const y=z=>9+61*(high-z)/(high-low);
-  canvas.width=480;canvas.height=186;
+// Use the same distance axis for the trace, layer transitions and pointer.
+function sectionAt(ends,x) {
+  if(!Number.isFinite(x)||x<0||x>ends.at(-1)||!ends.length) return -1;
+  let lo=0,hi=ends.length-1;
+  while(lo<hi) {
+    const mid=(lo+hi)>>1;
+    if(ends[mid]<x) lo=mid+1;else hi=mid;
+  }
+  return lo;
+}
+
+function profile(sections,stack,map,preview,pin,name) {
+  const el=element('section','signal-profile'),canvas=element('canvas');
+  const hint=note(''),heading=element('strong',null,map.diff?'Differential impedance':'Single-ended impedance');
+  const previous=button('‹',()=>pin(active-1),'signal-step');
+  const next=button('›',()=>pin(active+1),'signal-step');
+  previous.title='Previous section';next.title='Next section';
+  previous.setAttribute('aria-label',previous.title);next.setAttribute('aria-label',next.title);
+  const position=element('span',null,sections.length+' sections');
+  const header=row(heading,element('span','signal-profile-name',name),row(previous,position,next));
+  el.append(header,canvas,hint);
+  const {min,max,range}=map.summary,{target,bounds}=map.scale;
+  const low=Math.max(0,Math.floor(Math.min(min-4,bounds[1]-2)/5)*5);
+  const high=Math.ceil(Math.max(max+4,bounds[2]+2)/5)*5;
+  let length=0;
+  const ends=sections.map(s=>length+=s.length);
+  const fallback=s=>!map.diff&&s.method==='formula';
+  if(sections.some(fallback)) el.append(element('span','signal-fallback','Amber line above plot · Formula fallback'));
   const c=canvas.getContext('2d');
-  c.scale(2,2);c.font='10px monospace';
-  let x=0;
-  const spans=sections.map(s=>{
-    const left=x;
-    x+=s.length/length*200;
-    return {left,right:x,s,fallback:!map.diff&&s.method==='formula'};
-  });
-  function draw(active) {
-    c.clearRect(0,0,240,93);
-    for(const z of [low,high]) {
-      c.fillStyle='#bbb';c.fillText(z+'Ω',0,y(z)+3);
-      c.fillStyle='#4d4b48';c.fillRect(35,y(z),200,1);
+  let active=-1,width,height;
+  const left=48,right=13,top=11;
+  const x=d=>left+(width-left-right)*d/length;
+  const y=z=>top+(height-43)*(high-z)/(high-low);
+  function draw() {
+    previous.disabled=active<=0;next.disabled=active>=sections.length-1;
+    position.textContent=active<0?sections.length+' sections':(active+1)+' / '+sections.length;
+    if(!width||!height) return;
+    c.clearRect(0,0,width,height);
+    c.font='11px monospace';c.textAlign='right';c.textBaseline='middle';
+    c.fillStyle='#70e7af15';c.fillRect(left,y(bounds[2]),x(length)-left,y(bounds[1])-y(bounds[2]));
+    for(const z of [low,high,target]) {
+      const goal=z===target;
+      if(!goal&&Math.abs(y(z)-y(target))<13) continue;
+      c.fillStyle=goal?'#70e7af':'#bcbab5';
+      c.fillText(compact(z)+'Ω',left-7,y(z),left-8);
+      c.fillStyle=goal?'#70e7af99':'#494844';
+      const step=goal?7:width;
+      for(let p=left;p<x(length);p+=step) c.fillRect(p,y(z),goal?4:x(length)-left,1);
     }
-    if(map.scale.target>low&&map.scale.target<high) {
-      c.fillStyle='#70e7af88';
-      for(let p=35;p<235;p+=6) c.fillRect(p,y(map.scale.target),3,1);
+    const n=Math.max(1,Math.floor((width-left-right)/95));
+    for(let j=0;j<=n;j++) {
+      const d=j*length/n;
+      c.fillStyle='#bcbab5';c.textAlign=j===n?'right':j?'center':'left';
+      c.fillText(compact(d)+(j===n?' mm':''),x(d),height-8);
+      if(j&&j<n){c.fillStyle='#ffffff0e';c.fillRect(x(d),top,1,height-43);}
     }
-    c.fillStyle='#bbb';c.fillText('0',35,86);c.textAlign='right';c.fillText(length.toFixed(3)+' mm',235,86);c.textAlign='left';
-    let prev;
-    for(const {s,left,right,fallback} of spans) {
-      const z=map.value(s);
-      if(fallback) {
-        c.fillStyle='#f4cc83';
-        c.fillRect(left+35,2,Math.max(1,right-left),3);
+    let prev,layerStart=left;
+    for(const [i,s] of sections.entries()) {
+      const a=x(ends[i]-s.length),b=x(ends[i]),w=Math.max(1,b-a),z=map.value(s);
+      if(i===active||!z) {
+        c.fillStyle=i===active?'#ffffff30':'#a7a7b621';c.fillRect(a,top,w,height-43);
       }
-      if(s===active||!z) {
-        c.fillStyle=s===active?'#ffffff30':'#a7a7b644';
-        c.fillRect(left+35,9,Math.max(1,right-left),61);
-      }
+      if(fallback(s)) {c.fillStyle='#f4cc83';c.fillRect(a,2,w,3);}
       if(z) {
-        c.beginPath();
-        c.moveTo(left+35,y(prev||z));c.lineTo(left+35,y(z));c.lineTo(right+35,y(z));
-        c.strokeStyle=map.color(s);c.lineWidth=2;c.stroke();
+        c.strokeStyle=map.color(s);c.lineWidth=2.5;c.beginPath();
+        c.moveTo(a,y(prev||z));c.lineTo(a,y(z));c.lineTo(b,y(z));c.stroke();
+      }
+      if(!s.w||s.i!==sections[i+1]?.i||!sections[i+1]?.w) {
+        c.fillStyle=s.w?'#383734':'#707076';c.fillRect(layerStart,height-29,Math.max(1,b-layerStart-1),12);
+        if(s.w&&b-layerStart>23) {
+          c.fillStyle='#dedcd8';c.textAlign='center';
+          const name=stack[s.i].name;
+          c.fillText(c.measureText(name).width+8<b-layerStart?name:'L'+(s.i+1),(layerStart+b)/2,height-23);
+        }
+        layerStart=b;
       }
       prev=z;
     }
-    hint.textContent=active?stack[active.i].name+' · '+active.length.toFixed(3)+' mm · '+ohms(map.value(active))+
-      (!map.diff&&active.method==='formula'?' · Formula fallback':''):
-      (map.diff?'Differential':'Single-ended')+' · '+ohms(min)+(ohms(min)===ohms(max)?'':' to '+ohms(max));
-  }
-  const at=e=>spans.find(r=>r.right>=e.offsetX*240/canvas.clientWidth-35)?.s;
-  canvas.onpointermove=e=>{const s=at(e);draw(s);if(s) show(s,false);else restore();};
-  canvas.onpointerleave=()=>{draw();restore();};
-  canvas.onclick=e=>{const s=at(e);if(s) show(s,true);};
-  draw();el.append(canvas,hint);
-  if(spans.some(r=>r.fallback)) el.append(element('span','signal-fallback','Amber line above plot · Formula fallback'));
-  return el;
-}
-
-return {ohms,impedanceScale,impedanceMap,profile};
-})();
-
-const module_signal_stack_js = (()=>{
-const {compareCopperLayers} = module_model_js;
-
-const signalLayers=layers=>layers.filter(l=>l.kind==='Copper'&&l.context!=='MISC').sort(compareCopperLayers);
-
-// Each gap belongs to the foil above it. Preserve known dimensions when
-// estimating missing gaps. Never shift rows across a missing copper layer.
-function signalStack(layers,stackup) {
-  const copper=signalLayers(layers),rows=stackup?.rows||[];
-  const foils=rows.filter(r=>/^copper$/i.test(r.kind));
-  const aligned=foils.length===copper.length&&copper.every((l,i)=>!l.manualAssignment&&!foils[i].group&&
-    (l.format==='Gerber'||foils[i].name.toLowerCase()===l.name.toLowerCase()));
-  const dielectric=r=>/^(diel|core|prepreg)/i.test(r.kind);
-  const legacy=aligned&&!rows.some(dielectric);
-  const count=copper.length;
-  const positive=v=>Number.isFinite(+v)&&+v>0?+v:0;
-  const stack=copper.map((l,i)=>{
-    const foil=aligned?foils[i]:null;
-    const between=foil&&i+1<count?rows.slice(rows.indexOf(foil)+1,rows.indexOf(foils[i+1])):[];
-    const plies=between.length&&between.every(dielectric);
-    const complete=plies&&between.every(r=>positive(r.thickness));
-    const below=legacy&&i+1<count?positive(foil.gapBelow):0;
-    const gap=complete?between.reduce((s,r)=>s+Number(r.thickness),0):below;
-    const dk=complete&&between.every(r=>positive(r.dk)>=1)?gap/between.reduce((s,r)=>s+r.thickness/r.dk,0):
-      plies&&between.length===1?positive(between[0].dk):legacy?positive(foil.dk):0;
-    const thickness=positive(foil?.thickness),weight=positive(foil?.copperWeight);
-    const outer=i===0||i===count-1;
-    const face=outer&&aligned?(i===0?rows.slice(0,rows.indexOf(foil)).reverse():rows.slice(rows.indexOf(foil)+1)):[];
-    const mask=face.find(r=>/^solder[ _-]?mask$/i.test(r.kind));
-    const cover=positive(mask?.thickness),maskDk=positive(mask?.dk);
-    const source={thickness:thickness?'Imported':weight?'From oz/ft²':'Assumed',
-      gap:below?'Below foil':complete?'Imported':'Estimated',dk:dk>=1?'Imported':'Assumed'};
-    if(outer) {
-      source.cover=cover?'Imported':'Omitted';
-      source.maskDk=maskDk>=1?'Imported':'Assumed';
+    const s=sections[active];
+    if(s) {
+      const mid=x(ends[active]-s.length/2);
+      c.fillStyle='#fff';c.fillRect(mid,top,1,height-29);
+      if(map.value(s)){c.beginPath();c.arc(mid,y(map.value(s)),4,0,2*Math.PI);c.fill();}
     }
-    return {name:l.name,...(outer?{cover,maskDk:maskDk>=1?maskDk:3.5}:{}),thickness:thickness||weight*.0348||.035,gap,dk:dk>=1?dk:4.2,
-      reference:count===1?-1:i===count-1?i-1:i+1,source,
-      imported:{cover:!!cover,maskDk:maskDk>=1,gap:!!gap,dk:dk>=1,thickness:!!thickness}};
+    hint.textContent=s?'#'+(active+1)+' · '+stack[s.i].name+' · '+(s.w?ohms(map.value(s)):'Via')+
+      ' · '+s.length.toFixed(3)+' mm'+(s.w?' · '+compact(s.w*1000)+' µm wide':'')+(fallback(s)?' · Formula fallback':''):
+      range+' · Hover to preview, click to inspect'+(map.diff?' · Grey outside paired runs':' · Grey for vias or missing data');
+  }
+  const resize=new ResizeObserver(()=>{
+    width=canvas.clientWidth;height=canvas.clientHeight;
+    const ratio=Math.min(devicePixelRatio||1,2);
+    canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
+    c.setTransform(ratio,0,0,ratio,0,0);draw();
   });
-  const missing=stack.slice(0,-1).filter(l=>!l.gap);
-  const remaining=(positive(stackup?.thickness)||1.6)-stack.reduce((v,l)=>v+l.thickness+l.gap,0);
-  for(const l of missing) l.gap=remaining>0?remaining/missing.length:.1;
-  return stack;
+  resize.observe(canvas);
+  const at=e=>sectionAt(ends,(e.offsetX-left)*length/(width-left-right));
+  canvas.onpointermove=e=>preview(at(e));
+  canvas.onpointerleave=()=>preview(-1);
+  canvas.onclick=e=>{const i=at(e);if(i>=0) pin(i);};
+  canvas.setAttribute('aria-label',heading.textContent+' '+range+'. Select sections from the route list.');
+  return {el,show(i){if(active!==i){active=i;draw();}},dispose:()=>resize.disconnect()};
 }
 
-// First-order, single-ended Z0 and ps/mm. The inner-layer model assumes
-// centred stripline between adjacent reference foils. Outer layers use a
-// quasi-static microstrip expression with an effective-width correction.
-function transmission(stack,i,w) {
-  const {thickness:t,reference}=stack[i];
-  if(reference<0) return {};
-  const inner=i>0&&i<stack.length-1;
-  const gap=stack[Math.min(i,reference)];
-  let er=gap.dk,z;
-  if(inner) {
-    const a=stack[i-1],b=stack[i],spacing=a.gap+b.gap+t;
-    er=(a.gap+b.gap)/(a.gap/a.dk+b.gap/b.dk);
-    z=60/Math.sqrt(er)*Math.log(1.9*spacing/(.8*w+t));
-  } else {
-    const h=gap.gap;
-    const u=(w+t/Math.PI*Math.log(1+4*Math.E*h/t))/h;
-    er=(er+1)/2+(er-1)/2*(1/Math.sqrt(1+12/u)+(u<1?.04*(1-u)**2:0));
-    z=u<=1?60/Math.sqrt(er)*Math.log(8/u+u/4):
-      120*Math.PI/(Math.sqrt(er)*(u+1.393+.667*Math.log(u+1.444)));
-  }
-  return {z:z>0?z:undefined,ps:Math.sqrt(er)/.299792458};
-}
-
-function viaDelay(stack,from,to) {
-  let length=0,delay=0;
-  for(let i=Math.min(from,to);i<Math.max(from,to);i++) {
-    const d=stack[i].gap+(stack[i].thickness+stack[i+1].thickness)/2;
-    length+=d;delay+=d*Math.sqrt(stack[i].dk)/.299792458;
-  }
-  return {length,delay};
-}
-
-// Restrict suggestions to an unambiguous polarity token or trailing +/-.
-function pairName(name) {
-  const match=/([_./-]|D|TX|RX|CLK)([PN])(?=\d*$)|([+-])$/i.exec(name);
-  if(!match) return;
-  const other={P:'N',N:'P',n:'p',p:'n','+':'-','-':'+'};
-  const i=match.index+(match[1]?.length||0);
-  return name.slice(0,i)+other[name[i]]+name.slice(i+1);
-}
-
-function channelKey(name) {
-  return name.replace(/([_./-]|D|TX|RX|CLK)[PN](?=\d*$)|[+-]$/i,'$1±').replace(/\d+(?=\]?(_?±)?$)/,'#');
-}
-
-return {signalLayers,signalStack,transmission,viaDelay,pairName,channelKey};
-})();
-
-const module_signal_panel_js = (()=>{
-const {impedanceMap,profile,ohms} = module_signal_map_js;
-const {element,note,row,button,choice,field,number,result,list,toggle} = module_controls_js;
-const {signalStack,pairName,channelKey} = module_signal_stack_js;
-const {stroke,flash,circle,boardBounds} = module_model_js;
-
-const trace='#70e7cd',alert='#ff956f',other='#a9bbff';
-const mm=v=>v.toFixed(3)+' mm';
-const ps=v=>v==null?'—':v.toFixed(1)+' ps';
-const link=(text,fn)=>button(text,fn,'link-button');
-const title=text=>element('h3','section-title',text);
-const box=()=>element('div','tool-list');
-const ink=s=>s.w?stroke([s.a,s.b],s.w,{minPixels:3}):flash(...s.a,circle(.4));
-const label=(stack,s)=>stack[s.i].name+(s.w?'':' → '+stack[s.to].name);
-
-function editStack(panel,settings,defaults,back) {
-  const draft=structuredClone(settings.stack);
-  const inputs=[];
-  function input(layer,key,caption,scale=1) {
-    const control=number(+(layer[key]*scale).toFixed(6),key==='cover'?0:key==='dk'||key==='maskDk'?1:.001);
-    control.max=key==='dk'||key==='maskDk'?100:100000;
-    control.required=true;
-    inputs.push({control,layer,key,scale});
-    const source=layer.edited?.[key]?'Edited':layer.source[key];
-    return field(caption+' · '+source,control);
-  }
-  function save() {
-    for(const {control,layer,key,scale} of inputs) {
-      if(!control.reportValidity()) return;
-      const value=control.valueAsNumber/scale;
-      if(Math.abs(value-layer[key])>1e-8) {
-        layer[key]=value;
-        (layer.edited??={})[key]=true;
-      }
-    }
-    settings.stack=draft;back();
-  }
-  panel.replaceChildren(title('SIGNAL STACKUP'),note('Top to bottom. Each dielectric separates the two adjacent copper layers. Set mask thickness above copper to zero for bare copper. Edits last until the board step or layer assignments change.'));
-  for(const l of draft) {
-    const card=element('div','tool-detail');
-    card.append(element('strong',null,l.name),input(l,'thickness','Copper (µm)',1000));
-    if(l.gap) card.append(row(input(l,'gap','Gap (µm)',1000),input(l,'dk','Dk')));
-    if(l.cover!==undefined) card.append(row(input(l,'cover','Mask (µm)',1000),input(l,'maskDk','Mask Dk')));
-    panel.append(card);
-  }
-  panel.append(row(button('Apply',save,'primary'),link('Cancel',back),link('Reset',()=>{settings.stack=defaults();back();})));
-}
-
-function assumptions(stack,step,out) {
-  const el=element('div','signal-assumptions');
-  const fallback=out.sections?.filter(s=>s.method==='formula')||[];
-  if(fallback.length) {
-    const reasons=[...new Set(fallback.map(s=>s.fallbackReason))];
-    el.append(element('strong','signal-fallback','Formula fallback on '+fallback.length+' route section'+
-      (fallback.length===1?'':'s')+' · '+reasons.join(' · ')));
-  }
-  if(out.stats?.pairReason) el.append(note('Some differential results unavailable · '+out.stats.pairReason));
-  const uncertain=new Set();
-  const fmt=(n,k)=>k==='dk'||k==='maskDk'?+n.toFixed(3):+(n*1000).toFixed(2)+' µm';
-  const fields=[['thickness','Copper'],['gap','Gap'],['dk','Dk'],['cover','Mask'],['maskDk','Mask Dk']];
-  for(const [k,label] of fields) {
-    const values=stack.filter(l=>l[k]&&!l.imported[k]&&!l.edited?.[k]&&
-      (k!=='dk'||l.gap)&&(k!=='maskDk'||l.cover));
-    if(values.length) uncertain.add(label+' '+[...new Set(values.map(l=>fmt(l[k],k)))].join(' / '));
-  }
-  const count=step.stackup?.copperCount;
-  if(count&&count!==stack.length) el.append(note('Missing or extra copper layers. Verify the stack before using impedance values.'));
-  if(uncertain.size) el.append(element('strong',null,'Assumed or estimated · '+[...uncertain].join(' · ')));
-  const details=element('details');
-  details.append(element('summary',null,'Model inputs · '+(step.stackup?.source||'No stackup supplied')));
-  const total=stack.reduce((n,l)=>n+l.thickness+l.gap,0);
-  if(stack.some(l=>l.gap&&!l.imported.gap&&!l.edited?.gap)) details.append(note('Missing gaps share the remaining thickness from '+(step.stackup?.thickness?mm(+step.stackup.thickness)+' reported':'1.6 mm assumed')+'.'));
-  if(step.stackup?.thickness&&Math.abs(total-step.stackup.thickness)>.05)
-    el.append(note('Copper and gaps total '+mm(total)+'. Board reports '+mm(+step.stackup.thickness)+'.'));
-  if(stack.some(l=>l.thickness<.001||l.gap&&l.gap<.001)) el.append(note('Sub-micron layer detected. Check for placeholder values.'));
-  for(const l of stack) {
-    const info=fields.filter(([k])=>l[k]&&(k!=='dk'||l.gap)&&(k!=='maskDk'||l.cover))
-      .map(([k,label])=>label+' '+fmt(l[k],k)+' ('+(l.edited?.[k]?'edited':l.source[k].toLowerCase())+')');
-    details.append(element('strong',null,l.name),note(info.join(' · ')));
-  }
-  details.append(note('All adjacent foils are treated as solid planes. Delay uses isolated traces. Pads and via impedance are excluded.'));
-  details.append(note('The 2D field solver uses air or a uniform mask above outer traces and the specified gaps on inner layers. Only matched parallel pairs include coupling.'));
-  if(fallback.length) details.append(note('Sections marked “Formula fallback” assume centred stripline for inner traces and omit solder mask and coupling.'));
-  el.append(details);
-  return el;
-}
-
-function sectionInfo(s) {
-  const parts=[mm(s.length)];
-  if(!s.w) return parts.concat('Via').join(' · ');
-  parts.push(mm(s.w)+' wide',ohms(s.z)+' single');
-  if(s.er) parts.push('Effective Dk '+s.er.toFixed(2),s.ps.toFixed(2)+' ps/mm',s.pfPerM.toFixed(1)+' pF/m');
-  if(s.pair) {
-    const {gap,differential,even,odd,coupling}=s.pair;
-    parts.push(mm(gap)+' pair gap',ohms(differential)+' differential',ohms(odd.z)+' odd',ohms(even.z)+' even',
-      'Capacitive coupling '+(100*coupling).toFixed(1)+'%');
-  }
-  return parts.join(' · ');
-}
-
-function signalPanel({body,state,settings,initial,run,focus,highlight,clearOverlay}) {
-  const panel=element('div','tool-body signal-panel');
-  body.append(panel);
-  const defaults=()=>signalStack(state.layers,state.step.stackup);
-  settings.stack??=defaults();
-  settings.paths??=new Map();
-  settings.limit??=.5;
-  settings.page??='Route';
-  const scroll=()=>{body.closest('.inspector-content').scrollTop=0;};
-  if(!settings.stack.length) {panel.append(note('Assign copper layers to inspect signals.'));return;}
-  let names,available,requested=initial?.name;
-  function edit() {
-    clearOverlay();scroll();editStack(panel,settings,defaults,()=>names?analyse():load());
-  }
-  function load() {
-    panel.replaceChildren(button('Index signal routes',load));
-    run('signal',{query:{}},out=>{
-      const collator=new Intl.Collator(undefined,{numeric:true});
-      names=out.names.sort(collator.compare);
-      available=new Set(names);
-      const chosen=requested||settings.name;
-      if(!names.length||chosen&&!available.has(chosen)) return picker(false);
-      const suggested=names.find(n=>available.has(pairName(n)))||names.find(n=>/^(?:GPIO|DQ|CLK|TX|RX)/i.test(n));
-      select(chosen||suggested||names[0]);
-    });
-  }
-  function select(name,keep=false) {
-    requested=null;
-    if(!keep&&(!settings.group||!settings.group.includes(name))) {
-      const key=channelKey(name);
-      const matches=names.filter(n=>channelKey(n)===key);
-      settings.group=matches.length<=128?matches:[name];
-      const mate=pairName(name);
-      if(available.has(mate)&&!settings.group.includes(mate)) settings.group.push(mate);
-    }
-    settings.name=name;analyse();
-  }
-  function picker(group) {
-    const search=element('input','tool-search'),rows=box();
-    search.type='search';search.placeholder='Filter signal names…';
-    const chosen=new Set(settings.group),apply=button('',()=>{
-      settings.group=[...chosen];analyse();
-    },'primary');
-    function count() {
-      apply.textContent='Compare '+chosen.size;
-      apply.disabled=chosen.size<1||chosen.size>128;
-    }
-    function render() {
-      const term=search.value.toLowerCase();
-      list(rows,names.filter(n=>n.toLowerCase().includes(term)),n=>group?
-        toggle(n,chosen.has(n),on=>{if(on) chosen.add(n);else chosen.delete(n);count();}):
-        result(n,pairName(n)&&available.has(pairName(n))?'Pair with '+pairName(n):'',()=>select(n)));
-      count();
-    }
-    panel.replaceChildren();
-    if(requested) panel.append(note('No supported trace strokes for '+requested+'.'));
-    if(!names.length) {
-      panel.append(note('Signal analysis needs named, positive copper strokes. Try ODB++, IPC-2581 or Gerber with net attributes. Pads and pours alone cannot establish a route.'),link('Edit signal stackup',edit));
-      return;
-    }
-    if(group) panel.append(row(apply,link('Clear',()=>{chosen.clear();render();}),link('Cancel',analyse)),note('Select up to 128 routes. Choose a timing reference after comparing.'));
-    else if(available.has(settings.name)) panel.append(link('‹ Back to route',analyse));
-    search.oninput=render;panel.append(search,rows);render();scroll();search.focus();
-  }
-  function analyse() {
-    if(!available.has(settings.name)) return picker(false);
-    const {name,stack,group,limit}=settings;
-    clearOverlay();scroll();
-    panel.replaceChildren(button('Analyse '+name,analyse));
-    run('signal',{query:{name,stack,group,limit,paths:Object.fromEntries(settings.paths)}},render);
-  }
-  function render(out) {
-    const {stack,name,page}=settings;
-    const target=element('div','tool-body');
-    const tabs=row(...['Route','Skew','Risks'].map(tab=>{
-      const b=button(tab,()=>{settings.page=tab;render(out);},'secondary');
-      b.setAttribute('aria-pressed',String(page===tab));return b;
-    }));
-    tabs.classList.add('signal-tabs');
-    panel.replaceChildren(row(result(name,'Change signal ›',()=>picker(false),trace),link('Edit stackup',edit)),
-      assumptions(stack,state.step,out),tabs,target);
-    const sections=out.sections||[],features=sections.map(ink);
-    const map=impedanceMap(sections,settings,()=>render(out));
-    const colours=new Map();
-    const mateFeatures=map.diff&&out.matePath?.map(ink);
-    if(mateFeatures) colours.set(map.color({}),mateFeatures.slice());
-    sections.forEach((s,i)=>{
-      const c=map.color(s);
-      if(!colours.has(c)) colours.set(c,[]);
-      colours.get(c).push(features[i]);
-      if(map.diff&&s.mateRun) colours.get(c).push(ink(s.mateRun));
-    });
-    if(out.assumed&&page!=='Route') target.append(note('Unspecified drill spans assumed through.'));
-    function paint(extra=[]) {
-      if(!features.length) return clearOverlay();
-      const groups=Array.from(colours,([c,fs])=>[c,fs,extra.length?.38:1]);
-      highlight(groups.concat(extra),.74);
-    }
-    function zoom(s,fit=true) {
-      const marks=[ink(s)],groups=[[s.i!==undefined&&s.z?'#fff':alert,marks]];
-      if(map.diff&&s.mateRun) marks.push(ink(s.mateRun));
-      if(s.neighbor) groups.push([other,[ink(s.neighbor)]]);
-      paint(groups);
-      if(fit) focus(boardBounds([{features:marks}]),2);
-    }
-    paint();
-    if(features.length&&page!=='Route') target.append(map.el);
-    if(page==='Skew') {
-      const valid=out.group.filter(g=>!g.error),delays=valid.map(g=>g.delay).filter(Number.isFinite);
-      const ref=valid.find(g=>g.name===settings.reference)||valid[0];
-      const reference=choice(valid.map(g=>g.name),ref?.name,n=>{settings.reference=n;render(out);});
-      const spread=delays.length>1?ps(Math.max(...delays)-Math.min(...delays)):'—';
-      target.append(row(element('strong',null,'Spread '+spread),link('Edit group',()=>picker(true))),
-        note(valid.length+' of '+out.group.length+' resolved. Select a route to inspect it. Check inferred pairs and stackup.'));
-      if(ref) target.append(field('Timing reference',reference));
-      const pairs=valid.flatMap(g=>{
-        const mate=valid.find(m=>m.name===pairName(g.name));
-        return mate&&g.name<mate.name&&g.delay!=null&&mate.delay!=null?[(g.delay+mate.delay)/2]:[];
-      });
-      if(pairs.length>1) target.append(note('Pair-to-pair spread '+ps(Math.max(...pairs)-Math.min(...pairs))+' · mean delay of each inferred pair.'));
-      const rows=box();target.append(rows);
-      list(rows,out.group,g=>{
-        const mate=out.group.find(m=>m.name===pairName(g.name)&&!m.error);
-        const delta=g.delay!=null&&ref?.delay!=null?' · Δ '+ps(g.delay-ref.delay):'';
-        const pair=mate&&mate.delay!=null&&g.delay!=null?' · Pair '+ps(Math.abs(mate.delay-g.delay)):'';
-        const item=result(g.name+(mate?' ↔ '+mate.name:''),g.error||mm(g.length)+' · '+ps(g.delay)+delta+pair,()=>{
-          settings.page='Route';select(g.name,true);
-        },g.error?alert:g.name===name?trace:null);
-        if(g.fallback) item.append(element('span','signal-fallback','Formula fallback'));
-        return item;
-      });
-      return;
-    }
-    if(out.ends?.length>=2&&(!out.sections||page==='Route')) {
-      const opts=out.ends.map(e=>[e.id,e.label]);
-      const ids=settings.paths.get(name)||opts.map(e=>e[0]);
-      const a=choice(opts,ids[0]),b=choice(opts,ids[1]);
-      const change=()=>{settings.paths.set(name,[a.value,b.value]);analyse();};
-      a.onchange=b.onchange=change;
-      target.append(field('From',a),field('To',b));
-      if(out.error) target.append(button('Trace selected path',change));
-    }
-    if(out.error) {target.append(note(out.error+'. Only connected, unambiguous drawn paths can be measured.'));return;}
-    if(page==='Risks') {
-      const gap=number(settings.limit);gap.max=10;gap.required=true;
-      target.append(row(field('Max clearance (mm)',gap),button('Check',()=>{
-        if(gap.reportValidity()) {settings.limit=gap.valueAsNumber;analyse();}
-      })));
-      const rows=box(),gaps=box();
-      target.append(title('PARALLEL RUNS · '+out.hits.length),
-        note('Crosstalk screening · longest same-layer overlap per named neighbour within 5°. Smaller gaps and longer runs increase concern.'),rows,
-        title('REFERENCE GAPS · '+out.gaps.length),note('Sampled adjacent copper coverage only. Does not establish ground connectivity.'),gaps);
-      list(rows,out.hits,h=>result(h.name+(h.name===pairName(name)?' · likely mate':''),mm(h.length)+' overlap · '+mm(h.gap)+' gap',()=>zoom(h),other),
-        out.unavailable?'WebAssembly unavailable. Parallel screening skipped.':settings.limit?'No matching parallel runs.':'Screening disabled.');
-      list(gaps,out.gaps,g=>result(stack[g.ref].name,mm(g.length)+' missing under '+stack[g.i].name,()=>zoom(g),alert),
-        stack.length>1?'No sampled gaps.':'No adjacent copper layer.');
-      return;
-    }
-    const metrics=element('div','signal-metrics');
-    for(const [key,value] of [['Length',mm(out.length)],['Delay',ps(out.delay)],['Vias',out.vias]]) {
-      const el=element('div',null,key);el.append(element('strong',null,value));metrics.append(el);
-    }
-    const rows=box();
-    const mate=out.group.find(g=>g.name===pairName(name)&&g.delay!=null);
-    if(mate&&out.delay!=null) target.append(link('Pair skew '+ps(Math.abs(out.delay-mate.delay))+' · '+mate.name,()=>{settings.page='Skew';render(out);}));
-    target.append(metrics,note(mm(out.planar)+' planar + '+mm(out.vertical)+' vertical'+(out.assumed?' · Assumed drill span':'')),
-      map.el,profile(sections,stack,map,zoom,()=>paint()),
-      row(link('Fit route',()=>{paint();focus(boardBounds([{features},{features:mateFeatures||[]}]));}),link(out.gaps.length+' reference gaps',()=>{settings.page='Risks';render(out);})),
-      note('Assumes solid references. Sampled gaps do not adjust Z₀.'),
-      title('ROUTE SECTIONS'),rows);
-    if(out.mate) target.insertBefore(note('Inferred mate '+out.mate+'. Differential values require equal-width parallel runs within 1 mm.'),map.el);
-    list(rows,sections,s=>{
-      const item=result(label(stack,s),sectionInfo(s),()=>zoom(s),map.color(s));
-      if(s.method==='formula') item.append(element('span','signal-fallback','Formula fallback · '+s.fallbackReason));
-      return item;
-    });
-  }
-  if(initial?.edit) edit();else load();
-}
-
-return {signalPanel};
+return {ohms,impedanceScale,impedanceSummary,impedanceMap,sectionAt,profile};
 })();
 
 const module_inspection_js = (()=>{
@@ -6350,6 +6117,743 @@ function snapPoint(viewer,state,point,mode) {
 }
 
 return {distance,lerp,nearest,intersection,contours,segments,minimumPair,constrain,snapPoint};
+})();
+
+const module_signal_route_js = (()=>{
+const {impedanceMap,profile,ohms} = module_signal_map_js;
+const {element,note,row,button} = module_controls_js;
+const {stroke,flash,circle,boardBounds} = module_model_js;
+const {distance,nearest} = module_measure_js;
+const {SpatialIndex} = module_spatial_js;
+
+const ink=s=>s.w?stroke([s.a,s.b],s.w,{minPixels:4}):flash(...s.a,circle(.4));
+const mm=v=>v.toFixed(3)+' mm';
+const label=(stack,s)=>stack[s.i].name+(s.w?'':' → '+stack[s.to].name);
+
+function sectionInfo(s) {
+  const grid=element('span','signal-extra');
+  function datum(key,value) {
+    grid.append(element('span',null,key),element('b',null,value));
+  }
+  if(s.delay!=null) datum('Delay',s.delay.toFixed(2)+' ps');
+  if(s.w) datum('Single-ended',ohms(s.z));
+  if(s.er) {
+    datum('Effective Dk',s.er.toFixed(2));
+    datum('Propagation',s.ps.toFixed(2)+' ps/mm');
+    datum('Capacitance',s.pfPerM.toFixed(1)+' pF/m');
+  }
+  if(s.pair) {
+    const {gap,differential,even,odd,coupling}=s.pair;
+    datum('Pair gap',mm(gap));
+    datum('Differential',ohms(differential));
+    datum('Odd / even mode',ohms(odd.z)+' / '+ohms(even.z));
+    datum('Capacitive coupling',(100*coupling).toFixed(1)+'%');
+  }
+  return grid;
+}
+
+function endpoints(sections,names) {
+  return v=>{
+    const {ctx}=v;
+    ctx.save();ctx.font='600 11px sans-serif';ctx.textBaseline='middle';
+    const a=v.screen(...sections[0].a),b=v.screen(...sections.at(-1).b);
+    for(const [i,[x,y]] of [a,b].entries()) {
+      if(x<0||y<0||x>v.width||y>v.height) continue;
+      const text=names[i],w=ctx.measureText(text).width+14;
+      const left=Math.max(3,Math.min(v.width-w-3,x-w/2)),top=y+(i===(a[1]<b[1]?0:1)?-33:12);
+      ctx.fillStyle='#242321';ctx.strokeStyle='#eee';ctx.lineWidth=1;
+      ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();ctx.stroke();
+      ctx.beginPath();ctx.roundRect(left,top,w,21,5);ctx.fill();ctx.stroke();
+      ctx.fillStyle='#fff';ctx.fillText(text,left+7,top+11);
+    }
+    ctx.restore();
+  };
+}
+
+// Only index the displayed route, including the matching half of a pair.
+function routeHit(sections,map) {
+  const marks=[],owners=[];
+  sections.forEach((s,i)=>{
+    marks.push(ink(s));owners.push(i);
+    if(map.diff&&s.mateRun) {marks.push(ink(s.mateRun));owners.push(i);}
+  });
+  const index=new SpatialIndex(marks,boardBounds([{features:marks}]));
+  return (p,r)=>{
+    const [x,y]=p;
+    const candidates=index.query([x-r,y-r,x+r,y+r])??marks.keys();
+    let best=Infinity,found=-1;
+    for(const i of candidates) {
+      const f=marks[i],d=f.path?distance(p,nearest(p,...f.path)):distance(p,[f.x,f.y]);
+      if(d<best&&d<=r+(f.w||.4)/2) {found=owners[i];best=d;}
+    }
+    return found;
+  };
+}
+
+function routeView({target,settings,out,viewer,highlight,focus,redraw,model,names,risks,fitOnOpen}) {
+  const {sections}=out,{stack}=settings;
+  let pinned=-1,active=-1,chart;
+  const map=impedanceMap(sections,settings,redraw,pin);
+  const colours=new Map(),annotate=endpoints(sections,names);
+  if(map.diff&&out.matePath) colours.set(map.color({}),out.matePath.map(ink));
+  for(const s of sections) {
+    const color=map.color(s);
+    if(!colours.has(color)) colours.set(color,[]);
+    colours.get(color).push(ink(s));
+    if(map.diff&&s.mateRun) colours.get(color).push(ink(s.mateRun));
+  }
+  const bounds=boardBounds([...colours.values()].map(features=>({features})));
+  function marks(i) {
+    const s=sections[i],fs=[ink(s)];
+    if(map.diff&&s.mateRun) fs.push(ink(s.mateRun));
+    return fs;
+  }
+  function paint(i) {
+    const groups=Array.from(colours,([c,fs])=>[c,fs,i>=0 ? .48 : 1]);
+    if(i>=0) groups.push(['#fff',marks(i)]);
+    highlight(groups,.68,null,null,annotate);
+  }
+  const rows=element('div','tool-list signal-sections');
+  const index=routeHit(sections,map);
+  const pageSize=60;
+  let start=0;
+  function showRows(page) {
+    start=page*pageSize;
+    rows.replaceChildren();
+    for(let i=start;i<Math.min(start+pageSize,sections.length);i++) {
+      const s=sections[i];
+      const item=button('',()=>pin(i),'tool-result signal-section');
+      item.style.borderLeft='3px solid '+map.color(s);
+      const head=row(element('strong',null,(i+1)+' · '+label(stack,s)),element('b',null,s.w?ohms(map.value(s)):'Via'));
+      const dims=mm(s.length)+(s.w?' · '+Number((s.w*1000).toFixed(2))+' µm wide':' vertical');
+      item.append(head,element('small',null,dims),sectionInfo(s));
+      if(s.method==='formula') item.append(element('span','signal-fallback','Formula fallback · '+s.fallbackReason));
+      item.onpointerenter=item.onfocus=()=>preview(i);
+      item.onpointerleave=item.onblur=()=>preview(-1);
+      rows.append(item);
+    }
+    pageLabel.textContent=sections.length>pageSize?(start+1)+'–'+(start+rows.childElementCount)+' of '+sections.length:sections.length+' sections';
+    prev.disabled=!start;next.disabled=start+pageSize>=sections.length;
+    markRows();
+  }
+  function markRows() {
+    for(const [j,item] of Array.from(rows.children).entries()) {
+      item.classList.toggle('is-preview',j+start===active);
+      item.setAttribute('aria-pressed',String(j+start===pinned));
+    }
+  }
+  function preview(i) {
+    if(i<0) i=pinned;
+    if(i===active) return;
+    active=i;chart?.show(i);paint(i);markRows();
+  }
+  function pin(i,zoom=true) {
+    pinned=i;
+    if(i>=0&&(i<start||i>=start+pageSize)) showRows(Math.floor(i/pageSize));
+    preview(i);markRows();
+    if(i<0) return;
+    rows.children[i-start].scrollIntoView({block:'nearest'});
+    if(zoom) focus(boardBounds([{features:marks(i)}]),2);
+  }
+  function fit() {
+    pin(-1);
+    if(start) showRows(0);
+    target.closest('.inspector-content').scrollTop=0;
+    focus(bounds,2,true);
+  }
+  const prev=button('‹',()=>showRows(start/pageSize-1)),next=button('›',()=>showRows(start/pageSize+1));
+  prev.title='Previous sections';next.title='Next sections';
+  const pageLabel=element('strong');
+  showRows(0);
+  target.append(map.el);
+  const media=matchMedia('(max-width:850px), (max-height:540px)');
+  function placeChart() {
+    if(media.matches) map.el.after(chart.el);
+    else document.querySelector('.workspace').append(chart.el);
+  }
+  if(map.summary.measured) {
+    chart=profile(sections,stack,map,preview,pin,settings.name);
+    placeChart();media.addEventListener('change',placeChart);
+  }
+  target.append(model,risks);
+  target.append(sections.length>pageSize?row(prev,pageLabel,next):pageLabel,rows);
+  paint(-1);
+  viewer.resize();
+  if(fitOnOpen) fit();
+  const board=viewer.canvas;
+  function move(e) {
+    preview(e.buttons?-1:index(viewer.world(e.offsetX,e.offsetY),5/viewer.view.s));
+  }
+  const leave=()=>preview(-1);
+  board.addEventListener('pointermove',move);
+  board.addEventListener('pointerleave',leave);
+  return {
+    clicked(p) {
+      const i=index(viewer.world(...p),6/viewer.view.s);
+      if(i<0) return false;
+      pin(i,false);return true;
+    },
+    escape:fit,fit,
+    dispose() {
+      board.removeEventListener('pointermove',move);
+      board.removeEventListener('pointerleave',leave);
+      media.removeEventListener('change',placeChart);
+      chart?.dispose();chart?.el.remove();
+    }
+  };
+}
+
+return {ink,routeView};
+})();
+
+const module_signal_stack_js = (()=>{
+const {compareCopperLayers} = module_model_js;
+
+const signalLayers=layers=>layers.filter(l=>l.kind==='Copper'&&l.context!=='MISC').sort(compareCopperLayers);
+
+// Each gap belongs to the foil above it. Preserve known dimensions when
+// estimating missing gaps. Never shift rows across a missing copper layer.
+function signalStack(layers,stackup) {
+  const copper=signalLayers(layers),rows=stackup?.rows||[];
+  const foils=rows.filter(r=>/^copper$/i.test(r.kind));
+  const aligned=foils.length===copper.length&&copper.every((l,i)=>!l.manualAssignment&&!foils[i].group&&
+    (l.format==='Gerber'||foils[i].name.toLowerCase()===l.name.toLowerCase()));
+  const dielectric=r=>/^(diel|core|prepreg)/i.test(r.kind);
+  const legacy=aligned&&!rows.some(dielectric);
+  const count=copper.length;
+  const positive=v=>Number.isFinite(+v)&&+v>0?+v:0;
+  const stack=copper.map((l,i)=>{
+    const foil=aligned?foils[i]:null;
+    const between=foil&&i+1<count?rows.slice(rows.indexOf(foil)+1,rows.indexOf(foils[i+1])):[];
+    const plies=between.length&&between.every(dielectric);
+    const complete=plies&&between.every(r=>positive(r.thickness));
+    const below=legacy&&i+1<count?positive(foil.gapBelow):0;
+    const gap=complete?between.reduce((s,r)=>s+Number(r.thickness),0):below;
+    const dk=complete&&between.every(r=>positive(r.dk)>=1)?gap/between.reduce((s,r)=>s+r.thickness/r.dk,0):
+      plies&&between.length===1?positive(between[0].dk):legacy?positive(foil.dk):0;
+    const thickness=positive(foil?.thickness),weight=positive(foil?.copperWeight);
+    const outer=i===0||i===count-1;
+    const face=outer&&aligned?(i===0?rows.slice(0,rows.indexOf(foil)).reverse():rows.slice(rows.indexOf(foil)+1)):[];
+    const mask=face.find(r=>/^solder[ _-]?mask$/i.test(r.kind));
+    const cover=positive(mask?.thickness),maskDk=positive(mask?.dk);
+    const source={thickness:thickness?'Imported':weight?'From oz/ft²':'Assumed',
+      gap:below?'Below foil':complete?'Imported':'Estimated',dk:dk>=1?'Imported':'Assumed'};
+    if(outer) {
+      source.cover=cover?'Imported':'Omitted';
+      source.maskDk=maskDk>=1?'Imported':'Assumed';
+    }
+    return {name:l.name,...(outer?{cover,maskDk:maskDk>=1?maskDk:3.5}:{}),thickness:thickness||weight*.0348||.035,gap,dk:dk>=1?dk:4.2,
+      reference:count===1?-1:i===count-1?i-1:i+1,source,
+      imported:{cover:!!cover,maskDk:maskDk>=1,gap:!!gap,dk:dk>=1,thickness:!!thickness}};
+  });
+  const missing=stack.slice(0,-1).filter(l=>!l.gap);
+  const remaining=(positive(stackup?.thickness)||1.6)-stack.reduce((v,l)=>v+l.thickness+l.gap,0);
+  for(const l of missing) l.gap=remaining>0?remaining/missing.length:.1;
+  return stack;
+}
+
+// First-order, single-ended Z0 and ps/mm. The inner-layer model assumes
+// centred stripline between adjacent reference foils. Outer layers use a
+// quasi-static microstrip expression with an effective-width correction.
+function transmission(stack,i,w) {
+  const {thickness:t,reference}=stack[i];
+  if(reference<0) return {};
+  const inner=i>0&&i<stack.length-1;
+  const gap=stack[Math.min(i,reference)];
+  let er=gap.dk,z;
+  if(inner) {
+    const a=stack[i-1],b=stack[i],spacing=a.gap+b.gap+t;
+    er=(a.gap+b.gap)/(a.gap/a.dk+b.gap/b.dk);
+    z=60/Math.sqrt(er)*Math.log(1.9*spacing/(.8*w+t));
+  } else {
+    const h=gap.gap;
+    const u=(w+t/Math.PI*Math.log(1+4*Math.E*h/t))/h;
+    er=(er+1)/2+(er-1)/2*(1/Math.sqrt(1+12/u)+(u<1?.04*(1-u)**2:0));
+    z=u<=1?60/Math.sqrt(er)*Math.log(8/u+u/4):
+      120*Math.PI/(Math.sqrt(er)*(u+1.393+.667*Math.log(u+1.444)));
+  }
+  return {z:z>0?z:undefined,ps:Math.sqrt(er)/.299792458};
+}
+
+function viaDelay(stack,from,to) {
+  let length=0,delay=0;
+  for(let i=Math.min(from,to);i<Math.max(from,to);i++) {
+    const d=stack[i].gap+(stack[i].thickness+stack[i+1].thickness)/2;
+    length+=d;delay+=d*Math.sqrt(stack[i].dk)/.299792458;
+  }
+  return {length,delay};
+}
+
+// Restrict suggestions to an unambiguous polarity token or trailing +/-.
+function pairName(name) {
+  const match=/([_./-]|D|TX|RX|CLK)([PN])(?=\d*$)|([+-])$/i.exec(name);
+  if(!match) return;
+  const other={P:'N',N:'P',n:'p',p:'n','+':'-','-':'+'};
+  const i=match.index+(match[1]?.length||0);
+  return name.slice(0,i)+other[name[i]]+name.slice(i+1);
+}
+
+function channelKey(name) {
+  return name.replace(/([_./-]|D|TX|RX|CLK)[PN](?=\d*$)|[+-]$/i,'$1±').replace(/\d+(?=\]?(_?±)?$)/,'#');
+}
+
+return {signalLayers,signalStack,transmission,viaDelay,pairName,channelKey};
+})();
+
+const module_signal_compare_js = (()=>{
+const {element,note,row,button,choice,field,number,result,list} = module_controls_js;
+const {pairName} = module_signal_stack_js;
+const {boardBounds,stroke} = module_model_js;
+const {ink} = module_signal_route_js;
+const {nearest,distance} = module_measure_js;
+
+const trace='#70e7cd',alert='#ff956f',other='#a9bbff';
+const mm=v=>v.toFixed(3)+' mm';
+const ps=v=>v==null?'—':v.toFixed(1)+' ps';
+const link=(text,fn)=>button(text,fn,'link-button');
+
+function skewView({target,out,settings,editGroup,inspect,redraw,highlight,focus,viewer}) {
+  const valid=out.group.filter(g=>Number.isFinite(g.delay));
+  const ref=valid.find(g=>g.name===settings.reference)||valid.find(g=>g.name===settings.name)||valid[0];
+  if(ref) settings.reference=ref.name;
+  const delays=valid.map(g=>g.delay);
+  const spread=valid.length>1?ps(Math.max(...delays)-Math.min(...delays)):'—';
+  const group=new Map(valid.map(g=>[g.name,g]));
+  const pairs=[];
+  for(const g of valid) {
+    const mate=group.get(pairName(g.name));
+    if(mate&&g.name<mate.name) pairs.push((g.delay+mate.delay)/2);
+  }
+  const stats=element('div','signal-summary');
+  stats.append(row(element('strong','signal-range',spread),link('Edit group',editGroup)),
+    note('Delay spread · '+valid.length+' of '+out.group.length+' channels resolved'));
+  if(pairs.length>1) stats.append(note('Pair-to-pair spread '+ps(Math.max(...pairs)-Math.min(...pairs))+' by mean delay'));
+  target.append(stats);
+  if(ref) {
+    const reference=choice(valid.map(g=>g.name),ref.name,n=>{settings.reference=n;redraw();});
+    const order=choice([['delay','Delay'],['net','Net name'],['delta','Largest |Δ|']],settings.order||'delay',n=>{settings.order=n;redraw();});
+    target.append(row(field('Timing reference',reference),field('Sort by',order)));
+  }
+  const ordered=out.group.slice();
+  const delta=g=>g.delay-ref.delay;
+  if(settings.order==='net') ordered.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  else ordered.sort((a,b)=>{
+    if(a.delay==null||b.delay==null) return Number(a.delay==null)-Number(b.delay==null);
+    return settings.order==='delta'?Math.abs(delta(b))-Math.abs(delta(a)):a.delay-b.delay;
+  });
+  const extent=Math.max(.001,...valid.map(g=>Math.abs(delta(g))));
+  const rows=element('div','tool-list');
+  const lines=valid.filter(g=>g.path).map(g=>({
+    g,color:g===ref?'#fff':delta(g)<0?other:delta(g)>0?trace:'#bcbab5',
+    feature:stroke(g.path,.00001,{minPixels:3})
+  }));
+  const bounds=boardBounds([{features:lines.map(l=>l.feature)}]);
+  function paint(active) {
+    if(!lines.length) return;
+    const groups=[],front=[];
+    for(const {g,color,feature} of lines) {
+      if(g===ref||g===active) front.push([color,[feature]]);
+      else groups.push([color,[feature],active ? .12 : 1]);
+    }
+    highlight(groups.concat(front),.74);
+  }
+  function fit() {if(lines.length) focus(bounds,2,true);}
+  paint();
+  if(ref) {
+    const key=row(element('span',null,'← Earlier'),element('span',null,'Δ from reference'),element('span',null,'Later →'));
+    key.firstChild.style.color=other;key.lastChild.style.color=trace;
+    if(!lines.length) target.append(note('Group too large for board preview. Timing includes all resolved channels.'));
+    else target.append(note('White marks the reference. Hover to isolate a channel or click to inspect its route.'));
+    target.append(key);
+  }
+  target.append(rows);
+  list(rows,ordered,g=>{
+    const go=()=>inspect(g.name);
+    if(g.delay==null) return result(g.name,g.error||'Delay unavailable',go,alert);
+    const mate=group.get(pairName(g.name)),d=delta(g);
+    const item=button('',go,'tool-result signal-channel');
+    item.onpointerenter=item.onfocus=()=>paint(g);
+    item.onpointerleave=item.onblur=()=>paint();
+    const value=g===ref?'Reference':(d>0?'+':'')+ps(d);
+    const bar=element('span','signal-delta'),fill=element('span');
+    fill.style.width=Math.abs(d)*50/extent+'%';
+    fill.style.left=50+Math.min(0,d)*50/extent+'%';
+    fill.style.background=d<0?other:trace;bar.append(fill);
+    item.classList.toggle('is-current',settings.name===g.name);
+    item.append(row(element('strong',null,g.name),element('b',null,value)),bar,
+      element('small',null,ps(g.delay)+' · '+mm(g.length)));
+    if(mate) item.append(element('small',null,'↔ '+mate.name+' · '+ps(Math.abs(g.delay-mate.delay))+' pair skew'));
+    if(g.fallback) item.append(element('span','signal-fallback','Formula fallback'));
+    return item;
+  });
+  // The comparison can show hidden or inner copper. Pick the displayed
+  // centrelines first, independently of physical layer visibility.
+  function clicked(p) {
+    const point=viewer.world(...p);
+    let best=5/viewer.view.s,match;
+    for(const {g} of lines) for(let i=1;i<g.path.length;i++) {
+      const d=distance(point,nearest(point,g.path[i-1],g.path[i]));
+      if(d<best) {best=d;match=g;}
+    }
+    if(match) inspect(match.name);
+    return !!match;
+  }
+  return {fit,escape:fit,clicked,canFit:!!lines.length};
+}
+
+function riskView({target,out,settings,highlight,focus,fit,analyse,redraw}) {
+  const {gaps}=out;
+  const hits=out.hits.map(h=>{
+    const {a,b,w}=h.neighbor;
+    return {...h,neighbor:{w,a:nearest(h.a,a,b),b:nearest(h.b,a,b)}};
+  });
+  const parallel=settings.risk!=='gaps';
+  const modes=element('div','segmented signal-modes');
+  for(const [key,label] of [['runs','Parallel runs · '+(out.unavailable||!settings.limit?'—':hits.length)],['gaps','Ref. gaps · '+gaps.length]]) {
+    const b=button(label,()=>{settings.risk=key;redraw();fit();});
+    b.setAttribute('aria-pressed',String(parallel===(key==='runs')));modes.append(b);
+  }
+  target.append(modes);
+  const rows=element('div','tool-list');
+  const findings=parallel?hits:gaps;
+  const base=out.sections.map(ink);
+  let selected,pinned;
+  const overview=[[trace,base]];
+  if(findings.length) {
+    overview.push([alert,findings.map(ink)]);
+    if(parallel) overview.push([other,hits.map(h=>ink(h.neighbor))]);
+  }
+  function paint(item) {
+    if(!item) return highlight(overview,.74);
+    const groups=[[trace,base,.45],[alert,[ink(item)]]];
+    if(item.neighbor) groups.push([other,[ink(item.neighbor)]]);
+    highlight(groups,.74);
+  }
+  function reset() {
+    selected?.setAttribute('aria-pressed','false');selected=pinned=null;paint();fit();
+  }
+  paint();
+  if(parallel) {
+    const gap=number(settings.limit);gap.max=10;gap.required=true;
+    const form=element('form'),check=button('Check',null,'secondary');check.type='submit';
+    form.append(row(field('Max clearance (mm)',gap),check));
+    form.onsubmit=e=>{e.preventDefault();settings.limit=gap.valueAsNumber;analyse();};
+    target.append(form,note('Longest overlap per neighbour within 5°. Longer runs and smaller gaps increase coupling. Inferred mates may be intentional.'));
+  } else target.append(note('Orange marks missing copper samples on adjacent layers. Coverage cannot confirm a ground return. Gaps do not adjust impedance.'));
+  if(parallel&&hits.length) {
+    const key=row(element('span',null,'● Overlap'),element('span',null,'● Neighbour'));
+    key.firstChild.style.color=alert;key.lastChild.style.color=other;target.append(key);
+  }
+  target.append(rows);
+  list(rows,findings,h=>{
+    const name=parallel?h.name+(h.name===out.mate?' · likely mate':''):settings.stack[h.ref].name;
+    const text=parallel?mm(h.length)+' overlap · '+mm(h.gap)+' gap':mm(h.length)+' missing under '+settings.stack[h.i].name;
+    const item=result(name,text,()=>{
+      if(selected===item) return reset();
+      selected?.setAttribute('aria-pressed','false');
+      selected=item;pinned=h;item.setAttribute('aria-pressed','true');paint(h);
+      const features=[ink(h)];
+      if(h.neighbor) features.push(ink(h.neighbor));
+      focus(boardBounds([{features}]),2);
+    },parallel?other:alert);
+    item.onpointerenter=()=>paint(h);
+    item.onpointerleave=()=>paint(pinned);
+    return item;
+  },parallel?(out.unavailable?'WebAssembly unavailable. Parallel screening skipped.':settings.limit?'No matching parallel runs.':'Screening disabled.'):
+    settings.stack.length>1?'No sampled gaps.':'No adjacent copper layer.');
+  return {fit:reset,escape:reset};
+}
+
+return {skewView,riskView};
+})();
+
+const module_signal_panel_js = (()=>{
+const {routeView,ink} = module_signal_route_js;
+const {skewView,riskView} = module_signal_compare_js;
+const {boardBounds} = module_model_js;
+const {element,note,row,button,choice,field,number,result,list,toggle} = module_controls_js;
+const {signalStack,pairName,channelKey} = module_signal_stack_js;
+const mm=v=>v.toFixed(3)+' mm';
+const ps=v=>v==null?'—':v.toFixed(1)+' ps';
+const link=(text,fn)=>button(text,fn,'link-button');
+const title=text=>element('h3','section-title',text);
+const box=()=>element('div','tool-list');
+
+function editStack(panel,settings,defaults,back) {
+  const draft=structuredClone(settings.stack);
+  const inputs=[];
+  function input(layer,key,caption,scale=1) {
+    const control=number(+(layer[key]*scale).toFixed(6),key==='cover'?0:key==='dk'||key==='maskDk'?1:.001);
+    control.max=key==='dk'||key==='maskDk'?100:100000;
+    control.required=true;
+    inputs.push({control,layer,key,scale});
+    const source=layer.edited?.[key]?'Edited':layer.source[key];
+    return field(caption+' · '+source,control);
+  }
+  function save() {
+    for(const {control,layer,key,scale} of inputs) {
+      if(!control.reportValidity()) return;
+      const value=control.valueAsNumber/scale;
+      if(Math.abs(value-layer[key])>1e-8) {
+        layer[key]=value;
+        (layer.edited??={})[key]=true;
+      }
+    }
+    settings.stack=draft;back();
+  }
+  panel.replaceChildren(title('SIGNAL STACKUP'),note('Top to bottom. Each dielectric separates the two adjacent copper layers. Set mask thickness above copper to zero for bare copper. Edits last until the board step or layer assignments change.'));
+  for(const l of draft) {
+    const card=element('div','tool-detail');
+    card.append(element('strong',null,l.name),input(l,'thickness','Copper (µm)',1000));
+    if(l.gap) card.append(row(input(l,'gap','Gap (µm)',1000),input(l,'dk','Dk')));
+    if(l.cover!==undefined) card.append(row(input(l,'cover','Mask (µm)',1000),input(l,'maskDk','Mask Dk')));
+    panel.append(card);
+  }
+  const actions=row(button('Apply',save,'primary'),link('Cancel',()=>back(false)),link('Reset',()=>{settings.stack=defaults();back();}));
+  actions.classList.add('signal-nav');panel.prepend(actions);
+}
+
+function assumptions(stack,step,out,edit) {
+  const el=element('div','signal-assumptions');
+  const fallback=out.sections?.filter(s=>s.method==='formula')||[];
+  if(fallback.length) {
+    const reasons=[...new Set(fallback.map(s=>s.fallbackReason))];
+    el.append(element('strong','signal-fallback','Formula fallback on '+fallback.length+' route section'+
+      (fallback.length===1?'':'s')+' · '+reasons.join(' · ')));
+  }
+  if(out.stats?.pairReason) el.append(note('Some differential results unavailable · '+out.stats.pairReason));
+  const uncertain=new Set();
+  const fmt=(n,k)=>k==='dk'||k==='maskDk'?+n.toFixed(3):+(n*1000).toFixed(2)+' µm';
+  const fields=[['thickness','Copper'],['gap','Gap'],['dk','Dk'],['cover','Mask'],['maskDk','Mask Dk']];
+  for(const [k,label] of fields) {
+    const values=stack.filter(l=>l[k]&&!l.imported[k]&&!l.edited?.[k]&&
+      (k!=='dk'||l.gap)&&(k!=='maskDk'||l.cover));
+    if(values.length) uncertain.add(label+' '+[...new Set(values.map(l=>fmt(l[k],k)))].join(' / '));
+  }
+  const count=step.stackup?.copperCount;
+  if(count&&count!==stack.length) el.append(note('Missing or extra copper layers. Verify the stack before using impedance values.'));
+  if(uncertain.size) el.append(element('strong',null,'Assumed or estimated · '+[...uncertain].join(' · ')));
+  const details=element('details');
+  details.append(element('summary',null,'Model inputs · '+(step.stackup?.source||'No stackup supplied')));
+  const total=stack.reduce((n,l)=>n+l.thickness+l.gap,0);
+  if(stack.some(l=>l.gap&&!l.imported.gap&&!l.edited?.gap)) details.append(note('Missing gaps share the remaining thickness from '+(step.stackup?.thickness?mm(+step.stackup.thickness)+' reported':'1.6 mm assumed')+'.'));
+  if(step.stackup?.thickness&&Math.abs(total-step.stackup.thickness)>.05)
+    el.append(note('Copper and gaps total '+mm(total)+'. Board reports '+mm(+step.stackup.thickness)+'.'));
+  if(stack.some(l=>l.thickness<.001||l.gap&&l.gap<.001)) el.append(note('Sub-micron layer detected. Check for placeholder values.'));
+  for(const l of stack) {
+    const info=fields.filter(([k])=>l[k]&&(k!=='dk'||l.gap)&&(k!=='maskDk'||l.cover))
+      .map(([k,label])=>label+' '+fmt(l[k],k)+' ('+(l.edited?.[k]?'edited':l.source[k].toLowerCase())+')');
+    details.append(element('strong',null,l.name),note(info.join(' · ')));
+  }
+  if(stack.some(l=>l.cover===0)) details.append(note('Zero or missing solder mask thickness is modelled as bare copper.'));
+  details.append(note('All adjacent foils are treated as solid planes. Delay uses isolated traces. Pads and via impedance are excluded.'));
+  details.append(note('The 2D field solver uses air or a uniform mask above outer traces and the specified gaps on inner layers. Only matched parallel pairs include coupling.'));
+  if(fallback.length) details.append(note('Sections marked “Formula fallback” assume centred stripline for inner traces and omit solder mask and coupling.'));
+  if(out.assumed) el.append(note('Unspecified drill spans assumed through.'));
+  if(out.mate) details.append(note('Inferred mate '+out.mate+'. Differential values require equal-width parallel runs within 1 mm.'));
+  if(out.sections) details.append(note(mm(out.planar)+' planar + '+mm(out.vertical)+' vertical. Sampled gaps do not adjust impedance.'));
+  el.append(row(details,link('Edit stackup',edit)));
+  return el;
+}
+
+function endpoints(out,settings,analyse) {
+  const opts=out.ends.map(e=>[e.id,e.label]),ids=settings.paths.get(settings.name)||opts.map(e=>e[0]);
+  const a=choice(opts,ids[0]),b=choice(opts,ids[1]);
+  const names=[a,b].map((e,i)=>{
+    const pin=e.selectedOptions[0].textContent.split(' · ')[0];
+    return pin==='Trace end'||pin.length>18?(i?'End':'Start'):pin;
+  });
+  const el=element('details','signal-ends');
+  el.open=!!out.error;
+  const change=()=>{
+    settings.paths.set(settings.name,[a.value,b.value]);analyse(true);
+  };
+  const apply=button('Trace selected path',change,'secondary');
+  a.onchange=b.onchange=e=>{
+    if(opts.length===2&&a.value===b.value) (e.target===a?b:a).selectedIndex=1-e.target.selectedIndex;
+    apply.disabled=a.value===b.value;
+  };
+  el.append(element('summary',null,names.join(' → ')+' · Endpoints'),field('From',a),field('To',b),apply);
+  return {el,names};
+}
+
+function signalPanel({body,state,settings,initial,viewer,run,focus,highlight,clearOverlay}) {
+  const panel=element('div','tool-body signal-panel');
+  body.append(panel);
+  const defaults=()=>signalStack(state.layers,state.step.stackup);
+  settings.stack??=defaults();
+  settings.paths??=new Map();
+  settings.limit??=.5;
+  if(!settings.page||initial?.name) settings.page='Route';
+  const scroll=()=>{body.closest('.inspector-content').scrollTop=0;};
+  if(!settings.stack.length) {panel.append(note('Assign copper layers to inspect signals.'));return;}
+  const workspace=panel.closest('.workspace');
+  workspace.classList.add('signal-mode');
+  let names,available,requested=initial?.name,view,last,back;
+  panel.onkeydown=e=>{
+    if(e.key==='Escape'&&back) {e.preventDefault();e.stopPropagation();back();}
+  };
+  function reset() {
+    view?.dispose?.();view=null;back=null;clearOverlay();scroll();
+  }
+  function edit() {
+    reset();
+    back=()=>last?render(last):load();
+    editStack(panel,settings,defaults,save=>save===false?back():names?analyse():load());
+  }
+  function load() {
+    panel.replaceChildren(button('Index signal routes',load));
+    run('signal',{query:{}},out=>{
+      const collator=new Intl.Collator(undefined,{numeric:true});
+      names=out.names.sort(collator.compare);
+      available=new Set(names);
+      const chosen=requested||settings.name;
+      if(!names.length||chosen&&!available.has(chosen)) return picker(false);
+      const suggested=names.find(n=>available.has(pairName(n)))||names.find(n=>/^(?:GPIO|DQ|CLK|TX|RX)/i.test(n));
+      select(chosen||suggested||names[0],!!settings.group&&!requested);
+    });
+  }
+  function select(name,keep=false) {
+    requested=null;
+    if(!keep&&!settings.group?.includes(name)) {
+      const key=channelKey(name);
+      const matches=names.filter(n=>channelKey(n)===key);
+      settings.group=matches.length<=128?matches:[name];
+      const mate=pairName(name);
+      if(available.has(mate)&&!settings.group.includes(mate)&&settings.group.length<128) settings.group.push(mate);
+    }
+    settings.name=name;analyse(true);
+  }
+  function picker(group) {
+    reset();
+    const search=element('input','tool-search'),rows=box();
+    search.type='search';search.placeholder='Find a signal…';search.setAttribute('aria-label','Find a signal');
+    const chosen=new Set(settings.group),apply=button('',()=>{
+      settings.group=[...chosen];analyse(true);
+    },'primary');
+    let matches=[];
+    const add=link('Add matches',()=>{for(const n of matches) chosen.add(n);filter();});
+    const countLabel=element('span');
+    function count() {
+      apply.textContent='Compare '+chosen.size;
+      apply.disabled=chosen.size<1||chosen.size>128;
+      add.disabled=!matches.length||matches.length>128||new Set([...chosen,...matches]).size>128;
+      countLabel.textContent=matches.length+' matches'+(group?' · 128 max':'');
+    }
+    function filter() {
+      const term=search.value.trim().toLowerCase();
+      matches=names.filter(n=>n.toLowerCase().includes(term));
+      list(rows,matches,n=>group?
+        toggle(n,chosen.has(n),on=>{if(on) chosen.add(n);else chosen.delete(n);count();}):
+        result(n,pairName(n)&&available.has(pairName(n))?'Pair with '+pairName(n):'',()=>select(n)));
+      count();scroll();
+    }
+    panel.replaceChildren();
+    const nav=element('div','signal-nav tool-body');
+    if(requested) panel.append(note('No supported trace strokes for '+requested+'.'));
+    if(!names.length) {
+      panel.append(note('Signal analysis needs named, positive copper strokes. Try ODB++, IPC-2581 or Gerber with net attributes. Pads and pours alone cannot establish a route.'),link('Edit signal stackup',edit));
+      return;
+    }
+    if(last) back=()=>render(last);
+    if(group) nav.append(row(apply,link('Clear',()=>{chosen.clear();filter();}),link('Cancel',back)));
+    nav.append(search,row(countLabel,group?add:back?link('Cancel',back):element('span')));
+    search.onkeydown=e=>{
+      if(e.key==='Enter'&&!group&&matches.length) select(matches.find(n=>n.toLowerCase()===search.value.trim().toLowerCase())||matches[0]);
+      if(e.key==='ArrowDown') {e.preventDefault();rows.querySelector('button,input')?.focus();}
+    };
+    rows.onkeydown=e=>{
+      if(!['ArrowUp','ArrowDown'].includes(e.key)) return;
+      e.preventDefault();
+      const current=e.target.closest('label,button');
+      const next=e.key==='ArrowDown'?current.nextElementSibling:current.previousElementSibling;
+      if(next) (next.querySelector('input')||next).focus();
+      else if(e.key==='ArrowUp') search.focus();
+    };
+    search.oninput=filter;panel.append(nav,rows);filter();search.focus();
+  }
+  function analyse(fit=false) {
+    if(!available.has(settings.name)) return picker(false);
+    const {name,stack,group,limit}=settings;
+    reset();
+    panel.replaceChildren(button('Analyse '+name,()=>analyse(fit)));
+    run('signal',{query:{name,stack,group,limit,paths:Object.fromEntries(settings.paths)}},out=>render(out,fit));
+  }
+  function render(out,fitOnOpen=false) {
+    reset();last=out;
+    const {stack,name,page}=settings;
+    const redraw=()=>render(out);
+    const show=tab=>{settings.page=tab;render(out,true);};
+    const target=element('div','tool-body');
+    const nav=element('div','signal-nav tool-body');
+    const tabs=row(...['Route','Skew','Risks'].map(tab=>{
+      const b=button(tab,()=>show(tab),'signal-tab');
+      b.setAttribute('aria-pressed',String(page===tab));return b;
+    }));
+    tabs.classList.add('signal-tabs');
+    const current=button(name,()=>picker(false),'signal-change');
+    current.setAttribute('aria-label','Find a signal. Current signal '+name);
+    current.title='Find a signal · '+name;
+    const position=names.indexOf(name);
+    function step(dir) {
+      const b=button(dir<0?'‹':'›',()=>select(names[position+dir]),'signal-step');
+      b.disabled=!names[position+dir];b.title=dir<0?'Previous signal':'Next signal';
+      b.setAttribute('aria-label',b.title);
+      return b;
+    }
+    const fitButton=link(page==='Skew'?'Fit group':'Fit route',()=>view?.fit());
+    fitButton.disabled=!out.sections;
+    nav.append(row(step(-1),current,step(1),fitButton),tabs);
+    panel.replaceChildren(nav,target);
+    const model=assumptions(stack,state.step,out,edit);
+    if(page==='Skew') {
+      view=skewView({target,out,settings,highlight,focus,viewer,editGroup:()=>picker(true),inspect:n=>{settings.page='Route';select(n,true);},redraw});
+      fitButton.disabled=!view.canFit;
+      target.append(model);
+    } else if(out.error) {
+      target.append(note(out.error+'. Only connected, unambiguous drawn paths can be measured.'));
+      if(out.ends?.length>=2) target.append(endpoints(out,settings,analyse).el);
+      target.append(model);
+    } else if(page==='Risks') {
+      const fit=()=>focus(boardBounds([{features:out.sections.map(ink)}]),2,true);
+      view=riskView({target,out,settings,highlight,focus,fit,analyse,redraw});
+      target.append(model);
+    } else {
+      const ends=endpoints(out,settings,analyse);
+      const metrics=element('div','signal-metrics');
+      for(const [key,value] of [['Length',mm(out.length)],['Delay',ps(out.delay)],['Vias',out.vias]]) {
+        const el=element('div',null,key);el.append(element('strong',null,value));metrics.append(el);
+      }
+      target.append(ends.el,metrics);
+      const mate=out.group.find(g=>g.name===out.mate&&g.delay!=null);
+      if(out.mate) target.append(row(link('↔ '+out.mate,()=>select(out.mate)),
+        link(mate&&out.delay!=null?'Pair skew '+ps(Math.abs(out.delay-mate.delay)):'Compare skew',()=>show('Skew'))));
+      const jump=risk=>{settings.risk=risk;show('Risks');};
+      const risks=row(link(out.unavailable?'Runs unavailable':!settings.limit?'Runs disabled':out.hits.length+' parallel runs',()=>jump('runs')),
+        link(out.gaps.length+' reference gaps',()=>jump('gaps')));
+      view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,names:ends.names,risks,fitOnOpen});
+      return;
+    }
+    viewer.resize();
+    if(fitOnOpen) view?.fit();
+  }
+  if(initial?.edit) edit();else load();
+  return {
+    clicked(p) {
+      if(back||!available||view?.clicked?.(p)) return;
+      const hit=viewer.hit(...p,'net'),name=hit?.info.net||hit?.f.net;
+      if(name&&available.has(name)) {
+        if(settings.page==='Skew') settings.page='Route';
+        else if(name===settings.name) return;
+        select(name);
+      }
+    },
+    escape(){if(back) back();else view?.escape?.();},
+    dispose(){view?.dispose?.();workspace.classList.remove('signal-mode');}
+  };
+}
+
+return {signalPanel};
 })();
 
 const module_selection_js = (()=>{
@@ -6970,7 +7474,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
   const pane=document.getElementById('tools-pane'),dialog=document.getElementById('dialog');
   const content=element('div','tool-content');
   let current='',index,netIndex,worker,tracer,overlay,first,mode='Auto',sectionStart,cutting=false;
-  let signalWorker,signalState={};
+  let signalWorker,signals,signalState={};
   let findings=null,revision={},dispose,sectionResult;
   const format=v=>state.units==='in'?(v/25.4).toFixed(4)+' in':size(v);
   const isGerber=()=>(state.step.format||state.board.format)==='Gerber';
@@ -6997,8 +7501,8 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
   function clearOverlay() {
     overlay=null;state.decorate=null;viewer.schedule();
   }
-  function highlight(groups=[],dim=.66,frame=null,bitmap=null) {
-    overlay={groups,dim,frame,bitmap};
+  function highlight(groups=[],dim=.66,frame=null,bitmap=null,annotate=null) {
+    overlay={groups,dim,frame,bitmap,annotate};
     state.decorate=drawOverlay;viewer.schedule();
   }
   function drawOverlay(v) {
@@ -7024,14 +7528,15 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
       ctx.setLineDash([4/view.s,3/view.s]);ctx.strokeRect(l-p,b-p,r-l+2*p,t-b+2*p);
     }
     ctx.restore();
+    overlay.annotate?.(v);
   }
-  function focus(bounds,margin=2) {
+  function focus(bounds,margin=2,keepPanel=false) {
     if(!bounds?.every(Number.isFinite)) return;
     const [l,b,r,t]=bounds;
     viewer.view.x=(l+r)/2;viewer.view.y=(b+t)/2;
     const s=Math.min(viewer.width*.73/(r-l+margin),viewer.height*.68/(t-b+margin));
     viewer.zoom(s/viewer.view.s);refreshStatus();
-    if(matchMedia('(max-width:620px)').matches) document.querySelector('.workspace').classList.remove('inspector-overlay');
+    if(!keepPanel&&matchMedia('(max-width:620px)').matches) document.querySelector('.workspace').classList.remove('inspector-overlay');
   }
   function cancel() {
     viewer.queue.releaseTrace();
@@ -7109,6 +7614,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
     current='';state.tool='select';
   }
   function leave() {
+    signals?.dispose();signals=null;
     signalWorker?.terminate();signalWorker=null;
     cancel();dispose?.();dispose=null;clearOverlay();
     if(first) state.selection=null;
@@ -7131,7 +7637,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
     if(id==='measure') measurePanel();
     if(id==='parts'||id==='nets') selection.browser(body,id);
     if(id==='drills') drillPanel();
-    if(id==='signals') signalPanel({body,state,run,highlight,clearOverlay,focus,initial,settings:signalState});
+    if(id==='signals') signals=signalPanel({body,state,viewer,run,highlight,clearOverlay,focus,initial,settings:signalState});
     if(id==='checks') checkPanel();
     if(id==='section') sectionPanel(initial);
     if(id==='revision') dispose=revisionPanel({body,state,viewer,run,revision,highlight,clearOverlay,focus,showToast});
@@ -7213,6 +7719,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
     viewer.schedule();
   }
   function clicked(p,alt) {
+    if(signals&&!alt) {if(!worker) signals.clicked(p);return true;}
     if(state.tool!=='measure'&&!cutting) return false;
     if(worker) return true;
     const point=viewer.world(...p);pointer(point,alt);
@@ -7352,7 +7859,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
   return {open,reset,leave,pointer,clicked,featureActions,exportDialog,selection,
     stopTrace(){if(worker&&worker===tracer) cancel();},
     pick(p){prepareNets();selection.pick(p);},
-    cancelPoint(){state.snap=null;first=sectionStart=null;cutting=false;if(state.tab==='tools') {cancel();clearOverlay();}else selection.clear();},
+    cancelPoint(){if(signals&&!worker) return signals.escape();state.snap=null;first=sectionStart=null;cutting=false;if(state.tab==='tools') {cancel();clearOverlay();}else selection.clear();},
     get cutting(){return cutting;},
     get picking(){return !!first;},
     get active(){return current;},
@@ -8115,6 +8622,8 @@ const run={
   },
   layers:()=>{
     if(matchMedia('(max-width:620px)').matches) workspace.classList.toggle('layers-overlay');
+    else if(workspace.matches('.signal-mode.inspector-overlay')&&matchMedia('(max-width:850px)').matches)
+      workspace.classList.remove('inspector-overlay','layers-hidden');
     else workspace.classList.toggle('layers-hidden');
   }
 };
@@ -17702,11 +18211,20 @@ function signalIndex({layers,profile},progress=()=>{}) {
     const mate=nets.has(pairName(name))?pairName(name):null;
     const measure=n=>measurePath(graph(n)?.route(Object.hasOwn(paths,n)?paths[n]:undefined)??{error:'No path'},stack,solve);
     const out={ends:selected.ends,...measure(name),stats,mate,group:[],hits:[],gaps:[]};
+    // Return only centrelines for the skew overlay. Bound the preview cost
+    // independently of the length of the paths used for timing.
+    let points=0;
     for(const n of group) {
       const summary=n===name?out:measure(n);
       const fallback=summary.sections?.some(s=>s.method==='formula')||false;
-      out.group.push({name:n,error:summary.error,length:summary.length,delay:summary.delay,vias:summary.vias,fallback});
+      const item={name:n,error:summary.error,length:summary.length,delay:summary.delay,vias:summary.vias,fallback};
+      if(summary.sections?.length&&summary.delay!=null) {
+        points+=summary.sections.length+1;
+        if(points<=8192) item.path=[summary.sections[0].a,...summary.sections.map(s=>s.b)];
+      }
+      out.group.push(item);
     }
+    if(points>8192) for(const g of out.group) delete g.path;
     if(out.error) return out;
     progress('Checking nearby copper…');
     const hits=new Map(),sections=[];

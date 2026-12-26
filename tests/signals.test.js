@@ -129,4 +129,5 @@ test('bundled analysis worker reuses the indexed board and handles names inherit
   assert.ok(!reply.error,reply.error);
   assert.equal(reply.result.hits[0].name,'constructor');
   assert.equal(reply.result.group[1].length,12);
+  assert.deepEqual(Array.from(reply.result.group[1].path,p=>p[0]),[0,12]);
 });
