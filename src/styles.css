@@ -294,6 +294,17 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 .signal-panel,.signal-panel .tool-body{font-size:12px;gap:10px}
 .signal-panel .signal-nav{position:sticky;top:-4px;z-index:2;gap:6px;padding:5px 0;background:var(--panel)}
 .signal-nav .tools-row{gap:4px}
+.signal-panel>.section-title{margin:0}
+.signal-stack{border-radius:6px;overflow:hidden;margin-top:-10px}
+.stack-band{display:grid;grid-template-columns:minmax(0,1fr) 32% 24%;gap:6px;align-items:center;padding:6px 8px;border-left:5px solid transparent}
+.stack-columns{font-size:11px;color:var(--text-control);padding-block:2px}
+.stack-columns span{text-align:center}
+.stack-copper{background:var(--accent-dim);border-color:var(--accent);color:var(--accent-text)}
+.stack-dielectric{background:var(--panel-deep);border-color:#8495b0}
+.stack-mask{background:#1b3029;border-color:#469e7e;color:#a4dfc8}
+.stack-band small{display:block;color:var(--text-secondary);font-size:10px}
+.stack-band .assignment-field{min-width:0;gap:1px;text-align:center}
+.stack-band .assignment-field input{min-height:27px;padding:3px 4px;font:12px var(--mono);background:var(--canvas);scroll-margin-top:96px}
 .signal-panel .signal-name{display:block;flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;font-size:13px;padding-left:0}
 .signal-panel .signal-name:hover{text-decoration:underline}
 .signal-panel .signal-tabs{border-bottom:1px solid var(--border)}

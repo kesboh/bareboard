@@ -74,10 +74,20 @@
   await wait('.signal-tabs');
   click('Route');
   click('Edit stackup');
-  document.querySelectorAll('.signal-panel input')[2].value='3';
+  const bands=[...document.querySelectorAll('.signal-stack .stack-band')];
+  const order=['mask','copper','dielectric','copper','mask'];
+  if(bands.length!==order.length||order.some((kind,i)=>!bands[i].classList.contains('stack-'+kind)))
+    throw Error('Expected dielectric between copper foils and masks on the outside');
+  const dk=bands[2].querySelector('input[aria-label*="Dk"]');
+  dk.value='3';dk.dispatchEvent(new Event('input'));
   click('Apply');
   const after=(await wait('.signal-metrics')).textContent;
   if(before===after) throw Error('Stackup edit did not update the delay');
+  click('Edit stackup');
+  const saved=document.querySelector('.stack-dielectric input[aria-label*="Dk"]');
+  if(saved.valueAsNumber!==3||!saved.parentElement.textContent.includes('Edited'))
+    throw Error('Missing edited dielectric Dk');
+  click('Cancel');
   document.querySelector('[data-action="tools-tab"]').click();
   if(document.querySelector('.signal-profile,.signal-mode')) throw Error('Signal overlay still active');
   return {before,after,impedance,overlap:hits.textContent};

@@ -12,35 +12,54 @@ const box=()=>element('div','tool-list');
 function editStack(panel,settings,defaults,back) {
   const draft=structuredClone(settings.stack);
   const inputs=[];
-  function input(layer,key,caption,scale=1) {
-    const control=number(+(layer[key]*scale).toFixed(6),key==='cover'?0:key==='dk'||key==='maskDk'?1:.001);
-    control.max=key==='dk'||key==='maskDk'?100:100000;
+  function input(layer,key,caption) {
+    const dk=key==='dk'||key==='maskDk',scale=dk?1:1000;
+    const control=number(+(layer[key]*scale).toFixed(6),key==='cover'?0:dk?1:.001);
+    control.max=dk?100:100000;
     control.required=true;
-    inputs.push({control,layer,key,scale});
+    const changed=()=>Math.abs(control.valueAsNumber/scale-layer[key])>1e-8;
+    inputs.push({control,layer,key,scale,changed});
     const source=layer.edited?.[key]?'Edited':layer.source[key];
-    return field(caption+' · '+source,control);
+    const status=element('small',null,source);
+    control.setAttribute('aria-label',caption+(dk?' Dk':' thickness (µm)'));
+    control.oninput=()=>{status.textContent=changed()?'Edited':source;};
+    const label=element('label','assignment-field');
+    label.append(control,status);
+    return label;
+  }
+  const stack=element('div','signal-stack');
+  function band(kind,name,detail,layer,thickness,dk) {
+    const line=element('div','stack-band stack-'+kind);
+    const material=element('div');
+    material.append(element('strong',null,name),element('small',null,detail));
+    const caption=name+' · '+detail;
+    line.append(material,input(layer,thickness,caption));
+    if(dk) line.append(input(layer,dk,caption));
+    stack.append(line);
   }
   function save() {
-    for(const {control,layer,key,scale} of inputs) {
-      if(!control.reportValidity()) return;
-      const value=control.valueAsNumber/scale;
-      if(Math.abs(value-layer[key])>1e-8) {
-        layer[key]=value;
+    if(inputs.some(({control})=>!control.reportValidity())) return;
+    for(const {control,layer,key,scale,changed} of inputs) {
+      if(changed()) {
+        layer[key]=control.valueAsNumber/scale;
         (layer.edited??={})[key]=true;
       }
     }
     settings.stack=draft;back();
   }
-  panel.replaceChildren(title('SIGNAL STACKUP'),note('Top to bottom. Each dielectric separates the two adjacent copper layers. Set mask thickness above copper to zero for bare copper. Edits last until the board step or layer assignments change.'));
-  for(const l of draft) {
-    const card=element('div','tool-detail');
-    card.append(element('strong',null,l.name),input(l,'thickness','Copper (µm)',1000));
-    if(l.gap) card.append(row(input(l,'gap','Gap (µm)',1000),input(l,'dk','Dk')));
-    if(l.cover!==undefined) card.append(row(input(l,'cover','Mask (µm)',1000),input(l,'maskDk','Mask Dk')));
-    panel.append(card);
+  const nav=element('div','signal-nav tool-body');
+  const columns=element('div','stack-band stack-columns');
+  columns.append(element('strong',null,'Layer'),element('span',null,'Thickness (µm)'),element('span',null,'Dk'));
+  nav.append(row(button('Apply',save,'primary'),link('Cancel',()=>back(false)),link('Reset',()=>{settings.stack=defaults();back();})),columns);
+  band('mask','Solder mask','Top',draft[0],'cover','maskDk');
+  for(const [i,l] of draft.entries()) {
+    band('copper',l.name,'L'+(i+1)+' · Copper',l,'thickness');
+    // Each physical interval has one editable record, stored on the upper foil.
+    if(l.gap) band('dielectric','Dielectric','L'+(i+1)+' – L'+(i+2),l,'gap','dk');
   }
-  const actions=row(button('Apply',save,'primary'),link('Cancel',()=>back(false)),link('Reset',()=>{settings.stack=defaults();back();}));
-  actions.classList.add('signal-nav');panel.prepend(actions);
+  if(draft.length>1) band('mask','Solder mask','Bottom',draft.at(-1),'cover','maskDk');
+  panel.replaceChildren(title('SIGNAL STACKUP'),nav,stack,
+    note('Set mask thickness to zero for bare copper. Edits last until the board, step or layer assignments change.'));
 }
 
 function assumptions(stack,step,out,edit) {
@@ -72,7 +91,7 @@ function assumptions(stack,step,out,edit) {
   if(stack.some(l=>l.thickness<.001||l.gap&&l.gap<.001)) el.append(note('Sub-micron layer detected. Check for placeholder values.'));
   for(const l of stack) {
     const info=fields.filter(([k])=>l[k]&&(k!=='dk'||l.gap)&&(k!=='maskDk'||l.cover))
-      .map(([k,label])=>label+' '+fmt(l[k],k)+' ('+(l.edited?.[k]?'edited':l.source[k].toLowerCase())+')');
+      .map(([k,label])=>label+(k==='gap'||k==='dk'?' below':'')+' '+fmt(l[k],k)+' ('+(l.edited?.[k]?'edited':l.source[k].toLowerCase())+')');
     details.append(element('strong',null,l.name),note(info.join(' · ')));
   }
   if(stack.some(l=>l.cover===0)) details.append(note('Zero or missing solder mask thickness is modelled as bare copper.'));
