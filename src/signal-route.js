@@ -30,16 +30,29 @@ function sectionInfo(s) {
   return grid;
 }
 
-function endpoints(sections,names) {
+export function endpoints(sections,names) {
+  // Place each label away from the departing trace, skipping vertical vias.
+  const first=sections.find(s=>s.w),last=sections.findLast(s=>s.w);
+  const pins=[sections[0].a,sections.at(-1).b];
+  const inward=[first?.b||pins[1],last?.a||pins[0]];
   return v=>{
-    const {ctx}=v;
-    ctx.save();ctx.font='600 11px sans-serif';ctx.textBaseline='middle';
-    const a=v.screen(...sections[0].a),b=v.screen(...sections.at(-1).b);
-    for(const [i,[x,y]] of [a,b].entries()) {
+    const {ctx,dpr,canvas}=v;
+    ctx.save();
+    // Artwork leaves the context in device pixels. Match the copper overlay's
+    // exact centre even when the backing dimensions were rounded.
+    ctx.setTransform(dpr,0,0,dpr,(canvas.width-v.width*dpr)/2,(canvas.height-v.height*dpr)/2);
+    ctx.font='600 11px sans-serif';ctx.textBaseline='middle';
+    const points=pins.map(p=>v.screen(...p));
+    for(const [i,[x,y]] of points.entries()) {
       if(x<0||y<0||x>v.width||y>v.height) continue;
       const text=names[i],w=ctx.measureText(text).width+14;
-      const left=Math.max(3,Math.min(v.width-w-3,x-w/2)),top=y+(i===(a[1]<b[1]?0:1)?-33:12);
+      const left=Math.max(3,Math.min(v.width-w-3,x-w/2));
+      const dy=v.screen(...inward[i])[1]-y;
+      const preferAbove=Math.abs(dy)>.1?dy>0:i===(points[0][1]<points[1][1]?0:1);
+      const above=y>=36&&(y>v.height-36||preferAbove);
+      const top=y+(above?-33:12);
       ctx.fillStyle='#242321';ctx.strokeStyle='#eee';ctx.lineWidth=1;
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(Math.max(left+5,Math.min(left+w-5,x)),above?top+21:top);ctx.stroke();
       ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();ctx.stroke();
       ctx.beginPath();ctx.roundRect(left,top,w,21,5);ctx.fill();ctx.stroke();
       ctx.fillStyle='#fff';ctx.fillText(text,left+7,top+11);
@@ -171,7 +184,7 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
       if(i<0) return false;
       pin(i,false);return true;
     },
-    escape:fit,fit,
+    escape(){if(pinned<0) return false;pin(-1);return true;},fit,
     dispose() {
       board.removeEventListener('pointermove',move);
       board.removeEventListener('pointerleave',leave);

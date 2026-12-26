@@ -33,7 +33,8 @@ function toggleModes(show) {
 }
 function selectMode(mode) {
   toggleModes(false);
-  tools.selection.activate(mode);
+  if(mode==='net'&&tools.inspectingSignals) {state.tool='select';refreshTool();}
+  else tools.selection.activate(mode);
   canvas.focus({preventScroll:true});
 }
 for(const {id,name,icon,key} of selectionModes) {

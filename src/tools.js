@@ -18,7 +18,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   const pane=document.getElementById('tools-pane'),dialog=document.getElementById('dialog');
   const content=element('div','tool-content');
   let current='',index,netIndex,worker,tracer,overlay,first,mode='Auto',sectionStart,cutting=false;
-  let signalWorker,signals,signalState={};
+  let signalWorker,signals,queuedPick,signalState={};
   let findings=null,revision={},dispose,sectionResult;
   const format=v=>state.units==='in'?(v/25.4).toFixed(4)+' in':size(v);
   const isGerber=()=>(state.step.format||state.board.format)==='Gerber';
@@ -85,7 +85,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   function cancel() {
     viewer.queue.releaseTrace();
     if(worker&&worker===tracer) {tracer=null;selection.cancelTrace();}
-    if(worker===signalWorker) signalWorker=null;
+    if(worker===signalWorker) {signalWorker=null;queuedPick=null;}
     worker?.terminate();worker=null;
     status.hidden=true;body.inert=false;
   }
@@ -129,6 +129,9 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
           worker=null;
         }
         cancel();done(data.board??data.result);
+        if(signal&&!worker&&queuedPick) {
+          const pick=queuedPick;queuedPick=null;pick();
+        }
       };
       worker.onerror=e=>{if(pending===worker) fail(e.message||'Analysis worker stopped.');};
       const request={...params,task};
@@ -158,7 +161,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     current='';state.tool='select';
   }
   function leave() {
-    signals?.dispose();signals=null;
+    signals?.dispose();signals=queuedPick=null;
     signalWorker?.terminate();signalWorker=null;
     cancel();dispose?.();dispose=null;clearOverlay();
     if(first) state.selection=null;
@@ -168,7 +171,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   function open(id='',initial) {
     if(id==='export') return exportDialog();
     leave();selection.clear();current=id;
-    if(id==='parts'||id==='nets') state.selectionMode=id==='parts'?'component':'net';
+    if(id==='parts'||id==='nets'||id==='signals') state.selectionMode=id==='parts'?'component':'net';
     state.tab='tools';state.tool=id==='measure'?'measure':'select';
     const workspace=document.querySelector('.workspace');
     workspace.classList.remove('inspector-hidden');
@@ -181,7 +184,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     if(id==='measure') measurePanel();
     if(id==='parts'||id==='nets') selection.browser(body,id);
     if(id==='drills') drillPanel();
-    if(id==='signals') signals=signalPanel({body,state,viewer,run,highlight,clearOverlay,focus,initial,settings:signalState});
+    if(id==='signals') signals=signalPanel({body,state,viewer,selection,run,highlight,clearOverlay,focus,initial,settings:signalState});
     if(id==='checks') checkPanel();
     if(id==='section') sectionPanel(initial);
     if(id==='revision') dispose=revisionPanel({body,state,viewer,run,revision,highlight,clearOverlay,focus,showToast});
@@ -263,7 +266,14 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     viewer.schedule();
   }
   function clicked(p,alt) {
-    if(signals&&!alt) {if(!worker) signals.clicked(p);return true;}
+    if(signals&&!alt) {
+      prepareNets();
+      selection.pick(p,(hit,point)=>{
+        if(worker) queuedPick=()=>signals.clicked(hit,point);
+        else signals.clicked(hit,point);
+      });
+      return true;
+    }
     if(state.tool!=='measure'&&!cutting) return false;
     if(worker) return true;
     const point=viewer.world(...p);pointer(point,alt);
@@ -407,5 +417,6 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     get cutting(){return cutting;},
     get picking(){return !!first;},
     get active(){return current;},
+    get inspectingSignals(){return !!signals;},
     updateUnits(){if(state.tab==='tools'&&current==='measure') redrawMeasures?.();}};
 }

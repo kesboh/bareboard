@@ -120,3 +120,14 @@ test('filtering a long net list preserves links to the right component and board
   links[1].onclick();
   assert.equal(name(),'U1');assert.deepEqual(highlights.at(-1),[39.5,.5,40.5,1.5]);
 });
+
+test('signal picks use the net hit test without opening or fitting an ordinary selection',t=>{
+  const {selection,viewer,focused,state}=fixture(t,[pad('C8','1','DATA_N',5)]);
+  state.selectionMode='net';state.tab='tools';
+  const hit={info:{net:'DATA_N'},layer:state.layers[0]};
+  viewer.hit=(x,y,mode)=>{assert.deepEqual([x,y,mode],[41,17,'net']);return hit;};
+  let picked;
+  selection.pick([41,17],(target,p)=>{picked={target,p};});
+  assert.deepEqual(picked,{target:hit,p:[41,17]});
+  assert.equal(state.tab,'tools');assert.equal(focused.length,0);
+});

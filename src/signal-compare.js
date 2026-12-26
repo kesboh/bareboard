@@ -65,7 +65,7 @@ export function skewView({target,out,settings,editGroup,inspect,redraw,highlight
   }
   target.append(rows);
   list(rows,ordered,g=>{
-    const go=()=>inspect(g.name);
+    const go=()=>inspect(g.name,true);
     if(g.delay==null) return result(g.name,g.error||'Delay unavailable',go,alert);
     const mate=group.get(pairName(g.name)),d=delta(g);
     const item=button('',go,'tool-result signal-channel');

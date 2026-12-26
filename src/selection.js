@@ -145,10 +145,10 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     const artwork=component?members.filter(r=>r.layer.kind!=='Components'&&r.f.type!=='text'):members;
     const groups=component?[[accent,(artwork.length?artwork:members).map(artworkOf)]]:netGroups(members);
     function show(fit) {
-      if(fit&&component&&['Top','Bottom'].includes(part.layer.side)&&state.viewSide!==part.layer.side) changeSide(part.layer.side);
-      if(fit) focus(bounds,component?4:2);
-      if(fit&&!component) highlight(groups.map(([color,features,alpha])=>[color,features,alpha]),.74);
-      else highlight(groups,.45,component?bounds:null);
+      if(!component) return displayNet(groups,bounds,fit);
+      if(fit&&['Top','Bottom'].includes(part.layer.side)&&state.viewSide!==part.layer.side) changeSide(part.layer.side);
+      if(fit) focus(bounds,4);
+      highlight(groups,.45,bounds);
     }
     const pins=connectionsFor(members,component);
     heading(name,component?['Component',part.layer.side].filter(Boolean).join(' · '):'Net · '+members.length+' features',component?'chip':'nets');
@@ -193,7 +193,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
       else if(zoom) showToast('No copper found','Pick inside a filled area on the copper layer.','warning');
     });
   }
-  function pick(p) {
+  function pick(p,inspectNet) {
     viewer.canvas.focus({preventScroll:true});
     const mode=state.selectionMode;
     if(mode==='component') {
@@ -202,6 +202,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
       if(target) return choose(mode,target.name,{pick:target});
     } else if(mode==='net') {
       const hit=viewer.hit(...p,'net');
+      if(inspectNet) return inspectNet(hit,p);
       if(hit?.info?.net&&data(true).nets.has(hit.info.net)) return choose(mode,hit.info.net);
       if(hit?.layer.kind==='Copper') return trace(hit);
     }
@@ -212,7 +213,16 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     }
     refreshSelection();
   }
-  function browser(body,id) {
+  function displayNet(groups,bounds,fit) {
+    if(!fit) return highlight(groups,.45,null);
+    focus(bounds,2);
+    highlight(groups.map(([color,features,alpha])=>[color,features,alpha]),.74);
+  }
+  function previewNet(name,fit) {
+    const members=data(true).nets.get(name);
+    if(members) displayNet(netGroups(members),boundsOf(members),fit);
+  }
+  function browser(body,id,inspectNet) {
     const component=id==='parts',mode=component?'component':'net';
     const all=sorted(component?data().parts:data(true).nets);
     const search=element('input','tool-search');search.type='search';
@@ -227,9 +237,9 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
         component&&records.some(r=>r.f.part?.toLowerCase().includes(term)));
       count.textContent=filtered.length+(component?' component':' named net')+(filtered.length===1?'':'s')+' · All layers';
       list(rows,filtered,([name,members])=>result(name,component?
-        members.find(r=>r.f.part)?.f.part||members[0].layer.side:members.length+' features',()=>choose(mode,name,{zoom:true})),
+        members.find(r=>r.f.part)?.f.part||members[0].layer.side:members.length+' features',()=>inspectNet?inspectNet(name):choose(mode,name,{zoom:true})),
         all.length?'No matches':component?'No reference designators in this step.':'No named nets. Click visible copper to trace an island.');
-      if(!component&&islands) {
+      if(!component&&!inspectNet&&islands) {
         const matches=islands.filter(g=>[g.name,...g.nets].join(' ').toLowerCase().includes(term));
         const browse=element('div','tool-list');
         list(browse,matches,g=>result(g.name+' · '+(g.nets.join(' / ')||'Unnamed'),g.layers.join(', '),()=>{
@@ -242,16 +252,27 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
       if(islands) renderList();
       else run('connectivity',{query:{list:true}},res=>{islands=res;renderList();});
     }
-    if(!component) {
+    if(!component&&!inspectNet) {
       islandList=groups;
       body.insertBefore(button('Trace copper islands',browseIslands,'primary'),search);
     }
+    search.onkeydown=e=>{
+      if(e.key==='Enter') rows.querySelector('.tool-result')?.click();
+      if(e.key==='ArrowDown') {e.preventDefault();rows.querySelector('button')?.focus();}
+    };
+    rows.onkeydown=e=>{
+      if(e.key!=='ArrowUp'&&e.key!=='ArrowDown') return;
+      e.preventDefault();
+      const current=e.target.closest('button');
+      if(e.key==='ArrowUp') (current.previousElementSibling||search).focus();
+      else current.nextElementSibling?.focus();
+    };
     search.oninput=renderList;renderList();search.focus();
-    if(!component&&traced&&!islands) browseIslands();
+    if(!component&&!inspectNet&&traced&&!islands) browseIslands();
   }
   function cancelTrace() {
     traced=false;pending=islands=lastPick=null;
     islandList?.replaceChildren();
   }
-  return {activate,clear,reset,render,pick,choose,trace,browser,cancelTrace};
+  return {activate,clear,reset,render,pick,choose,trace,browser,previewNet,cancelTrace};
 }

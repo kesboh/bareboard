@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import {createCanvas,Path2D,ImageData} from '@napi-rs/canvas';
 import {Artwork} from '../src/artwork.js';
 import {Viewer} from '../src/viewer.js';
+import {endpoints} from '../src/signal-route.js';
 import {RenderQueue} from '../src/render-queue.js';
 import {parseODB} from '../src/odb.js';
 import {parseGerber} from '../src/gerber.js';
@@ -31,6 +32,26 @@ function draw(layers,{profile,view=camera,shown=layers,realistic=true,solo=false
   for(const _ of art.renderArtwork(cache,state,shown,'test',view,1e6,'#102c29')) { /* Finish all slices. */ }
   return cache.canvas;
 }
+
+test('route markers follow the exact copper centreline on scaled and flipped canvases',()=>{
+  const a=[-4,3],b=[6,-2],width=303,height=205;
+  const annotate=endpoints([{a,b,w:.2}],['C8.1','P1.G22']);
+  for(const dpr of [1,1.25,1.75,2]) for(const flip of [false,true]) {
+    const canvas=createCanvas(Math.round(width*dpr),Math.round(height*dpr)),ctx=canvas.getContext('2d');
+    const view={x:1.25,y:-.5,s:11,flip};
+    const v={ctx,canvas,dpr,width,height,view,screen:Viewer.prototype.screen};
+    // Tile drawing resets the transform. Render the centreline as the
+    // overlay does and check that both markers cover their endpoint.
+    const scale=dpr*view.s,dir=flip?-1:1;
+    const points=[a,b].map(([x,y])=>[canvas.width/2+(x-view.x)*scale*dir,canvas.height/2+(view.y-y)*scale]);
+    ctx.strokeStyle='#00ff00';ctx.lineWidth=3*dpr;ctx.beginPath();
+    ctx.moveTo(...points[0]);ctx.lineTo(...points[1]);ctx.stroke();
+    annotate(v);
+    for(const [x,y] of points) {
+      assert.deepEqual(pixel(canvas,Math.floor(x),Math.floor(y)),[36,35,33,255]);
+    }
+  }
+});
 
 test('scaled and rotated rectangular Gerber strokes survive partial tile queries',()=>{
   for(const [angle,x,y] of [[0,5,1.5],[90,5,3.5]]) {

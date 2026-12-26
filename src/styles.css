@@ -298,10 +298,8 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 .signal-panel,.signal-panel .tool-body{font-size:12px;gap:10px}
 .signal-panel .signal-nav{position:sticky;top:-4px;z-index:2;gap:6px;padding:5px 0;background:var(--panel)}
 .signal-nav .tools-row{gap:4px}
-.signal-panel .signal-change,.signal-panel .signal-step{background:var(--surface);border-color:var(--border);border-radius:5px}
-.signal-panel .signal-step{font-size:18px;line-height:1;width:28px}
-.signal-panel .signal-change{display:block;flex:1;text-align:left;position:relative;overflow:hidden;text-overflow:ellipsis;padding-right:23px;font-size:13px}
-.signal-change:after{content:'⌄';position:absolute;right:9px;top:3px;color:var(--accent-text)}
+.signal-panel .signal-name{display:block;flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;font-size:13px;padding-left:0}
+.signal-panel .signal-name:hover{text-decoration:underline}
 .signal-panel .signal-tabs{border-bottom:1px solid var(--border)}
 .signal-tabs .button{flex:1;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);font-size:12px}
 .signal-tabs .button:hover{background:var(--surface)}

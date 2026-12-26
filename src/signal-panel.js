@@ -107,59 +107,74 @@ function endpoints(out,settings,analyse) {
   return {el,names};
 }
 
-export function signalPanel({body,state,settings,initial,viewer,run,focus,highlight,clearOverlay}) {
+export function signalPanel({body,state,settings,initial,viewer,selection,run,focus,highlight,clearOverlay}) {
   const panel=element('div','tool-body signal-panel');
   body.append(panel);
   const defaults=()=>signalStack(state.layers,state.step.stackup);
   settings.stack??=defaults();
   settings.paths??=new Map();
   settings.limit??=.5;
-  if(!settings.page||initial?.name) settings.page='Route';
+  settings.page='Route';
   const scroll=()=>{body.closest('.inspector-content').scrollTop=0;};
   if(!settings.stack.length) {panel.append(note('Assign copper layers to inspect signals.'));return;}
   const workspace=panel.closest('.workspace');
   workspace.classList.add('signal-mode');
-  let names,available,requested=initial?.name,view,last,back;
+  let names,available,view,last,back,editing=false;
   panel.onkeydown=e=>{
     if(e.key==='Escape'&&back) {e.preventDefault();e.stopPropagation();back();}
   };
   function reset() {
-    view?.dispose?.();view=null;back=null;clearOverlay();scroll();
+    view?.dispose?.();view=null;back=null;editing=false;clearOverlay();scroll();
+  }
+  function idle(hit) {
+    reset();last=null;settings.page='Route';
+    panel.replaceChildren(title('NET'),note('Click a pad, via or trace to inspect its net.'),
+      link('Browse nets',browse),link('Edit stackup',edit));
+    if(hit?.layer.kind==='Copper') panel.append(note('This copper has no net name. Signal analysis needs named trace strokes.'),
+      link('Trace connected copper',()=>selection.trace(hit)));
   }
   function edit() {
+    reset();editing=true;
+    back=()=>last?render(last):idle();
+    editStack(panel,settings,defaults,save=>save===false||!last?back():analyse());
+  }
+  function browse() {
     reset();
-    back=()=>last?render(last):load();
-    editStack(panel,settings,defaults,save=>save===false?back():names?analyse():load());
+    back=()=>last?render(last):idle();
+    panel.replaceChildren(row(title('NETS'),link('Cancel',back)));
+    selection.browser(panel,'nets',name=>select(name,true));
   }
-  function load() {
-    panel.replaceChildren(button('Index signal routes',load));
-    run('signal',{query:{}},out=>{
-      const collator=new Intl.Collator(undefined,{numeric:true});
-      names=out.names.sort(collator.compare);
-      available=new Set(names);
-      const chosen=requested||settings.name;
-      if(!names.length||chosen&&!available.has(chosen)) return picker(false);
-      const suggested=names.find(n=>available.has(pairName(n)))||names.find(n=>/^(?:GPIO|DQ|CLK|TX|RX)/i.test(n));
-      select(chosen||suggested||names[0],!!settings.group&&!requested);
-    });
-  }
-  function select(name,keep=false) {
-    requested=null;
-    if(!keep&&!settings.group?.includes(name)) {
+  function select(name,fit=false) {
+    if(!names) {
+      panel.replaceChildren(button('Index signal routes',()=>select(name,fit)));
+      run('signal',{query:{}},out=>{
+        names=out.names.sort(new Intl.Collator(undefined,{numeric:true}).compare);
+        available=new Set(names);
+        select(name,fit);
+      });
+      return;
+    }
+    if(!available.has(name)) {
+      settings.name=name;settings.page='Route';
+      render({error:'No named trace strokes on this net.'},fit);
+      return;
+    }
+    let group=settings.group;
+    if(!group?.includes(name)) {
       const key=channelKey(name);
       const matches=names.filter(n=>channelKey(n)===key);
-      settings.group=matches.length<=128?matches:[name];
+      group=matches.length<=128?matches:[name];
       const mate=pairName(name);
-      if(available.has(mate)&&!settings.group.includes(mate)&&settings.group.length<128) settings.group.push(mate);
+      if(available.has(mate)&&!group.includes(mate)&&group.length<128) group.push(mate);
     }
-    settings.name=name;analyse(true);
+    analyse(fit,{name,group,page:settings.page==='Skew'?'Route':settings.page});
   }
-  function picker(group) {
-    reset();
+  function editGroup() {
+    reset();editing=true;
     const search=element('input','tool-search'),rows=box();
     search.type='search';search.placeholder='Find a signal…';search.setAttribute('aria-label','Find a signal');
     const chosen=new Set(settings.group),apply=button('',()=>{
-      settings.group=[...chosen];analyse(true);
+      analyse(true,{group:[...chosen]});
     },'primary');
     let matches=[];
     const add=link('Add matches',()=>{for(const n of matches) chosen.add(n);filter();});
@@ -168,28 +183,18 @@ export function signalPanel({body,state,settings,initial,viewer,run,focus,highli
       apply.textContent='Compare '+chosen.size;
       apply.disabled=chosen.size<1||chosen.size>128;
       add.disabled=!matches.length||matches.length>128||new Set([...chosen,...matches]).size>128;
-      countLabel.textContent=matches.length+' matches'+(group?' · 128 max':'');
+      countLabel.textContent=matches.length+' matches · 128 max';
     }
     function filter() {
       const term=search.value.trim().toLowerCase();
       matches=names.filter(n=>n.toLowerCase().includes(term));
-      list(rows,matches,n=>group?
-        toggle(n,chosen.has(n),on=>{if(on) chosen.add(n);else chosen.delete(n);count();}):
-        result(n,pairName(n)&&available.has(pairName(n))?'Pair with '+pairName(n):'',()=>select(n)));
+      list(rows,matches,n=>toggle(n,chosen.has(n),on=>{if(on) chosen.add(n);else chosen.delete(n);count();}));
       count();scroll();
     }
-    panel.replaceChildren();
+    back=()=>render(last);
     const nav=element('div','signal-nav tool-body');
-    if(requested) panel.append(note('No supported trace strokes for '+requested+'.'));
-    if(!names.length) {
-      panel.append(note('Signal analysis needs named, positive copper strokes. Try ODB++, IPC-2581 or Gerber with net attributes. Pads and pours alone cannot establish a route.'),link('Edit signal stackup',edit));
-      return;
-    }
-    if(last) back=()=>render(last);
-    if(group) nav.append(row(apply,link('Clear',()=>{chosen.clear();filter();}),link('Cancel',back)));
-    nav.append(search,row(countLabel,group?add:back?link('Cancel',back):element('span')));
+    nav.append(row(apply,link('Clear',()=>{chosen.clear();filter();}),link('Cancel',back)),search,row(countLabel,add));
     search.onkeydown=e=>{
-      if(e.key==='Enter'&&!group&&matches.length) select(matches.find(n=>n.toLowerCase()===search.value.trim().toLowerCase())||matches[0]);
       if(e.key==='ArrowDown') {e.preventDefault();rows.querySelector('button,input')?.focus();}
     };
     rows.onkeydown=e=>{
@@ -200,14 +205,22 @@ export function signalPanel({body,state,settings,initial,viewer,run,focus,highli
       if(next) (next.querySelector('input')||next).focus();
       else if(e.key==='ArrowUp') search.focus();
     };
-    search.oninput=filter;panel.append(nav,rows);filter();search.focus();
+    search.oninput=filter;panel.replaceChildren(nav,rows);filter();search.focus();
   }
-  function analyse(fit=false) {
-    if(!available.has(settings.name)) return picker(false);
-    const {name,stack,group,limit}=settings;
-    reset();
-    panel.replaceChildren(button('Analyse '+name,()=>analyse(fit)));
-    run('signal',{query:{name,stack,group,limit,paths:Object.fromEntries(settings.paths)}},out=>render(out,fit));
+  function analyse(fit=false,changes={}) {
+    const {name,stack,group,limit}={...settings,...changes};
+    if(!available.has(name)) return render(last);
+    // Keep the chart in place while switching nets so the board doesn't
+    // expand and shrink again between consecutive picks.
+    if(!view) {
+      reset();
+      panel.replaceChildren(button('Analyse '+name,()=>analyse(fit,changes)));
+    }
+    run('signal',{query:{name,stack,group,limit,paths:Object.fromEntries(settings.paths)}},out=>{
+      // A cancelled request must leave the current route and its controls in sync.
+      Object.assign(settings,changes);
+      render(out,fit);
+    });
   }
   function render(out,fitOnOpen=false) {
     reset();last=out;
@@ -221,27 +234,22 @@ export function signalPanel({body,state,settings,initial,viewer,run,focus,highli
       b.setAttribute('aria-pressed',String(page===tab));return b;
     }));
     tabs.classList.add('signal-tabs');
-    const current=button(name,()=>picker(false),'signal-change');
-    current.setAttribute('aria-label','Find a signal. Current signal '+name);
-    current.title='Find a signal · '+name;
-    const position=names.indexOf(name);
-    function step(dir) {
-      const b=button(dir<0?'‹':'›',()=>select(names[position+dir]),'signal-step');
-      b.disabled=!names[position+dir];b.title=dir<0?'Previous signal':'Next signal';
-      b.setAttribute('aria-label',b.title);
-      return b;
-    }
+    const current=button(name,()=>selection.choose('net',name),'signal-name');
+    current.title='Inspect net '+name;current.setAttribute('aria-label',current.title);
     const fitButton=link(page==='Skew'?'Fit group':'Fit route',()=>view?.fit());
-    fitButton.disabled=!out.sections;
-    nav.append(row(step(-1),current,step(1),fitButton),tabs);
+    nav.append(row(current,fitButton,link('Browse nets',browse)));
+    if(out.group) nav.append(tabs);
     panel.replaceChildren(nav,target);
     const model=assumptions(stack,state.step,out,edit);
-    if(page==='Skew') {
-      view=skewView({target,out,settings,highlight,focus,viewer,editGroup:()=>picker(true),inspect:n=>{settings.page='Route';select(n,true);},redraw});
+    if(page==='Skew'&&out.group) {
+      view=skewView({target,out,settings,highlight,focus,viewer,editGroup,inspect:(n,fit)=>select(n,fit),redraw});
       fitButton.disabled=!view.canFit;
       target.append(model);
     } else if(out.error) {
-      target.append(note(out.error+'. Only connected, unambiguous drawn paths can be measured.'));
+      fitButton.textContent='Fit net';
+      view={fit:()=>selection.previewNet(name,true)};
+      if(!fitOnOpen) selection.previewNet(name,false);
+      target.append(note(out.error.replace(/\.$/,'')+'. Only connected, unambiguous drawn paths can be measured.'));
       if(out.ends?.length>=2) target.append(endpoints(out,settings,analyse).el);
       target.append(model);
     } else if(page==='Risks') {
@@ -256,29 +264,34 @@ export function signalPanel({body,state,settings,initial,viewer,run,focus,highli
       }
       target.append(ends.el,metrics);
       const mate=out.group.find(g=>g.name===out.mate&&g.delay!=null);
-      if(out.mate) target.append(row(link('↔ '+out.mate,()=>select(out.mate)),
+      if(out.mate) target.append(row(link('↔ '+out.mate,()=>select(out.mate,true)),
         link(mate&&out.delay!=null?'Pair skew '+ps(Math.abs(out.delay-mate.delay)):'Compare skew',()=>show('Skew'))));
       const jump=risk=>{settings.risk=risk;show('Risks');};
-      const risks=row(link(out.unavailable?'Runs unavailable':!settings.limit?'Runs disabled':out.hits.length+' parallel runs',()=>jump('runs')),
-        link(out.gaps.length+' reference gaps',()=>jump('gaps')));
+      const risks=row(link(out.unavailable?'Runs unavailable':!settings.limit?'Runs disabled':out.hits.length+' parallel run'+(out.hits.length===1?'':'s'),()=>jump('runs')),
+        link(out.gaps.length+' reference gap'+(out.gaps.length===1?'':'s'),()=>jump('gaps')));
       view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,names:ends.names,risks,fitOnOpen});
       return;
     }
     viewer.resize();
     if(fitOnOpen) view?.fit();
   }
-  if(initial?.edit) edit();else load();
+  if(initial?.edit) edit();
+  else if(initial?.name) select(initial.name);
+  else idle();
   return {
-    clicked(p) {
-      if(back||!available||view?.clicked?.(p)) return;
-      const hit=viewer.hit(...p,'net'),name=hit?.info.net||hit?.f.net;
-      if(name&&available.has(name)) {
-        if(settings.page==='Skew') settings.page='Route';
-        else if(name===settings.name) return;
-        select(name);
-      }
+    clicked(hit,p) {
+      if(editing) return;
+      const name=hit?.info.net;
+      // A nearby selected route must not intercept a different net pick.
+      if((!name||name===settings.name)&&view?.clicked?.(p)) return;
+      if(!name) return idle(hit);
+      if(settings.page!=='Skew'&&name===settings.name&&view) return;
+      select(name);
     },
-    escape(){if(back) back();else view?.escape?.();},
+    escape() {
+      if(back) return back();
+      if(!view?.escape?.()) idle();
+    },
     dispose(){view?.dispose?.();workspace.classList.remove('signal-mode');}
   };
 }
