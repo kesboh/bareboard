@@ -92,7 +92,7 @@ export function signalIndex({layers,profile},progress=()=>{}) {
       }
       return mate&&s.method==='field'?pairedSections(s,neighbors,mate,stack,solve):[s];
     }
-    // The path is a prefix of the section list, including any pair splits.
+    // The profile covers the ordered path, including any pair splits.
     // Remaining branches appear once, outside the distance profile.
     const parts=measured.map(inspect),sections=[];
     for(const s of path||[]) {

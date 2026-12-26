@@ -309,7 +309,9 @@ export function parseODB(entries,root) {
     const unit=unitOf(s.header,units);
     const rows=[];
     for(const [name,layer] of metadata) {
-      if(layer.context==='MISC') continue;
+      // Generic MASK rows describe areas (e.g. bend or stiffener artwork).
+      // They are not solder mask plies between adjacent copper foils.
+      if(layer.context==='MISC'||layer.type==='MASK'&&layer.subtype!=='COVERLAY') continue;
       const classified=layerType(name,[layer.type,layer.side].filter(Boolean).join(','));
       const kind=layer.type==='DIELECTRIC'?'Dielectric':layer.subtype==='COVERLAY'?'Coverlay':classified.kind;
       if(!['Copper','Dielectric','Coverlay','Solder mask'].includes(kind)) continue;
@@ -324,7 +326,7 @@ export function parseODB(entries,root) {
       const thickness=kind==='Copper'?copper:dielectric;
       const side=classified.side||(kind==='Copper'?layer.order===copperRows[0]?'Top':layer.order===copperRows.at(-1)?'Bottom':'Inner':'');
       rows.push({name,kind,side,order:layer.order,thickness,
-        ...(dk>1&&Number.isFinite(dk)?{dk}:{}),
+        ...(dk>=1&&Number.isFinite(dk)?{dk}:{}),
         ...(!metric&&copper?{fromWeight:true}:{}),
         // Legacy matrices store the dielectric below a copper row.
         ...(kind==='Copper'&&dielectric?{gapBelow:dielectric}:{})});

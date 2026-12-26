@@ -2,6 +2,29 @@ import {compareCopperLayers} from './model.js';
 
 export const signalLayers=layers=>layers.filter(l=>l.kind==='Copper'&&l.context!=='MISC').sort(compareCopperLayers);
 
+// Limit the route's warning to inputs used by its traces and via spans.
+// The full stack and the provenance of every value remain in Model inputs.
+export function usedStackInputs(stack,sections) {
+  const used=stack.map(()=>({}));
+  function gap(i) {
+    if(i>=0&&i+1<stack.length) used[i].gap=used[i].dk=true;
+  }
+  for(const {i,to,w,method} of sections) {
+    if(w) {
+      used[i].thickness=true;
+      gap(i-1);gap(i);
+      if(stack[i].cover&&method==='field') used[i].cover=used[i].maskDk=true;
+    } else {
+      const first=Math.min(i,to),last=Math.max(i,to);
+      for(let j=first;j<last;j++) {
+        used[j].thickness=used[j+1].thickness=true;
+        gap(j);
+      }
+    }
+  }
+  return used;
+}
+
 // Each gap belongs to the foil above it. Preserve known dimensions when
 // estimating missing gaps. Never shift rows across a missing copper layer.
 export function signalStack(layers,stackup) {
@@ -9,7 +32,7 @@ export function signalStack(layers,stackup) {
   const foils=rows.filter(r=>/^copper$/i.test(r.kind));
   const aligned=foils.length===copper.length&&copper.every((l,i)=>!l.manualAssignment&&!foils[i].group&&
     (l.format==='Gerber'||foils[i].name.toLowerCase()===l.name.toLowerCase()));
-  const dielectric=r=>/^(diel|core|prepreg)/i.test(r.kind);
+  const dielectric=r=>/^(diel|core|prepreg|coverlay)/i.test(r.kind);
   const legacy=aligned&&!rows.some(dielectric);
   const count=copper.length;
   const positive=v=>Number.isFinite(+v)&&+v>0?+v:0;
@@ -27,15 +50,16 @@ export function signalStack(layers,stackup) {
     const face=outer&&aligned?(i===0?rows.slice(0,rows.indexOf(foil)).reverse():rows.slice(rows.indexOf(foil)+1)):[];
     const mask=face.find(r=>/^solder[ _-]?mask$/i.test(r.kind));
     const cover=positive(mask?.thickness),maskDk=positive(mask?.dk);
+    const origin=between.length>1?'Combined':'Imported';
     const source={thickness:foil?.fromWeight?'Converted':thickness?'Imported':'Assumed',
-      gap:below?'Below foil':complete?'Imported':'Estimated',dk:dk>=1?'Imported':'Assumed'};
+      gap:below?'Below foil':complete?origin:'Estimated',dk:dk>=1?origin:'Assumed'};
     if(outer) {
       source.cover=cover?'Imported':'Omitted';
       source.maskDk=maskDk>=1?'Imported':'Assumed';
     }
     return {name:l.name,...(outer?{cover,maskDk:maskDk>=1?maskDk:3.5}:{}),thickness:thickness||.035,gap,dk:dk>=1?dk:4.2,
       reference:count===1?-1:i===count-1?i-1:i+1,source,
-      imported:{cover:!!cover,maskDk:maskDk>=1,gap:!!gap,dk:dk>=1,thickness:!!thickness&&!foil?.fromWeight}};
+      imported:{cover:!!cover,maskDk:maskDk>=1,gap:!!gap,dk:dk>=1,thickness:!!thickness}};
   });
   const missing=stack.slice(0,-1).filter(l=>!l.gap);
   const remaining=(positive(stackup?.thickness)||1.6)-stack.reduce((v,l)=>v+l.thickness+l.gap,0);

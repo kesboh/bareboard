@@ -38,16 +38,24 @@
   if(boardRect()!==initialRect) throw Error('Closing the profile moved the board');
   if(document.querySelector('.signal-panel .tool-search').value!=='GPIO_01') throw Error('Lost net filter');
   click('Cancel');
+  const compact=()=>{
+    if(document.querySelector('.signal-panel .tool-list,.signal-sections,.signal-section')||
+      [...document.querySelectorAll('.signal-panel button')].some(b=>/parallel runs?|reference gaps?/i.test(b.textContent)))
+      throw Error('Route should not include a section list or risk counters');
+  };
+  compact();
+  const readout=()=>document.querySelector('.signal-readout');
+  const advance=()=>document.querySelector('.signal-profile [aria-label="Next section"]').click();
   click('Show worst');
-  const selected=await wait('.signal-section[aria-pressed=true]');
-  if(!selected.querySelector('.signal-extra').textContent.includes('Effective Dk')) throw Error('Missing section details');
-  document.querySelector('.signal-profile [aria-label="Next section"]').click();
-  if(selected.getAttribute('aria-pressed')==='true') throw Error('Profile did not advance section');
+  const selected=await wait('.signal-readout .signal-extra');
+  if(!selected.textContent.includes('Effective Dk')) throw Error('Missing section details');
+  advance();
+  if(selected.isConnected||!readout().querySelector('.signal-extra')) throw Error('Profile did not advance section');
   click('Fit route');
-  if(document.querySelector('.signal-section[aria-pressed=true]')) throw Error('Fit did not clear section');
+  if(readout().querySelector('.signal-extra')) throw Error('Fit did not clear section');
   if(document.querySelector('.inspector-content').scrollTop>1) throw Error('Fit did not restore summary');
   const impedance=document.querySelector('.signal-range').textContent;
-  const swatch=()=>document.querySelector('.signal-panel .tool-list .tool-result').style.borderLeftColor;
+  const swatch=()=>{advance();return readout().querySelector('b').style.color;};
   const original=swatch();
   if(!impedance.includes('Ω')||!document.querySelector('.signal-assumptions strong')) throw Error('Missing impedance or assumptions');
   document.querySelector('.signal-limits').open=true;
@@ -95,24 +103,24 @@
   filter.value='GPIO_25';filter.dispatchEvent(new Event('input'));
   filter.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
   const overview=(await wait('.signal-metrics')).textContent;
-  const allSections=()=>[...document.querySelectorAll('.signal-section')];
+  compact();
   const range=()=>document.querySelector('.signal-range').textContent;
   const fullRange=range();
   if(!overview.includes('Endpoints4')||document.querySelector('.signal-profile')||
-    allSections().length!==7||allSections().some(s=>!s.querySelector('b').textContent.includes('Ω')))
+    !fullRange.includes('Ω')||!fullRange.includes('–'))
     throw Error('Incomplete whole-net overview');
   document.querySelector('.signal-ends summary').click();
   await wait('.signal-ends select');
   document.querySelectorAll('.signal-ends select')[1].selectedIndex=2;
   click('Trace selected path');
   await wait('.signal-ends .inspection-note');
-  if(document.querySelector('.signal-profile')||range()!==fullRange||allSections().length!==7)
+  if(document.querySelector('.signal-profile')||range()!==fullRange)
     throw Error('Invalid endpoint pair hid local impedance');
   document.querySelectorAll('.signal-ends select')[1].selectedIndex=1;
   click('Trace selected path');
   await wait('.signal-profile');
   if(!document.querySelector('.signal-metrics').textContent.includes('Delay')||range()!==fullRange||
-    allSections().filter(s=>s.textContent.includes('Off path')).length!==3)
+    !document.querySelector('.signal-profile').textContent.includes('4 sections'))
     throw Error('Path selection changed the net map');
   const checkNet=()=>{
     if(document.querySelector('#selection-pane').hidden||document.querySelector('.signal-mode')||

@@ -1,5 +1,5 @@
 import {impedanceMap,impedanceSummary,profile,ohms} from './signal-map.js';
-import {element,note,row,button} from './controls.js';
+import {element,note,row} from './controls.js';
 import {stroke,flash,circle,boardBounds} from './model.js';
 import {distance,nearest} from './measure.js';
 import {SpatialIndex} from './spatial.js';
@@ -8,13 +8,13 @@ export const ink=s=>s.w?stroke([s.a,s.b],s.w,{minPixels:4}):flash(...s.a,circle(
 const mm=v=>v.toFixed(3)+' mm';
 const label=(stack,s)=>stack[s.i].name+(s.w?'':' → '+stack[s.to].name);
 
-function sectionInfo(s) {
+function sectionInfo(s,diff) {
   const grid=element('span','signal-extra');
   function datum(key,value) {
     grid.append(element('span',null,key),element('b',null,value));
   }
   if(s.delay!=null) datum('Delay',s.delay.toFixed(2)+' ps');
-  if(s.w) datum('Single-ended',ohms(s.z));
+  if(diff&&s.w) datum('Single-ended',ohms(s.z));
   if(s.er) {
     datum('Effective Dk',s.er.toFixed(2));
     datum('Propagation',s.ps.toFixed(2)+' ps/mm');
@@ -23,7 +23,7 @@ function sectionInfo(s) {
   if(s.pair) {
     const {gap,differential,even,odd,coupling}=s.pair;
     datum('Pair gap',mm(gap));
-    datum('Differential',ohms(differential));
+    if(!diff) datum('Differential',ohms(differential));
     datum('Odd / even mode',ohms(odd.z)+' / '+ohms(even.z));
     datum('Capacitive coupling',(100*coupling).toFixed(1)+'%');
   }
@@ -81,7 +81,7 @@ function routeHit(sections,map) {
   };
 }
 
-export function routeView({target,settings,out,viewer,highlight,focus,redraw,model,names,risks,fitOnOpen}) {
+export function routeView({target,settings,out,viewer,highlight,focus,redraw,model,names,fitOnOpen}) {
   const {sections,pathCount}=out,{stack}=settings;
   const path=pathCount===sections.length?sections:sections.slice(0,pathCount);
   const partial=pathCount>0&&pathCount<sections.length;
@@ -108,59 +108,37 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
     if(i>=0) groups.push(['#fff',marks(i)]);
     highlight(groups,.68,null,null,annotate);
   }
-  const rows=element('div','tool-list signal-sections');
   const index=routeHit(sections,map);
-  const pageSize=60;
-  let start=0;
-  function showRows(page) {
-    start=page*pageSize;
-    rows.replaceChildren();
-    for(let i=start;i<Math.min(start+pageSize,sections.length);i++) {
-      const s=sections[i];
-      const item=button('',()=>pin(i),'tool-result signal-section');
-      item.style.borderLeft='3px solid '+map.color(s);
-      const head=row(element('strong',null,(i+1)+' · '+label(stack,s)),element('b',null,s.w?ohms(map.value(s)):'Via'));
-      const dims=mm(s.length)+(s.w?' · '+Number((s.w*1000).toFixed(2))+' µm wide':' vertical')+
-        (partial?(i<pathCount?' · On path':' · Off path'):'');
-      item.append(head,element('small',null,dims),sectionInfo(s));
-      if(s.method==='formula') item.append(element('span','signal-fallback','Formula fallback · '+s.fallbackReason));
-      item.onpointerenter=item.onfocus=()=>preview(i);
-      item.onpointerleave=item.onblur=()=>preview(-1);
-      rows.append(item);
-    }
-    pageLabel.textContent=sections.length>pageSize?(start+1)+'–'+(start+rows.childElementCount)+' of '+sections.length:sections.length+' sections';
-    prev.disabled=!start;next.disabled=start+pageSize>=sections.length;
-    markRows();
-  }
-  function markRows() {
-    for(const [j,item] of Array.from(rows.children).entries()) {
-      item.classList.toggle('is-preview',j+start===active);
-      item.setAttribute('aria-pressed',String(j+start===pinned));
-    }
+  const readout=element('div','signal-readout');
+  const hint=note('Hover to preview, click to inspect.'+(map.diff?' Grey outside paired runs.':' Grey for vias or missing data.'));
+  function describe(i) {
+    if(i<0) {readout.replaceChildren(hint);return;}
+    const s=sections[i];
+    const value=s.w?ohms(map.value(s)):'Via';
+    const head=row(element('strong',null,label(stack,s)),element('b',null,value));
+    head.lastChild.style.color=map.color(s);
+    const length=s.length<.001?+(s.length*1000).toFixed(2)+' µm':mm(s.length);
+    readout.replaceChildren(head,note(length+(s.w?' · '+Number((s.w*1000).toFixed(2))+' µm wide':' vertical')+
+      (partial?(i<pathCount?' · On path':' · Off path'):'')));
+    if(s.method==='formula') readout.append(element('span','signal-fallback','Formula fallback · '+s.fallbackReason));
+    if(pinned>=0) readout.append(sectionInfo(s,map.diff));
   }
   function preview(i) {
     if(i<0) i=pinned;
     if(i===active) return;
-    active=i;chart?.show(i<pathCount?i:-1);paint(i);markRows();
+    active=i;chart?.show(i<pathCount?i:-1);paint(i);describe(i);
   }
-  function pin(i,zoom=true,reveal=true) {
+  function pin(i,zoom=true) {
     pinned=i;
-    if(i>=0&&(i<start||i>=start+pageSize)) showRows(Math.floor(i/pageSize));
-    preview(i);markRows();
-    if(i<0) return;
-    if(reveal) rows.children[i-start].scrollIntoView({block:'nearest'});
-    if(zoom) focus(boardBounds([{features:marks(i)}]),2);
+    if(i===active) describe(i);
+    else preview(i);
+    if(i>=0&&zoom) focus(boardBounds([{features:marks(i)}]),2);
   }
   function fit() {
     pin(-1);
-    if(start) showRows(0);
     target.closest('.inspector-content').scrollTop=0;
     focus(bounds,2,true);
   }
-  const prev=button('‹',()=>showRows(start/pageSize-1)),next=button('›',()=>showRows(start/pageSize+1));
-  prev.title='Previous sections';next.title='Next sections';
-  const pageLabel=element('strong');
-  showRows(0);
   target.append(map.el);
   if(pathCount<sections.length) map.el.prepend(element('strong',null,'Entire net · Impedance'));
   const summary=partial?impedanceSummary(path,map.value,map.scale):map.summary;
@@ -169,8 +147,9 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
     if(partial) chart.el.prepend(note('Selected path · Other branches are dimmed.'));
     map.el.append(chart.el);
   } else if(partial&&map.diff) map.el.append(note('No paired runs on the selected path.'));
-  target.append(model,risks);
-  target.append(sections.length>pageSize?row(prev,pageLabel,next):pageLabel,rows);
+  map.el.append(readout);
+  describe(-1);
+  target.append(model);
   paint(-1);
   viewer.resize();
   if(fitOnOpen) fit();

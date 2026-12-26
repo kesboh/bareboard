@@ -3,7 +3,7 @@ import {skewView,riskView} from './signal-compare.js';
 import {boardBounds} from './model.js';
 import {layerMicrons} from './materials.js';
 import {element,note,row,button,choice,field,number,result,list,toggle} from './controls.js';
-import {signalStack,pairName,channelKey} from './signal-stack.js';
+import {signalStack,usedStackInputs,pairName,channelKey} from './signal-stack.js';
 const mm=v=>v.toFixed(3)+' mm';
 const ps=v=>v==null?'—':v.toFixed(1)+' ps';
 const link=(text,fn)=>button(text,fn,'link-button');
@@ -65,7 +65,7 @@ function editStack(panel,settings,defaults,back) {
     note('Set mask thickness to zero for bare copper. Edits last until the board, step or layer assignments change.'));
 }
 
-function assumptions(stack,step,out,edit) {
+function assumptions(stack,step,out,edit,page) {
   const el=element('div','signal-assumptions');
   const fallback=out.sections?.filter(s=>s.method==='formula')||[];
   if(fallback.length) {
@@ -75,10 +75,11 @@ function assumptions(stack,step,out,edit) {
   }
   if(out.stats?.pairReason) el.append(note('Some differential results unavailable · '+out.stats.pairReason));
   const uncertain=new Set();
+  const used=page!=='Skew'&&out.sections?usedStackInputs(stack,out.sections):null;
   const fmt=(n,k)=>k==='dk'||k==='maskDk'?+n.toFixed(3):layerMicrons(n)+' µm';
   const fields=[['thickness','Copper'],['gap','Gap'],['dk','Dk'],['cover','Mask'],['maskDk','Mask Dk']];
   for(const [k,label] of fields) {
-    const values=stack.filter(l=>l[k]&&!l.imported[k]&&!l.edited?.[k]&&
+    const values=stack.filter((l,i)=>(!used||used[i][k])&&l[k]&&!l.imported[k]&&!l.edited?.[k]&&
       (k!=='dk'||l.gap)&&(k!=='maskDk'||l.cover));
     if(values.length) uncertain.add(label+' '+[...new Set(values.map(l=>fmt(l[k],k)))].join(' / '));
   }
@@ -97,6 +98,10 @@ function assumptions(stack,step,out,edit) {
       .map(([k,label])=>label+(k==='gap'||k==='dk'?' below':'')+' '+fmt(l[k],k)+' ('+(l.edited?.[k]?'edited':l.source[k].toLowerCase())+')');
     details.append(element('strong',null,l.name),note(info.join(' · ')));
   }
+  if(stack.some(l=>l.cover&&l.maskDk===1&&l.imported.maskDk&&!l.edited?.maskDk))
+    details.append(note('The file specifies solder mask Dk 1. Verify this value if the export uses placeholders.'));
+  if(step.stackup?.rows?.some(r=>r.kind==='Coverlay'))
+    details.append(note('Coverlay and dielectric plies between foils share one equivalent gap and Dk. Local changes between rigid and flex areas are not modelled.'));
   if(stack.some(l=>l.cover===0)) details.append(note('Zero or missing solder mask thickness is modelled as bare copper.'));
   details.append(note('All adjacent foils are treated as solid planes. Delay uses isolated traces. Pads and via impedance are excluded.'));
   details.append(note('The 2D field solver uses air or a uniform mask above outer traces and the specified gaps on inner layers. Only matched parallel pairs include coupling.'));
@@ -280,7 +285,7 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
     nav.append(row(current,fitButton,link('Browse nets',browse)));
     if(out.group) nav.append(tabs);
     panel.replaceChildren(nav,target);
-    const model=assumptions(stack,state.step,out,edit);
+    const model=assumptions(stack,state.step,out,edit,page);
     if(page==='Skew'&&out.group) {
       view=skewView({target,out,settings,highlight,focus,viewer,editGroup,inspect:(n,fit)=>select(n,fit),redraw});
       fitButton.disabled=!view.canFit;
@@ -308,10 +313,7 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
       const mate=out.group.find(g=>g.name===out.mate&&g.delay!=null);
       if(out.mate) target.append(row(link('↔ '+out.mate,()=>select(out.mate,true)),
         link(mate&&out.delay!=null?'Pair skew '+ps(Math.abs(out.delay-mate.delay)):'Compare skew',()=>show('Skew'))));
-      const jump=risk=>{settings.risk=risk;show('Risks');};
-      const risks=row(link(out.unavailable?'Runs unavailable':!settings.limit?'Runs disabled':out.hits.length+' parallel run'+(out.hits.length===1?'':'s'),()=>jump('runs')),
-        link(out.gaps.length+' reference gap'+(out.gaps.length===1?'':'s'),()=>jump('gaps')));
-      view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,names:ends.names,risks,fitOnOpen});
+      view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,names:ends.names,fitOnOpen});
       return;
     }
     viewer.resize();

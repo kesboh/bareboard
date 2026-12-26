@@ -100,15 +100,14 @@ export function sectionAt(ends,x) {
 
 export function profile(sections,stack,map,preview,pin) {
   const el=element('section','signal-profile'),canvas=element('canvas');
-  const hint=note(''),heading=element('strong',null,map.diff?'Differential Zdiff':'Single-ended Z₀');
-  // Keep the profile controls in view when stepping through a long route.
-  const previous=button('‹',()=>pin(active-1,true,false),'signal-step');
-  const next=button('›',()=>pin(active+1,true,false),'signal-step');
+  const heading=element('strong',null,map.diff?'Differential Zdiff':'Single-ended Z₀');
+  const previous=button('‹',()=>pin(active-1),'signal-step');
+  const next=button('›',()=>pin(active+1),'signal-step');
   previous.title='Previous section';next.title='Next section';
   previous.setAttribute('aria-label',previous.title);next.setAttribute('aria-label',next.title);
   const position=element('span',null,sections.length+' sections');
   const header=row(heading,row(previous,position,next));
-  el.append(header,canvas,hint);
+  el.append(header,canvas);
   const {min,max,range}=map.summary,{target,bounds}=map.scale;
   const low=Math.max(0,Math.floor(Math.min(min-4,bounds[1]-2)/5)*5);
   const high=Math.ceil(Math.max(max+4,bounds[2]+2)/5)*5;
@@ -172,9 +171,6 @@ export function profile(sections,stack,map,preview,pin) {
       c.fillStyle='#fff';c.fillRect(mid,top,1,height-29);
       if(map.value(s)){c.beginPath();c.arc(mid,y(map.value(s)),4,0,2*Math.PI);c.fill();}
     }
-    hint.textContent=s?'#'+(active+1)+' · '+stack[s.i].name+' · '+(s.w?ohms(map.value(s)):'Via')+
-      ' · '+s.length.toFixed(3)+' mm'+(s.w?' · '+compact(s.w*1000)+' µm wide':'')+(fallback(s)?' · Formula fallback':''):
-      'Hover to preview, click to inspect.'+(map.diff?' Grey outside paired runs.':' Grey for vias or missing data.');
   }
   const resize=new ResizeObserver(()=>{
     width=canvas.clientWidth;height=canvas.clientHeight;
@@ -187,6 +183,6 @@ export function profile(sections,stack,map,preview,pin) {
   canvas.onpointermove=e=>preview(at(e));
   canvas.onpointerleave=()=>preview(-1);
   canvas.onclick=e=>{const i=at(e);if(i>=0) pin(i);};
-  canvas.setAttribute('aria-label',heading.textContent+' '+range+'. Select sections from the route list.');
+  canvas.setAttribute('aria-label',heading.textContent+' '+range+'. Use the previous and next buttons to inspect sections.');
   return {el,show(i){if(active!==i){active=i;draw();}},dispose:()=>resize.disconnect()};
 }

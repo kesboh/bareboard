@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import Clip from 'clipper-lib';
 import {parseODB} from '../src/odb.js';
-import {signalStack} from '../src/signal-stack.js';
+import {signalStack,usedStackInputs} from '../src/signal-stack.js';
 import {impedanceScale,impedanceSummary,sectionAt} from '../src/signal-map.js';
 import {sheet,stroke} from '../src/model.js';
 
@@ -33,8 +33,46 @@ test('ODB++ uses local attribute units, explicit dielectric rows and legacy belo
   const [b]=odb('UNITS=INCH\n.layer_dielectric=.0034\n.copper_weight=1\n.dielectric_constant=0');
   close(b.thickness,.0348);close(b.gap,.08636);
   assert.equal(b.source.thickness,'Converted');
-  assert.ok(!b.imported.thickness&&b.imported.gap&&!b.imported.dk);
+  assert.ok(b.imported.thickness&&b.imported.gap&&!b.imported.dk);
   assert.equal(b.source.gap,'Below foil');
+});
+
+test('ODB++ combines coverlay with dielectric, ignores area masks and keeps explicit mask Dk',()=>{
+  const rows=[
+    ['mask','SOLDER_MASK','',.01,1],['top','SIGNAL'],['core','DIELECTRIC','',.075,4.4],
+    ['cover','SOLDER_MASK','COVERLAY',.0127,3.3],['mid','SIGNAL'],
+    ['base','DIELECTRIC','',.125,4.4],['stiffener','MASK','STIFFENER'],['bottom','SIGNAL']
+  ];
+  const matrix=rows.map(([name,type,subtype],i)=>
+    `LAYER {\nROW=${i+1}\nNAME=${name}\nTYPE=${type}\nADD_TYPE=${subtype||''}\n}`).join('\n');
+  const files={'matrix/matrix':matrix};
+  for(const [name,type,,h,dk] of rows) {
+    const base='steps/pcb/layers/'+name+'/';
+    if(type==='SIGNAL') {
+      files[base+'features']='U MM\n$0 r100\nL 0 0 1 1 0 P 0';
+      files[base+'attrlist']='UNITS=INCH\n.copper_weight=0.875563';
+    } else if(h) files[base+'attrlist']=`UNITS=MM\n.layer_dielectric=${h}\n.dielectric_constant=${dk}`;
+  }
+  const b=parseODB(Object.entries(files).map(([name,data])=>({name,data:new TextEncoder().encode(data)})),'').boards[0];
+  const stack=signalStack(b.layers,b.stackup);
+  assert.equal(stack.length,3);
+  assert.ok(!b.stackup.rows.some(l=>l.name==='stiffener'));
+  close(stack[0].gap,.0877);close(stack[0].dk,.0877/(.075/4.4+.0127/3.3));
+  close(stack[1].gap,.125);close(stack[1].dk,4.4);
+  close(stack[0].cover,.01);close(stack[0].maskDk,1);
+  assert.equal(stack[0].source.gap,'Combined');
+  assert.ok(stack[0].imported.maskDk&&stack.every(l=>l.imported.thickness));
+  assert.ok(stack.slice(0,2).every(l=>l.imported.dk&&l.imported.gap));
+});
+
+test('route inputs include both stripline gaps, crossed via layers and only relevant mask values',()=>{
+  const stack=signalStack([layers[0],copper('mid','Inner'),layers[1]]);
+  stack[0].cover=stack[2].cover=.01;
+  const inner=usedStackInputs(stack,[{w:.2,i:1,method:'field'}]);
+  assert.ok(inner[0].dk&&inner[1].gap&&inner[1].thickness);
+  assert.ok(!inner[0].maskDk&&!inner[0].thickness&&!inner[2].maskDk);
+  const outer=usedStackInputs(stack,[{w:.2,i:0,method:'field'},{w:0,i:2,to:0}]);
+  assert.ok(outer[0].maskDk&&outer[1].dk&&outer[2].thickness&&!outer[2].maskDk);
 });
 
 test('incomplete stacks retain known gaps, combine plies and distinguish mask from foil',()=>{
