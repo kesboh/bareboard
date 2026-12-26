@@ -114,29 +114,28 @@ function assumptions(stack,step,out,edit,page) {
 }
 
 function endpoints(out,settings,analyse) {
-  const {ends,pathCount,pathError}=out;
-  if(ends.length<2) return {el:note('No endpoint pair for path measurements.')};
-  const ids=settings.paths.get(settings.name);
+  const {ends,pathCount,pathError,ids}=out;
   const names=pathCount>0&&[0,1].map(i=>{
     const end=ids?ends.find(e=>e.id===ids[i]):ends[i];
     const pin=end.label.split(' · ')[0];
-    return pin==='Trace end'||pin.length>18?(i?'End':'Start'):pin;
+    return pin==='Trace end'||pin==='Point'||pin.length>18?(i?'End':'Start'):pin;
   });
   const el=element('details','signal-ends');
-  const summary=names?names.join(' → ')+' · Endpoints':'Choose endpoints for length and delay';
+  const summary=names?names.join(' → '):'Endpoints';
   el.append(element('summary',null,summary));
   function update(pair) {
     const paths=new Map(settings.paths);
-    if(pair) paths.set(settings.name,pair);
+    if(pair) paths.set(settings.name,pair.map(e=>e.id&&!e.picked?e.id:{i:e.i,p:e.p}));
     else paths.delete(settings.name);
     analyse(false,{paths});
   }
   // Large fan-out nets only need the two option lists when measuring a path.
   function populate() {
     if(!el.open||el.childElementCount>1) return;
+    if(ends.length<2) return el.append(note('Pick two points on the board to measure a path.'));
     const opts=ends.map(e=>[e.id,e.label]);
     const a=choice(opts,ids?.[0]??opts[0][0]),b=choice(opts,ids?.[1]??opts[1][0]);
-    const apply=button('Trace selected path',()=>update([a.value,b.value]),'secondary');
+    const apply=button('Trace selected path',()=>update([ends[a.selectedIndex],ends[b.selectedIndex]]),'secondary');
     a.onchange=b.onchange=e=>{
       if(opts.length===2&&a.value===b.value) (e.target===a?b:a).selectedIndex=1-e.target.selectedIndex;
       apply.disabled=a.value===b.value;
@@ -146,8 +145,18 @@ function endpoints(out,settings,analyse) {
   }
   el.ontoggle=populate;
   el.open=!!(ids&&pathError);
-  const clear=ids&&(ends.length>2||pathCount<out.sections.length)?link('Clear path',()=>update()):null;
-  return {el,names,clear};
+  const clear=ids&&(ends.length>2||pathCount<out.sections.length||ends.some(e=>e.picked))?link('Clear path',()=>update()):null;
+  const pick=button('Pick on board');
+  const hint=element('span','signal-pick-hint');
+  hint.setAttribute('role','status');
+  const controls=row(el,hint,pick);
+  controls.classList.add('signal-endpoints');
+  function prompt(text) {
+    el.hidden=!!text;
+    hint.textContent=text||'';
+    pick.textContent=text?'Cancel':'Pick on board';
+  }
+  return {controls,names,clear,pick,prompt,update};
 }
 
 export function signalPanel({body,state,settings,initial,viewer,selection,run,focus,highlight,clearOverlay}) {
@@ -277,12 +286,11 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
       b.setAttribute('aria-pressed',String(page===tab));return b;
     }));
     tabs.classList.add('signal-tabs');
-    const current=button('',()=>selection.choose('net',name),'signal-back');
-    current.append(element('span',null,'‹ Back to net'),element('strong','signal-name',name));
+    const current=button('‹ Back to net',()=>selection.choose('net',name),'signal-back');
     current.title='Back to net '+name;current.setAttribute('aria-label',current.title);
     const whole=out.pathCount>0&&out.pathCount===out.sections.length;
     const fitButton=link(page==='Skew'?'Fit group':whole?'Fit route':'Fit net',()=>view?.fit());
-    nav.append(row(current,fitButton,link('Browse nets',browse)));
+    nav.append(row(current,fitButton,link('Browse nets',browse)),element('strong','signal-name',name));
     if(out.group) nav.append(tabs);
     panel.replaceChildren(nav,target);
     const model=assumptions(stack,state.step,out,edit,page);
@@ -309,11 +317,11 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
         const el=element('div',null,key);el.append(element('strong',null,value));metrics.append(el);
       }
       if(ends.clear) target.append(row(element('strong',null,out.pathCount?'Selected path':'Entire net'),ends.clear));
-      target.append(ends.el,metrics);
+      target.append(ends.controls,metrics);
       const mate=out.group.find(g=>g.name===out.mate&&g.delay!=null);
       if(out.mate) target.append(row(link('↔ '+out.mate,()=>select(out.mate,true)),
         link(mate&&out.delay!=null?'Pair skew '+ps(Math.abs(out.delay-mate.delay)):'Compare skew',()=>show('Skew'))));
-      view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,names:ends.names,fitOnOpen});
+      view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends,fitOnOpen});
       return;
     }
     viewer.resize();
@@ -326,6 +334,7 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
     get net(){return activeNet;},
     clicked(hit,p) {
       if(editing) return;
+      if(view?.picking) return view.pick(hit,p);
       const name=hit?.info.net;
       // A nearby selected route must not intercept a different net pick.
       if((!name||name===settings.name)&&view?.clicked?.(p)) return;

@@ -3,7 +3,7 @@ import {contours,segments,distance} from './measure.js';
 import {materialInverted} from './materials.js';
 import {fieldSolver,pairedSections} from './signal-field.js';
 import {signalLayers,pairName} from './signal-stack.js';
-import {position,pathGraph,measureSections,dimensions,pathTiming} from './signal-path.js';
+import {position,endpointId,pathGraph,measureSections,dimensions,pathTiming} from './signal-path.js';
 import {referenceGaps,referenceProbe,parallelRuns} from './signal-screen.js';
 
 // Worker-local index. No graph, spatial index or polygon conversion on import.
@@ -42,23 +42,26 @@ export function signalIndex({layers,profile},progress=()=>{}) {
   }
   const names=[...nets.keys()].filter(name=>nets.get(name).segments.length);
   const graphs=new Map(),calculate=fieldSolver();
-  function graph(name) {
-    if(!graphs.has(name)) {
+  function graph(name,pair) {
+    const picks=pair?.filter(e=>typeof e!=='string');
+    const signature=picks?.map(endpointId).sort().join('|')||'';
+    if(graphs.get(name)?.signature!==signature) {
       const entry=nets.get(name);
       if(!entry?.segments.length) return;
-      if(graphs.size>=64) graphs.delete(graphs.keys().next().value);
-      graphs.set(name,pathGraph(entry,copper,holes));
+      if(!graphs.has(name)&&graphs.size>=64) graphs.delete(graphs.keys().next().value);
+      graphs.set(name,{signature,...pathGraph(entry,copper,holes,picks)});
     }
     return graphs.get(name);
   }
   return ({name,stack,group=[],paths={},limit=.5})=>{
     if(!name) return {names};
-    const selected=graph(name);
+    const pair=n=>Object.hasOwn(paths,n)?paths[n]:undefined;
+    const selected=graph(name,pair(name));
     if(!selected) return {error:'No named trace strokes on this net.'};
     const {solve,stats}=calculate();
     const mate=nets.has(pairName(name))?pairName(name):null;
-    const route=n=>graph(n)?.route(Object.hasOwn(paths,n)?paths[n]:undefined)??{error:'No path'};
-    const chosen=route(name);
+    const ids=pair(name)?.map(endpointId);
+    const chosen=selected.route(ids);
     // Solve in board order so changing endpoints cannot change which cross-
     // sections reach the solver budget. Orient path edges from start to end.
     const spans=selected.spans.slice();
@@ -66,7 +69,7 @@ export function signalIndex({layers,profile},progress=()=>{}) {
     const measured=measureSections(spans,stack,solve);
     const path=chosen.path?.map(s=>measured[s.edge]);
     const timing=path?pathTiming(path):{delay:null};
-    const out={ends:selected.ends,assumed:selected.assumed,stats,mate,group:[],hits:[],gaps:[],
+    const out={ends:selected.ends,ids,assumed:selected.assumed,stats,mate,group:[],hits:[],gaps:[],
       net:dimensions(measured),pathError:chosen.error,pathCount:0,...timing};
     progress('Checking nearby copper…');
     const hits=new Map();
@@ -102,14 +105,14 @@ export function signalIndex({layers,profile},progress=()=>{}) {
     out.pathCount=sections.length;
     for(const pieces of parts) if(pieces) for(const piece of pieces) sections.push(piece);
     // Include unmatched bends and branches of the mate in grey.
-    if(mate&&sections.some(s=>s.pair)) out.matePath=graph(mate).spans;
+    if(mate&&sections.some(s=>s.pair)) out.matePath=graph(mate,pair(mate)).spans;
     out.sections=sections;
     out.hits=[...hits.values()].sort((a,b)=>b.length-a.length);
     // Return only centrelines for the skew overlay. Bound the preview cost
     // independently of the length of the paths used for timing.
     let points=0;
     for(const n of group) {
-      const r=n===name?chosen:route(n);
+      const r=n===name?chosen:graph(n,pair(n))?.route(pair(n)?.map(endpointId))??{error:'No path'};
       if(r.error) {out.group.push({name:n,error:r.error});continue;}
       const channel=n===name?path:measureSections(r.path,stack,solve);
       const {length,delay,vias}=n===name?timing:pathTiming(channel);

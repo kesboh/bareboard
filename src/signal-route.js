@@ -1,6 +1,6 @@
 import {impedanceMap,ohms} from './signal-map.js';
 import {element,note,row} from './controls.js';
-import {stroke,flash,circle,boardBounds} from './model.js';
+import {stroke,flash,circle,boardBounds,emptyBounds,union} from './model.js';
 import {distance,nearest} from './measure.js';
 import {SpatialIndex} from './spatial.js';
 
@@ -30,17 +30,21 @@ function sectionInfo(s,diff) {
   return grid;
 }
 
+function overlayContext(v) {
+  const {ctx,dpr,canvas}=v;
+  ctx.save();
+  // Match the copper overlay's centre even when backing dimensions were rounded.
+  ctx.setTransform(dpr,0,0,dpr,(canvas.width-v.width*dpr)/2,(canvas.height-v.height*dpr)/2);
+  return ctx;
+}
+
 export function endpoints(sections,names) {
   // Place each label away from the departing trace, skipping vertical vias.
   const first=sections.find(s=>s.w),last=sections.findLast(s=>s.w);
   const pins=[sections[0].a,sections.at(-1).b];
   const inward=[first?.b||pins[1],last?.a||pins[0]];
   return v=>{
-    const {ctx,dpr,canvas}=v;
-    ctx.save();
-    // Artwork leaves the context in device pixels. Match the copper overlay's
-    // exact centre even when the backing dimensions were rounded.
-    ctx.setTransform(dpr,0,0,dpr,(canvas.width-v.width*dpr)/2,(canvas.height-v.height*dpr)/2);
+    const ctx=overlayContext(v);
     ctx.font='600 11px sans-serif';ctx.textBaseline='middle';
     const points=pins.map(p=>v.screen(...p));
     for(const [i,[x,y]] of points.entries()) {
@@ -64,30 +68,82 @@ export function endpoints(sections,names) {
 // Only index the displayed route, including the matching half of a pair.
 function routeHit(sections,map) {
   const marks=[],owners=[];
+  const mates=new Set();
   sections.forEach((s,i)=>{
     marks.push(ink(s));owners.push(i);
-    if(map.diff&&s.mateRun) {marks.push(ink(s.mateRun));owners.push(i);}
+    if(map.diff&&s.mateRun) {mates.add(marks.length);marks.push(ink(s.mateRun));owners.push(i);}
   });
   const index=new SpatialIndex(marks,boardBounds([{features:marks}]));
-  return (p,r)=>{
+  return (p,r,picking=false,layer=-1)=>{
     const [x,y]=p;
     const candidates=index.query([x-r,y-r,x+r,y+r])??marks.keys();
     let best=Infinity,found=-1;
     for(const i of candidates) {
+      if(picking&&mates.has(i)) continue;
       const f=marks[i],d=f.path?distance(p,nearest(p,...f.path)):distance(p,[f.x,f.y]);
-      if(d<best&&d<=r+(f.w||.4)/2) {found=owners[i];best=d;}
+      const s=sections[owners[i]];
+      const score=d+(layer>=0&&s.i!==layer&&s.to!==layer?r:0);
+      if(score<best&&d<=r+(f.w||.4)/2) {found=owners[i];best=score;}
     }
     return found;
   };
 }
 
-export function routeView({target,settings,out,viewer,highlight,focus,redraw,model,names,fitOnOpen}) {
+// Query only the active net, including branches outside the previous path.
+export function routePicker({sections,ends},viewer,settings,map) {
+  const section=routeHit(sections,map);
+  const box=e=>e.bounds||[...e.p,...e.p];
+  let pads;
+  function point(screen,hit) {
+    if(!pads&&ends.length) {
+      const bounds=ends.reduce((b,e)=>union(b,box(e)),emptyBounds());
+      pads=new SpatialIndex(ends,bounds,true,box);
+    }
+    const p=viewer.world(...screen),[x,y]=p;
+    // Another visible net may cross the overlay. Only allow a direct hit there.
+    const r=hit?.info.net&&hit.info.net!==settings.name?0:7/viewer.view.s;
+    const layer=hit?.info.net===settings.name?settings.stack.findIndex(l=>l.name===hit.layer.name):-1;
+    const s=sections[section(p,r,true,layer)];
+    let best=Infinity,end;
+    if(pads) for(const j of pads.query([x-r,y-r,x+r,y+r])??ends.keys()) {
+      const e=ends[j],b=e.bounds,d=distance(e.p,p);
+      const inside=b&&x>=b[0]&&y>=b[1]&&x<=b[2]&&y<=b[3];
+      if(inside&&e.i===layer&&hit?.f?.type==='flash') return e;
+      if(s&&e.i!==s.i&&e.i!==s.to) continue;
+      if((inside||d<=r)&&d<best) {end=e;best=d;}
+    }
+    if(end) return end;
+    if(s) return {i:s.to===layer?layer:s.i,p:nearest(p,s.a,s.b)};
+  }
+  return {section,point};
+}
+
+export function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends,fitOnOpen}) {
   const {sections,pathCount}=out,{stack}=settings;
   const path=pathCount===sections.length?sections:sections.slice(0,pathCount);
   const partial=pathCount>0&&pathCount<sections.length;
   let pinned=-1,active=-1;
   const map=impedanceMap(sections,settings,redraw,pin);
-  const colours=new Map(),branches=new Map(),annotate=pathCount?endpoints(path,names):null;
+  const colours=new Map(),branches=new Map(),annotate=pathCount?endpoints(path,ends.names):null;
+  let picking=false,start,hover;
+  function markers(v) {
+    const ctx=overlayContext(v);
+    // Keep large fan-outs legible and pointer updates bounded.
+    if(out.ends.length<=100) for(const e of out.ends) {
+      if(e===start||e===hover) continue;
+      const [x,y]=v.screen(...e.p);
+      ctx.fillStyle='#242321';ctx.strokeStyle='#fff';ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();ctx.stroke();
+    }
+    for(const e of [start,hover]) if(e) {
+      const [x,y]=v.screen(...e.p);
+      ctx.beginPath();ctx.arc(x,y,7,0,Math.PI*2);
+      ctx.strokeStyle='#191919';ctx.lineWidth=4;ctx.stroke();
+      ctx.strokeStyle=e===start?'#ffb363':'#fff';ctx.lineWidth=2;ctx.stroke();
+      ctx.fillStyle=ctx.strokeStyle;ctx.beginPath();ctx.arc(x,y,2,0,Math.PI*2);ctx.fill();
+    }
+    ctx.restore();
+  }
   if(map.diff&&out.matePath) branches.set(map.color({}),out.matePath.map(ink));
   for(const [i,s] of sections.entries()) {
     const groups=partial&&i>=pathCount?branches:colours;
@@ -103,12 +159,12 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
     return fs;
   }
   function paint(i) {
-    const groups=Array.from(branches,([c,fs])=>[c,fs,i>=0 ? .3 : partial ? .58 : 1]);
+    const groups=Array.from(branches,([c,fs])=>[c,fs,i>=0 ? .3 : partial&&!picking ? .58 : 1]);
     for(const [c,fs] of colours) groups.push([c,fs,i>=0 ? .48 : 1]);
     if(i>=0) groups.push(['#fff',marks(i)]);
-    highlight(groups,.68,null,null,annotate);
+    highlight(groups,.68,null,null,picking?markers:annotate);
   }
-  const index=routeHit(sections,map);
+  const picker=routePicker(out,viewer,settings,map);
   const readout=element('div','signal-readout');
   function describe(i) {
     if(i<0) {readout.replaceChildren();return;}
@@ -147,19 +203,51 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
   viewer.resize();
   if(fitOnOpen) fit();
   const board=viewer.canvas;
-  function move(e) {
-    preview(e.buttons?-1:index(viewer.world(e.offsetX,e.offsetY),5/viewer.view.s));
+  function togglePick() {
+    picking=!picking;
+    start=hover=null;
+    readout.hidden=picking;
+    ends.prompt(picking?'Click the start pad or trace.':'');
+    paint(picking?-1:active);
   }
-  const leave=()=>preview(-1);
+  ends.pick.onclick=togglePick;
+  function move(e) {
+    if(picking) {
+      hover=e.buttons?null:picker.point([e.offsetX,e.offsetY]);
+      viewer.schedule();return;
+    }
+    preview(e.buttons?-1:picker.section(viewer.world(e.offsetX,e.offsetY),5/viewer.view.s));
+  }
+  function leave() {
+    if(picking) {hover=null;viewer.schedule();}
+    else preview(-1);
+  }
   board.addEventListener('pointermove',move);
   board.addEventListener('pointerleave',leave);
   return {
+    get picking(){return picking;},
+    pick(hit,p) {
+      const point=picker.point(p,hit);
+      if(!point) return ends.prompt('Click a pad or trace on this net.');
+      if(!start) {
+        start=point;hover=null;viewer.schedule();
+        return ends.prompt('Click the end pad or trace.');
+      }
+      if(start.i===point.i&&distance(start.p,point.p)<.00001) return ends.prompt('Choose a different end point.');
+      const pair=[start,point];
+      togglePick();
+      ends.update(pair);
+    },
     clicked(p) {
-      const i=index(viewer.world(...p),6/viewer.view.s);
+      const i=picker.section(viewer.world(...p),6/viewer.view.s);
       if(i<0) return false;
       pin(i,false);return true;
     },
-    escape(){if(pinned<0) return false;pin(-1);return true;},fit,
+    escape(){
+      if(picking) {togglePick();return true;}
+      if(pinned<0) return false;
+      pin(-1);return true;
+    },fit,
     dispose() {
       board.removeEventListener('pointermove',move);
       board.removeEventListener('pointerleave',leave);

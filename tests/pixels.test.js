@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import {createCanvas,Path2D,ImageData} from '@napi-rs/canvas';
 import {Artwork} from '../src/artwork.js';
 import {Viewer} from '../src/viewer.js';
-import {endpoints} from '../src/signal-route.js';
+import {endpoints,routePicker} from '../src/signal-route.js';
 import {RenderQueue} from '../src/render-queue.js';
 import {parseODB} from '../src/odb.js';
 import {parseGerber} from '../src/gerber.js';
@@ -32,6 +32,24 @@ function draw(layers,{profile,view=camera,shown=layers,realistic=true,solo=false
   for(const _ of art.renderArtwork(cache,state,shown,'test',view,1e6,'#102c29')) { /* Finish all slices. */ }
   return cache.canvas;
 }
+
+test('board path picks snap to pad extents and trace centrelines, excluding the differential mate',()=>{
+  const pad={i:0,p:[-4,0],bounds:[-5,-1,-3,1],id:'U1.2'};
+  const mateRun={a:[-4,2],b:[4,2],w:.2};
+  const sections=[{a:pad.p,b:[4,0],w:.2,i:0,to:0,mateRun},{a:[0,-4],b:[0,4],w:.2,i:1,to:1}];
+  const settings={name:'CLK_P',stack:[{name:'Top'},{name:'Bottom'}]};
+  for(const flip of [false,true]) {
+    const v={width:500,height:400,view:{x:0,y:0,s:40,flip},screen:Viewer.prototype.screen,world:Viewer.prototype.world};
+    const picker=routePicker({sections,ends:[pad]},v,settings,{diff:true});
+    assert.equal(picker.point(v.screen(-4.5,.75)),pad);
+    assert.deepEqual(picker.point(v.screen(2,.08)),{i:0,p:[2,0]});
+    assert.equal(picker.point(v.screen(2,2)),undefined);
+    assert.equal(picker.section([2,2],.1),0);
+    const hit={layer:settings.stack[1],info:{net:settings.name}};
+    assert.deepEqual(picker.point(v.screen(0,0),hit),{i:1,p:[0,0]});
+    assert.equal(picker.point(v.screen(2,.18),{info:{net:'CLK_N'}}),undefined);
+  }
+});
 
 test('route markers follow the exact copper centreline on scaled and flipped canvases',()=>{
   const a=[-4,3],b=[6,-2],width=303,height=205;

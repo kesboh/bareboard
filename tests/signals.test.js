@@ -81,6 +81,41 @@ test('the full net includes stubs once while timing and skew follow only the cho
   assert.deepEqual(side.net,out.net);
 });
 
+test('board picks split only the measured run and clear without changing the cached net',()=>{
+  const layers=[copper([line([0,0],[10,0]),line([5,0],[5,4]),line([5,4],[5,0]),
+    flash(0,0,circle(1),{component:'U1',pin:'2',net:'CLK_P1'})]),plane()];
+  const run=signalIndex({layers}),stack=signalStack(layers);
+  const measure=pair=>run({name:'CLK_P1',stack,group:['CLK_P1'],paths:{CLK_P1:pair}});
+  const all=measure(),pad=all.ends[0];
+  assert.deepEqual(pad.p,[0,0]);
+  assert.equal(pad.i,0);
+  assert.deepEqual(pad.bounds,[-.5,-.5,.5,.5]);
+  const a={i:0,p:[1,0]},b={i:0,p:[4,0]},c={i:0,p:[5,2]};
+  const short=measure([a,b]);
+  assert.equal(short.pathCount,1);
+  assert.equal(short.planar,3);
+  close(short.delay,short.sections[0].ps*3);
+  assert.deepEqual(short.net,all.net);
+  assert.deepEqual(measure([b,a]).group[0].path,[b.p,a.p]);
+  const branch=measure([pad.id,c]);
+  assert.deepEqual(branch.group[0].path,[pad.p,[5,0],c.p]);
+  assert.equal(branch.length,7);
+  assert.equal(branch.ends.filter(e=>e.picked).length,1);
+  assert.equal(measure([c,c]).delay,null);
+  const restored=measure();
+  assert.deepEqual(restored.ends,all.ends);
+  assert.equal(restored.sections.length,all.sections.length);
+  assert.equal(restored.pathCount,0);
+});
+
+test('a point at an ambiguous crossing cannot connect two separate draws',()=>{
+  const layers=[copper([line([0,0],[10,0]),line([5,-5],[5,5])]),plane()];
+  const out=query(layers,{paths:{CLK_P1:[{i:0,p:[5,0]},{i:0,p:[5,2]}]}});
+  assert.equal(out.delay,null);
+  assert.match(out.pathError,/crossing/);
+  assert.equal(out.net.planar,20);
+});
+
 test('disconnected draws, invalid choices and loops keep local impedance without invented timing',()=>{
   const layers=[copper([line([0,0],[1,0]),line([2,0],[3,0])]),plane()];
   const initial=query(layers);

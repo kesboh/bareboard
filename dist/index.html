@@ -27,7 +27,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-erTkgTIgwI0FVnLfsQeo+Pan6BhJty2tdlNaq9Ggv2o=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cV3DijqUv9tmQRE6hd4QuENF1xEn5r66fVmzdylCXVA=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
 <meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
@@ -310,18 +310,6 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 @media(max-height:500px){.minimap{display:none}.panel-heading{height:40px;min-height:40px}.tool-rail{gap:1px}.tool-rail .icon{height:26px;width:26px}}
 
 /* Signal inspector */
-@media(min-width:851px){
- .workspace.signal-mode:not(.inspector-hidden){grid-template-columns:clamp(205px,18vw,244px) minmax(0,1fr) clamp(316px,27vw,370px)}
- .workspace.signal-mode.layers-hidden:not(.inspector-hidden){grid-template-columns:0 minmax(0,1fr) clamp(316px,27vw,370px)}
- .signal-mode .viewport{grid-column:2}
-}
-@media(min-width:621px) and (max-width:850px){
- .workspace.signal-mode.inspector-overlay{grid-template-columns:0 minmax(0,1fr) min(46vw,330px)}
- .signal-mode.inspector-overlay .layer-panel{display:none}
- .signal-mode .viewport{grid-column:2}
- .signal-mode.inspector-overlay .inspector{position:relative;width:auto;grid-column:3}
-}
-@media(max-width:620px){.signal-mode .inspector{width:min(340px,100vw)}}
 @media(max-height:800px){.signal-mode .minimap{width:112px}}
 @media(max-width:1060px),(max-height:670px){.signal-mode .minimap{display:none}}
 .signal-mode .inspector-content{padding-top:4px;scrollbar-gutter:stable}
@@ -338,17 +326,24 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 .stack-mask{background:#1b3029;border-color:#469e7e;color:#a4dfc8}
 .stack-band small{display:block;color:var(--text-secondary);font-size:10px}
 .stack-band .assignment-field{min-width:0;gap:1px;text-align:center}
-.stack-band .assignment-field input{min-height:27px;padding:3px 4px;font:12px var(--mono);background:var(--canvas);scroll-margin-top:96px}
-.signal-panel .signal-back{display:block;flex:1;text-align:left;padding:2px 0;color:var(--accent-text)}
-.signal-back .signal-name{display:block;overflow:hidden;text-overflow:ellipsis;font-size:13px;color:var(--ink)}
-.signal-panel .signal-back:hover span{text-decoration:underline}
+.stack-band .assignment-field input{min-height:27px;padding:3px;font:12px var(--mono);background:var(--canvas);scroll-margin-top:96px;appearance:textfield}
+.stack-band input::-webkit-inner-spin-button{appearance:none}
+.signal-panel .signal-back{padding:2px 0;color:var(--accent-text)}
+.signal-nav .signal-name{font-size:13px;line-height:1.25}
+.signal-panel .signal-back:hover{text-decoration:underline}
 .signal-panel .signal-tabs{border-bottom:1px solid var(--border)}
 .signal-tabs .button{flex:1;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);font-size:12px}
 .signal-tabs .button:hover{background:var(--surface)}
 .signal-tabs [aria-pressed="true"]{color:var(--accent-text);border-bottom-color:var(--accent)}
-.signal-panel .signal-modes button{flex:1;border:0;min-height:26px}
+.signal-panel .signal-modes button{flex:1;border:0;min-height:26px;padding-inline:4px}
 .signal-panel summary{cursor:pointer;color:var(--accent-text);font-size:11px}
 .signal-panel summary:hover,.signal-panel .link-button:hover{text-decoration:underline}
+.signal-endpoints{flex-wrap:wrap}
+.signal-endpoints>.button{margin-left:auto}
+.signal-ends,.signal-pick-hint{flex:1}
+.signal-pick-hint{color:var(--accent-text)}
+.signal-pick-hint:empty{display:none}
+.signal-ends[open]{flex-basis:100%}
 .signal-ends[open]>*{margin-bottom:7px}
 .signal-metrics{display:grid;grid-template-columns:1.3fr 1fr .55fr;color:var(--text-control);font-size:11px}
 .signal-metrics strong{display:block;font:600 13px/1.7 var(--mono);color:var(--ink)}
@@ -6038,7 +6033,7 @@ return {distance,lerp,nearest,intersection,contours,segments,minimumPair,constra
 const module_signal_route_js = (()=>{
 const {impedanceMap,ohms} = module_signal_map_js;
 const {element,note,row} = module_controls_js;
-const {stroke,flash,circle,boardBounds} = module_model_js;
+const {stroke,flash,circle,boardBounds,emptyBounds,union} = module_model_js;
 const {distance,nearest} = module_measure_js;
 const {SpatialIndex} = module_spatial_js;
 
@@ -6068,17 +6063,21 @@ function sectionInfo(s,diff) {
   return grid;
 }
 
+function overlayContext(v) {
+  const {ctx,dpr,canvas}=v;
+  ctx.save();
+  // Match the copper overlay's centre even when backing dimensions were rounded.
+  ctx.setTransform(dpr,0,0,dpr,(canvas.width-v.width*dpr)/2,(canvas.height-v.height*dpr)/2);
+  return ctx;
+}
+
 function endpoints(sections,names) {
   // Place each label away from the departing trace, skipping vertical vias.
   const first=sections.find(s=>s.w),last=sections.findLast(s=>s.w);
   const pins=[sections[0].a,sections.at(-1).b];
   const inward=[first?.b||pins[1],last?.a||pins[0]];
   return v=>{
-    const {ctx,dpr,canvas}=v;
-    ctx.save();
-    // Artwork leaves the context in device pixels. Match the copper overlay's
-    // exact centre even when the backing dimensions were rounded.
-    ctx.setTransform(dpr,0,0,dpr,(canvas.width-v.width*dpr)/2,(canvas.height-v.height*dpr)/2);
+    const ctx=overlayContext(v);
     ctx.font='600 11px sans-serif';ctx.textBaseline='middle';
     const points=pins.map(p=>v.screen(...p));
     for(const [i,[x,y]] of points.entries()) {
@@ -6102,30 +6101,82 @@ function endpoints(sections,names) {
 // Only index the displayed route, including the matching half of a pair.
 function routeHit(sections,map) {
   const marks=[],owners=[];
+  const mates=new Set();
   sections.forEach((s,i)=>{
     marks.push(ink(s));owners.push(i);
-    if(map.diff&&s.mateRun) {marks.push(ink(s.mateRun));owners.push(i);}
+    if(map.diff&&s.mateRun) {mates.add(marks.length);marks.push(ink(s.mateRun));owners.push(i);}
   });
   const index=new SpatialIndex(marks,boardBounds([{features:marks}]));
-  return (p,r)=>{
+  return (p,r,picking=false,layer=-1)=>{
     const [x,y]=p;
     const candidates=index.query([x-r,y-r,x+r,y+r])??marks.keys();
     let best=Infinity,found=-1;
     for(const i of candidates) {
+      if(picking&&mates.has(i)) continue;
       const f=marks[i],d=f.path?distance(p,nearest(p,...f.path)):distance(p,[f.x,f.y]);
-      if(d<best&&d<=r+(f.w||.4)/2) {found=owners[i];best=d;}
+      const s=sections[owners[i]];
+      const score=d+(layer>=0&&s.i!==layer&&s.to!==layer?r:0);
+      if(score<best&&d<=r+(f.w||.4)/2) {found=owners[i];best=score;}
     }
     return found;
   };
 }
 
-function routeView({target,settings,out,viewer,highlight,focus,redraw,model,names,fitOnOpen}) {
+// Query only the active net, including branches outside the previous path.
+function routePicker({sections,ends},viewer,settings,map) {
+  const section=routeHit(sections,map);
+  const box=e=>e.bounds||[...e.p,...e.p];
+  let pads;
+  function point(screen,hit) {
+    if(!pads&&ends.length) {
+      const bounds=ends.reduce((b,e)=>union(b,box(e)),emptyBounds());
+      pads=new SpatialIndex(ends,bounds,true,box);
+    }
+    const p=viewer.world(...screen),[x,y]=p;
+    // Another visible net may cross the overlay. Only allow a direct hit there.
+    const r=hit?.info.net&&hit.info.net!==settings.name?0:7/viewer.view.s;
+    const layer=hit?.info.net===settings.name?settings.stack.findIndex(l=>l.name===hit.layer.name):-1;
+    const s=sections[section(p,r,true,layer)];
+    let best=Infinity,end;
+    if(pads) for(const j of pads.query([x-r,y-r,x+r,y+r])??ends.keys()) {
+      const e=ends[j],b=e.bounds,d=distance(e.p,p);
+      const inside=b&&x>=b[0]&&y>=b[1]&&x<=b[2]&&y<=b[3];
+      if(inside&&e.i===layer&&hit?.f?.type==='flash') return e;
+      if(s&&e.i!==s.i&&e.i!==s.to) continue;
+      if((inside||d<=r)&&d<best) {end=e;best=d;}
+    }
+    if(end) return end;
+    if(s) return {i:s.to===layer?layer:s.i,p:nearest(p,s.a,s.b)};
+  }
+  return {section,point};
+}
+
+function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends,fitOnOpen}) {
   const {sections,pathCount}=out,{stack}=settings;
   const path=pathCount===sections.length?sections:sections.slice(0,pathCount);
   const partial=pathCount>0&&pathCount<sections.length;
   let pinned=-1,active=-1;
   const map=impedanceMap(sections,settings,redraw,pin);
-  const colours=new Map(),branches=new Map(),annotate=pathCount?endpoints(path,names):null;
+  const colours=new Map(),branches=new Map(),annotate=pathCount?endpoints(path,ends.names):null;
+  let picking=false,start,hover;
+  function markers(v) {
+    const ctx=overlayContext(v);
+    // Keep large fan-outs legible and pointer updates bounded.
+    if(out.ends.length<=100) for(const e of out.ends) {
+      if(e===start||e===hover) continue;
+      const [x,y]=v.screen(...e.p);
+      ctx.fillStyle='#242321';ctx.strokeStyle='#fff';ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();ctx.stroke();
+    }
+    for(const e of [start,hover]) if(e) {
+      const [x,y]=v.screen(...e.p);
+      ctx.beginPath();ctx.arc(x,y,7,0,Math.PI*2);
+      ctx.strokeStyle='#191919';ctx.lineWidth=4;ctx.stroke();
+      ctx.strokeStyle=e===start?'#ffb363':'#fff';ctx.lineWidth=2;ctx.stroke();
+      ctx.fillStyle=ctx.strokeStyle;ctx.beginPath();ctx.arc(x,y,2,0,Math.PI*2);ctx.fill();
+    }
+    ctx.restore();
+  }
   if(map.diff&&out.matePath) branches.set(map.color({}),out.matePath.map(ink));
   for(const [i,s] of sections.entries()) {
     const groups=partial&&i>=pathCount?branches:colours;
@@ -6141,12 +6192,12 @@ function routeView({target,settings,out,viewer,highlight,focus,redraw,model,name
     return fs;
   }
   function paint(i) {
-    const groups=Array.from(branches,([c,fs])=>[c,fs,i>=0 ? .3 : partial ? .58 : 1]);
+    const groups=Array.from(branches,([c,fs])=>[c,fs,i>=0 ? .3 : partial&&!picking ? .58 : 1]);
     for(const [c,fs] of colours) groups.push([c,fs,i>=0 ? .48 : 1]);
     if(i>=0) groups.push(['#fff',marks(i)]);
-    highlight(groups,.68,null,null,annotate);
+    highlight(groups,.68,null,null,picking?markers:annotate);
   }
-  const index=routeHit(sections,map);
+  const picker=routePicker(out,viewer,settings,map);
   const readout=element('div','signal-readout');
   function describe(i) {
     if(i<0) {readout.replaceChildren();return;}
@@ -6185,19 +6236,51 @@ function routeView({target,settings,out,viewer,highlight,focus,redraw,model,name
   viewer.resize();
   if(fitOnOpen) fit();
   const board=viewer.canvas;
-  function move(e) {
-    preview(e.buttons?-1:index(viewer.world(e.offsetX,e.offsetY),5/viewer.view.s));
+  function togglePick() {
+    picking=!picking;
+    start=hover=null;
+    readout.hidden=picking;
+    ends.prompt(picking?'Click the start pad or trace.':'');
+    paint(picking?-1:active);
   }
-  const leave=()=>preview(-1);
+  ends.pick.onclick=togglePick;
+  function move(e) {
+    if(picking) {
+      hover=e.buttons?null:picker.point([e.offsetX,e.offsetY]);
+      viewer.schedule();return;
+    }
+    preview(e.buttons?-1:picker.section(viewer.world(e.offsetX,e.offsetY),5/viewer.view.s));
+  }
+  function leave() {
+    if(picking) {hover=null;viewer.schedule();}
+    else preview(-1);
+  }
   board.addEventListener('pointermove',move);
   board.addEventListener('pointerleave',leave);
   return {
+    get picking(){return picking;},
+    pick(hit,p) {
+      const point=picker.point(p,hit);
+      if(!point) return ends.prompt('Click a pad or trace on this net.');
+      if(!start) {
+        start=point;hover=null;viewer.schedule();
+        return ends.prompt('Click the end pad or trace.');
+      }
+      if(start.i===point.i&&distance(start.p,point.p)<.00001) return ends.prompt('Choose a different end point.');
+      const pair=[start,point];
+      togglePick();
+      ends.update(pair);
+    },
     clicked(p) {
-      const i=index(viewer.world(...p),6/viewer.view.s);
+      const i=picker.section(viewer.world(...p),6/viewer.view.s);
       if(i<0) return false;
       pin(i,false);return true;
     },
-    escape(){if(pinned<0) return false;pin(-1);return true;},fit,
+    escape(){
+      if(picking) {togglePick();return true;}
+      if(pinned<0) return false;
+      pin(-1);return true;
+    },fit,
     dispose() {
       board.removeEventListener('pointermove',move);
       board.removeEventListener('pointerleave',leave);
@@ -6205,7 +6288,7 @@ function routeView({target,settings,out,viewer,highlight,focus,redraw,model,name
   };
 }
 
-return {ink,endpoints,routeView};
+return {ink,endpoints,routePicker,routeView};
 })();
 
 const module_signal_stack_js = (()=>{
@@ -6610,29 +6693,28 @@ function assumptions(stack,step,out,edit,page) {
 }
 
 function endpoints(out,settings,analyse) {
-  const {ends,pathCount,pathError}=out;
-  if(ends.length<2) return {el:note('No endpoint pair for path measurements.')};
-  const ids=settings.paths.get(settings.name);
+  const {ends,pathCount,pathError,ids}=out;
   const names=pathCount>0&&[0,1].map(i=>{
     const end=ids?ends.find(e=>e.id===ids[i]):ends[i];
     const pin=end.label.split(' · ')[0];
-    return pin==='Trace end'||pin.length>18?(i?'End':'Start'):pin;
+    return pin==='Trace end'||pin==='Point'||pin.length>18?(i?'End':'Start'):pin;
   });
   const el=element('details','signal-ends');
-  const summary=names?names.join(' → ')+' · Endpoints':'Choose endpoints for length and delay';
+  const summary=names?names.join(' → '):'Endpoints';
   el.append(element('summary',null,summary));
   function update(pair) {
     const paths=new Map(settings.paths);
-    if(pair) paths.set(settings.name,pair);
+    if(pair) paths.set(settings.name,pair.map(e=>e.id&&!e.picked?e.id:{i:e.i,p:e.p}));
     else paths.delete(settings.name);
     analyse(false,{paths});
   }
   // Large fan-out nets only need the two option lists when measuring a path.
   function populate() {
     if(!el.open||el.childElementCount>1) return;
+    if(ends.length<2) return el.append(note('Pick two points on the board to measure a path.'));
     const opts=ends.map(e=>[e.id,e.label]);
     const a=choice(opts,ids?.[0]??opts[0][0]),b=choice(opts,ids?.[1]??opts[1][0]);
-    const apply=button('Trace selected path',()=>update([a.value,b.value]),'secondary');
+    const apply=button('Trace selected path',()=>update([ends[a.selectedIndex],ends[b.selectedIndex]]),'secondary');
     a.onchange=b.onchange=e=>{
       if(opts.length===2&&a.value===b.value) (e.target===a?b:a).selectedIndex=1-e.target.selectedIndex;
       apply.disabled=a.value===b.value;
@@ -6642,8 +6724,18 @@ function endpoints(out,settings,analyse) {
   }
   el.ontoggle=populate;
   el.open=!!(ids&&pathError);
-  const clear=ids&&(ends.length>2||pathCount<out.sections.length)?link('Clear path',()=>update()):null;
-  return {el,names,clear};
+  const clear=ids&&(ends.length>2||pathCount<out.sections.length||ends.some(e=>e.picked))?link('Clear path',()=>update()):null;
+  const pick=button('Pick on board');
+  const hint=element('span','signal-pick-hint');
+  hint.setAttribute('role','status');
+  const controls=row(el,hint,pick);
+  controls.classList.add('signal-endpoints');
+  function prompt(text) {
+    el.hidden=!!text;
+    hint.textContent=text||'';
+    pick.textContent=text?'Cancel':'Pick on board';
+  }
+  return {controls,names,clear,pick,prompt,update};
 }
 
 function signalPanel({body,state,settings,initial,viewer,selection,run,focus,highlight,clearOverlay}) {
@@ -6773,12 +6865,11 @@ function signalPanel({body,state,settings,initial,viewer,selection,run,focus,hig
       b.setAttribute('aria-pressed',String(page===tab));return b;
     }));
     tabs.classList.add('signal-tabs');
-    const current=button('',()=>selection.choose('net',name),'signal-back');
-    current.append(element('span',null,'‹ Back to net'),element('strong','signal-name',name));
+    const current=button('‹ Back to net',()=>selection.choose('net',name),'signal-back');
     current.title='Back to net '+name;current.setAttribute('aria-label',current.title);
     const whole=out.pathCount>0&&out.pathCount===out.sections.length;
     const fitButton=link(page==='Skew'?'Fit group':whole?'Fit route':'Fit net',()=>view?.fit());
-    nav.append(row(current,fitButton,link('Browse nets',browse)));
+    nav.append(row(current,fitButton,link('Browse nets',browse)),element('strong','signal-name',name));
     if(out.group) nav.append(tabs);
     panel.replaceChildren(nav,target);
     const model=assumptions(stack,state.step,out,edit,page);
@@ -6805,11 +6896,11 @@ function signalPanel({body,state,settings,initial,viewer,selection,run,focus,hig
         const el=element('div',null,key);el.append(element('strong',null,value));metrics.append(el);
       }
       if(ends.clear) target.append(row(element('strong',null,out.pathCount?'Selected path':'Entire net'),ends.clear));
-      target.append(ends.el,metrics);
+      target.append(ends.controls,metrics);
       const mate=out.group.find(g=>g.name===out.mate&&g.delay!=null);
       if(out.mate) target.append(row(link('↔ '+out.mate,()=>select(out.mate,true)),
         link(mate&&out.delay!=null?'Pair skew '+ps(Math.abs(out.delay-mate.delay)):'Compare skew',()=>show('Skew'))));
-      view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,names:ends.names,fitOnOpen});
+      view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends,fitOnOpen});
       return;
     }
     viewer.resize();
@@ -6822,6 +6913,7 @@ function signalPanel({body,state,settings,initial,viewer,selection,run,focus,hig
     get net(){return activeNet;},
     clicked(hit,p) {
       if(editing) return;
+      if(view?.picking) return view.pick(hit,p);
       const name=hit?.info.net;
       // A nearby selected route must not intercept a different net pick.
       if((!name||name===settings.name)&&view?.clicked?.(p)) return;
@@ -8640,8 +8732,6 @@ const run={
   },
   layers:()=>{
     if(matchMedia('(max-width:620px)').matches) workspace.classList.toggle('layers-overlay');
-    else if(workspace.matches('.signal-mode.inspector-overlay')&&matchMedia('(max-width:850px)').matches)
-      workspace.classList.remove('inspector-overlay','layers-hidden');
     else workspace.classList.toggle('layers-hidden');
   }
 };
@@ -18102,11 +18192,12 @@ const {viaDelay} = module_signal_stack_js;
 
 const position=p=>p.map(v=>Math.round(v*100000)).join('/');
 const key=(i,p)=>i+':'+position(p);
+const endpointId=e=>typeof e==='string'?e:key(e.i,e.p);
 const pointBox=([x,y])=>[x-.001,y-.001,x+.001,y+.001];
 
 // Centreline graph, scoped to one exported net. Never infer a route through
 // a poured region, ambiguous crossing or unplated drill.
-function pathGraph(net,copper,holes) {
+function pathGraph(net,copper,holes,picks=[]) {
   const {segments,pads}=net;
   const nodes=new Map(),edges=new Set(),contacts=new Set(),spans=[];
   function node(i,p) {
@@ -18124,6 +18215,12 @@ function pathGraph(net,copper,holes) {
     a.links.push({to:b,edge});b.links.push({to:a,edge});
   }
   for(const {i,a,b} of segments) {node(i,a);node(i,b);}
+  // A board pick can split a draw for timing without changing the artwork.
+  for(const {i,p} of picks) {
+    const id=key(i,p);
+    if(!nodes.has(id)) node(i,p).inserted=true;
+    nodes.get(id).picked=true;
+  }
   // Split at a branch that ends on an interior point of a straight draw.
   const points=[...nodes.values()];
   const index=new SpatialIndex(points,boundsOf(segments),true,n=>pointBox(n.p));
@@ -18133,15 +18230,24 @@ function pathGraph(net,copper,holes) {
     const mid=nearby.filter(n=>n.i===i&&n!==start&&n!==end&&distance(n.p,nearest(n.p,a,b))<.000005);
     mid.sort((x,y)=>distance(x.p,a)-distance(y.p,a));
     let prev=start;
-    for(const next of [...mid,end]) {link(prev,next,w);prev=next;}
+    for(const next of [...mid,end]) {
+      // A click at a crossing must never create a junction.
+      if(next.inserted) {
+        const draw=[start.id,end.id].sort().join('|');
+        if(next.draw&&next.draw!==draw) {next.ambiguous=true;continue;}
+        next.draw=draw;
+      }
+      link(prev,next,w);prev=next;
+    }
   }
   let assumed=false;
   for(const n of nodes.values()) {
+    if(n.inserted) continue;
     const k=position(n.p);
     if(contacts.has(k)) continue;
     contacts.add(k);
     for(const h of holes.get(k)||[]) {
-      const reached=copper.map((l,i)=>drillReachesCopper(h.layer,l,copper)&&nodes.get(key(i,n.p))).filter(Boolean);
+      const reached=copper.map((l,i)=>drillReachesCopper(h.layer,l,copper)&&nodes.get(key(i,n.p))).filter(n=>n&&!n.inserted);
       if(reached.length>1&&!h.layer.span&&!(h.layer.from&&h.layer.to)) assumed=true;
       for(let j=1;j<reached.length;j++) link(reached[j-1],reached[j],0);
     }
@@ -18151,15 +18257,19 @@ function pathGraph(net,copper,holes) {
     const label=r.info.component+'.'+r.info.pin;
     let shape;
     for(const n of near) if(n.i===i&&(position(n.p)===position(r.centre)||
-      n.links.length===1&&insidePlot(n.p,shape??=shapePaths(r)))) n.pin=label;
+      n.links.length===1&&insidePlot(n.p,shape??=shapePaths(r)))) {
+      n.pin=label;n.bounds=r.bounds;
+    }
   }
-  const ends=points.filter(n=>n.pin||n.links.length===1).map(n=>({
-    id:n.id,label:(n.pin||'Trace end')+' · '+copper[n.i].name+' · '+n.p.map(v=>+v.toFixed(3)).join(', ')
+  const ends=points.filter(n=>n.pin||n.links.length===1||n.picked).map(n=>({
+    id:n.id,i:n.i,p:n.p,bounds:n.bounds,picked:n.picked,
+    label:(n.pin||(n.picked?'Point':'Trace end'))+' · '+copper[n.i].name+' · '+n.p.map(v=>+v.toFixed(3)).join(', ')
   }));
   function route(ids) {
     if(!ids&&ends.length!==2) return {error:ends.length<2?'No open route':'Choose endpoints'};
     const [a,b]=(ids||ends.map(e=>e.id)).map(id=>nodes.get(id));
     if(!a||!b||a===b) return {error:'Choose two different endpoints'};
+    if(a.ambiguous||b.ambiguous) return {error:'Pick a point away from the crossing'};
     const seen=new Map([[a,null]]);
     let loop=false;
     for(const [n,prev] of seen) for(const {to,edge} of n.links) {
@@ -18204,7 +18314,7 @@ function pathTiming(sections) {
   return {...dimensions(sections),delay};
 }
 
-return {position,pathGraph,measureSections,dimensions,pathTiming};
+return {position,endpointId,pathGraph,measureSections,dimensions,pathTiming};
 })();
 
 const module_signals_js = (()=>{
@@ -18213,7 +18323,7 @@ const {contours,segments,distance} = module_measure_js;
 const {materialInverted} = module_materials_js;
 const {fieldSolver,pairedSections} = module_signal_field_js;
 const {signalLayers,pairName} = module_signal_stack_js;
-const {position,pathGraph,measureSections,dimensions,pathTiming} = module_signal_path_js;
+const {position,endpointId,pathGraph,measureSections,dimensions,pathTiming} = module_signal_path_js;
 const {referenceGaps,referenceProbe,parallelRuns} = module_signal_screen_js;
 
 // Worker-local index. No graph, spatial index or polygon conversion on import.
@@ -18252,23 +18362,26 @@ function signalIndex({layers,profile},progress=()=>{}) {
   }
   const names=[...nets.keys()].filter(name=>nets.get(name).segments.length);
   const graphs=new Map(),calculate=fieldSolver();
-  function graph(name) {
-    if(!graphs.has(name)) {
+  function graph(name,pair) {
+    const picks=pair?.filter(e=>typeof e!=='string');
+    const signature=picks?.map(endpointId).sort().join('|')||'';
+    if(graphs.get(name)?.signature!==signature) {
       const entry=nets.get(name);
       if(!entry?.segments.length) return;
-      if(graphs.size>=64) graphs.delete(graphs.keys().next().value);
-      graphs.set(name,pathGraph(entry,copper,holes));
+      if(!graphs.has(name)&&graphs.size>=64) graphs.delete(graphs.keys().next().value);
+      graphs.set(name,{signature,...pathGraph(entry,copper,holes,picks)});
     }
     return graphs.get(name);
   }
   return ({name,stack,group=[],paths={},limit=.5})=>{
     if(!name) return {names};
-    const selected=graph(name);
+    const pair=n=>Object.hasOwn(paths,n)?paths[n]:undefined;
+    const selected=graph(name,pair(name));
     if(!selected) return {error:'No named trace strokes on this net.'};
     const {solve,stats}=calculate();
     const mate=nets.has(pairName(name))?pairName(name):null;
-    const route=n=>graph(n)?.route(Object.hasOwn(paths,n)?paths[n]:undefined)??{error:'No path'};
-    const chosen=route(name);
+    const ids=pair(name)?.map(endpointId);
+    const chosen=selected.route(ids);
     // Solve in board order so changing endpoints cannot change which cross-
     // sections reach the solver budget. Orient path edges from start to end.
     const spans=selected.spans.slice();
@@ -18276,7 +18389,7 @@ function signalIndex({layers,profile},progress=()=>{}) {
     const measured=measureSections(spans,stack,solve);
     const path=chosen.path?.map(s=>measured[s.edge]);
     const timing=path?pathTiming(path):{delay:null};
-    const out={ends:selected.ends,assumed:selected.assumed,stats,mate,group:[],hits:[],gaps:[],
+    const out={ends:selected.ends,ids,assumed:selected.assumed,stats,mate,group:[],hits:[],gaps:[],
       net:dimensions(measured),pathError:chosen.error,pathCount:0,...timing};
     progress('Checking nearby copper…');
     const hits=new Map();
@@ -18312,14 +18425,14 @@ function signalIndex({layers,profile},progress=()=>{}) {
     out.pathCount=sections.length;
     for(const pieces of parts) if(pieces) for(const piece of pieces) sections.push(piece);
     // Include unmatched bends and branches of the mate in grey.
-    if(mate&&sections.some(s=>s.pair)) out.matePath=graph(mate).spans;
+    if(mate&&sections.some(s=>s.pair)) out.matePath=graph(mate,pair(mate)).spans;
     out.sections=sections;
     out.hits=[...hits.values()].sort((a,b)=>b.length-a.length);
     // Return only centrelines for the skew overlay. Bound the preview cost
     // independently of the length of the paths used for timing.
     let points=0;
     for(const n of group) {
-      const r=n===name?chosen:route(n);
+      const r=n===name?chosen:graph(n,pair(n))?.route(pair(n)?.map(endpointId))??{error:'No path'};
       if(r.error) {out.group.push({name:n,error:r.error});continue;}
       const channel=n===name?path:measureSections(r.path,stack,solve);
       const {length,delay,vias}=n===name?timing:pathTiming(channel);

@@ -16,15 +16,16 @@
   };
   await wait('#analysis-source');
   document.querySelector('[data-action="tools-tab"]').click();
-  click('Signal integrity');
-  await wait('.signal-panel');
-  if(document.querySelector('.signal-name')||document.querySelector('#select-current').dataset.mode!=='net')
-    throw Error('Signal analysis should start in net selection mode without a route');
   const boardRect=()=>{
     const {x,y,width,height}=document.querySelector('#board').getBoundingClientRect();
-    return [x,y,width,height].join(',');
+    return [x,y,width,height,document.querySelector('.inspector').offsetWidth].join(',');
   };
   const initialRect=boardRect();
+  click('Signal integrity');
+  await wait('.signal-panel');
+  if(boardRect()!==initialRect) throw Error('Signal integrity resized the inspector or board');
+  if(document.querySelector('.signal-name')||document.querySelector('#select-current').dataset.mode!=='net')
+    throw Error('Signal analysis should start in net selection mode without a route');
   click('Browse nets');
   const search=await wait('.signal-panel input[type=search]');
   if(search.placeholder!=='Filter net names…') throw Error('Expected the net browser');
@@ -34,6 +35,11 @@
   if(document.querySelector('.signal-name').textContent!=='GPIO_01') throw Error('Wrong search result');
   if(!document.querySelector('.inspector .signal-scale')||boardRect()!==initialRect)
     throw Error('Impedance summary must stay inside the inspector without resizing the board');
+  click('Pick on board');
+  await wait('.signal-pick-hint:not(:empty)');
+  click('Cancel');
+  if(document.querySelector('.signal-pick-hint').textContent||boardRect()!==initialRect)
+    throw Error('Cancelling board picking should restore the route in place');
   click('Browse nets');
   if(boardRect()!==initialRect) throw Error('Closing the route moved the board');
   if(document.querySelector('.signal-panel .tool-search').value!=='GPIO_01') throw Error('Lost net filter');
@@ -119,7 +125,7 @@
   document.querySelectorAll('.signal-ends select')[1].selectedIndex=1;
   click('Trace selected path');
   const checkPath=async()=>{
-    const metrics=await wait('.signal-ends:not([open]) + .signal-metrics');
+    const metrics=await wait('.signal-endpoints:has(.signal-ends:not([open])) + .signal-metrics');
     compact();
     if(!metrics.textContent.includes('Path length')||!metrics.textContent.includes('Delay')||range()!==fullRange)
       throw Error('Expected path measurements and the whole-net impedance map');
@@ -139,7 +145,7 @@
   checkNet();
   await checkPath();
   click('Clear path');
-  await wait('.signal-ends:first-child');
+  await wait('.signal-endpoints:first-child');
   if(document.querySelector('.signal-metrics').textContent!==overview)
     throw Error('Clearing a path did not restore the whole net');
   document.querySelector('[data-action="tools-tab"]').click();
