@@ -27,7 +27,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-76YYP138jgrQjEsQDUuIzKDgHvKpEzhbwiq1enHIv/s=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-T49n4b9flDzwe128IXh2yLWaFaybSlweffbD4QvT12w=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
 <meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
@@ -179,6 +179,7 @@ kbd{font:10px var(--mono);border:1px solid var(--border-strong);border-radius:3p
 .section-title{margin:0 0 11px;font-size:9px;font-weight:750;color:var(--muted);letter-spacing:.14em}
 .property-list{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px 11px;font-size:11px}
 .property-list dt{color:var(--text-secondary)}
+#stackup-pane .property-list+.button{margin-top:12px}
 .property-list dd{margin:0;text-align:right;font-family:var(--mono);color:var(--text-strong);overflow-wrap:anywhere}
 .section-rule{border-top:1px solid var(--line);margin:17px 0}
 .active-layer{border:1px solid var(--border);background:var(--surface);border-radius:6px;padding:9px;display:flex;gap:8px;align-items:center;min-height:42px}
@@ -1571,17 +1572,18 @@ function parseODB(entries,root) {
       const kind=layer.type==='DIELECTRIC'?'Dielectric':layer.subtype==='COVERLAY'?'Coverlay':classified.kind;
       if(!['Copper','Dielectric','Coverlay','Solder mask'].includes(kind)) continue;
       const attrs=read(base+'layers/'+name+'/attrlist');
-      // Attribute units can differ from the feature file. ODB++ metric
-      // copper_weight is a thickness in µm, imperial is oz/ft².
+      // Attribute units can differ from the feature file. Normalise copper
+      // to mm here. Imperial copper weight gives a nominal foil thickness.
       const metric=unitOf(attrs,unit)===1;
       const weight=kind==='Copper'?Number(kv(attrs,'\\.copper_weight')):0;
+      const copper=weight>0&&Number.isFinite(weight)?(metric?weight/1000:weight*.0348):undefined;
       const dielectric=positiveLength(attrs,'layer_dielectric',unit);
       const dk=Number(kv(attrs,'\\.dielectric_constant'));
-      const thickness=kind==='Copper'?(metric&&weight>0?weight/1000:undefined):dielectric;
+      const thickness=kind==='Copper'?copper:dielectric;
       const side=classified.side||(kind==='Copper'?layer.order===copperRows[0]?'Top':layer.order===copperRows.at(-1)?'Bottom':'Inner':'');
       rows.push({name,kind,side,order:layer.order,thickness,
         ...(dk>1&&Number.isFinite(dk)?{dk}:{}),
-        ...(!metric&&weight>0?{copperWeight:weight}:{}),
+        ...(!metric&&copper?{fromWeight:true}:{}),
         // Legacy matrices store the dielectric below a copper row.
         ...(kind==='Copper'&&dielectric?{gapBelow:dielectric}:{})});
     }
@@ -1905,6 +1907,13 @@ const materialSwatches={
   Silkscreen:'#eae5d2', Outline:'#bc9969', Drill:'#657487'
 };
 
+const layerMicrons=mm=>Number((mm*1000).toFixed(mm<.001?6:2));
+
+function layerThickness(mm,fromWeight=false) {
+  if(!(mm>0&&Number.isFinite(+mm))) return '—';
+  return (fromWeight?'≈ ':'')+layerMicrons(mm)+' µm';
+}
+
 function materialInverted(layer) {
   if(layer.format==='Gerber') {
     // Legacy mask artwork and Altium internal planes conventionally draw clearances.
@@ -2015,7 +2024,7 @@ function profileRegion(layers) {
   }
 }
 
-return {materialSwatches,materialInverted,profileBounds,profileRegion};
+return {materialSwatches,layerMicrons,layerThickness,materialInverted,profileBounds,profileRegion};
 })();
 
 const module_gerber_profile_js = (()=>{
@@ -3060,6 +3069,13 @@ const materialSwatches={
   Silkscreen:'#eae5d2', Outline:'#bc9969', Drill:'#657487'
 };
 
+const layerMicrons=mm=>Number((mm*1000).toFixed(mm<.001?6:2));
+
+function layerThickness(mm,fromWeight=false) {
+  if(!(mm>0&&Number.isFinite(+mm))) return '—';
+  return (fromWeight?'≈ ':'')+layerMicrons(mm)+' µm';
+}
+
 function materialInverted(layer) {
   if(layer.format==='Gerber') {
     // Legacy mask artwork and Altium internal planes conventionally draw clearances.
@@ -3170,7 +3186,7 @@ function profileRegion(layers) {
   }
 }
 
-return {materialSwatches,materialInverted,profileBounds,profileRegion};
+return {materialSwatches,layerMicrons,layerThickness,materialInverted,profileBounds,profileRegion};
 })();
 
 const module_spatial_js = (()=>{
@@ -4218,6 +4234,13 @@ const materialSwatches={
   Silkscreen:'#eae5d2', Outline:'#bc9969', Drill:'#657487'
 };
 
+const layerMicrons=mm=>Number((mm*1000).toFixed(mm<.001?6:2));
+
+function layerThickness(mm,fromWeight=false) {
+  if(!(mm>0&&Number.isFinite(+mm))) return '—';
+  return (fromWeight?'≈ ':'')+layerMicrons(mm)+' µm';
+}
+
 function materialInverted(layer) {
   if(layer.format==='Gerber') {
     // Legacy mask artwork and Altium internal planes conventionally draw clearances.
@@ -4328,7 +4351,7 @@ function profileRegion(layers) {
   }
 }
 
-return {materialSwatches,materialInverted,profileBounds,profileRegion};
+return {materialSwatches,layerMicrons,layerThickness,materialInverted,profileBounds,profileRegion};
 })();
 
 const module_spatial_js = (()=>{
@@ -6337,20 +6360,20 @@ function signalStack(layers,stackup) {
     const gap=complete?between.reduce((s,r)=>s+Number(r.thickness),0):below;
     const dk=complete&&between.every(r=>positive(r.dk)>=1)?gap/between.reduce((s,r)=>s+r.thickness/r.dk,0):
       plies&&between.length===1?positive(between[0].dk):legacy?positive(foil.dk):0;
-    const thickness=positive(foil?.thickness),weight=positive(foil?.copperWeight);
+    const thickness=positive(foil?.thickness);
     const outer=i===0||i===count-1;
     const face=outer&&aligned?(i===0?rows.slice(0,rows.indexOf(foil)).reverse():rows.slice(rows.indexOf(foil)+1)):[];
     const mask=face.find(r=>/^solder[ _-]?mask$/i.test(r.kind));
     const cover=positive(mask?.thickness),maskDk=positive(mask?.dk);
-    const source={thickness:thickness?'Imported':weight?'From oz/ft²':'Assumed',
+    const source={thickness:foil?.fromWeight?'Converted':thickness?'Imported':'Assumed',
       gap:below?'Below foil':complete?'Imported':'Estimated',dk:dk>=1?'Imported':'Assumed'};
     if(outer) {
       source.cover=cover?'Imported':'Omitted';
       source.maskDk=maskDk>=1?'Imported':'Assumed';
     }
-    return {name:l.name,...(outer?{cover,maskDk:maskDk>=1?maskDk:3.5}:{}),thickness:thickness||weight*.0348||.035,gap,dk:dk>=1?dk:4.2,
+    return {name:l.name,...(outer?{cover,maskDk:maskDk>=1?maskDk:3.5}:{}),thickness:thickness||.035,gap,dk:dk>=1?dk:4.2,
       reference:count===1?-1:i===count-1?i-1:i+1,source,
-      imported:{cover:!!cover,maskDk:maskDk>=1,gap:!!gap,dk:dk>=1,thickness:!!thickness}};
+      imported:{cover:!!cover,maskDk:maskDk>=1,gap:!!gap,dk:dk>=1,thickness:!!thickness&&!foil?.fromWeight}};
   });
   const missing=stack.slice(0,-1).filter(l=>!l.gap);
   const remaining=(positive(stackup?.thickness)||1.6)-stack.reduce((v,l)=>v+l.thickness+l.gap,0);
@@ -6577,6 +6600,7 @@ const module_signal_panel_js = (()=>{
 const {routeView,ink} = module_signal_route_js;
 const {skewView,riskView} = module_signal_compare_js;
 const {boardBounds} = module_model_js;
+const {layerMicrons} = module_materials_js;
 const {element,note,row,button,choice,field,number,result,list,toggle} = module_controls_js;
 const {signalStack,pairName,channelKey} = module_signal_stack_js;
 const mm=v=>v.toFixed(3)+' mm';
@@ -6590,12 +6614,14 @@ function editStack(panel,settings,defaults,back) {
   const inputs=[];
   function input(layer,key,caption) {
     const dk=key==='dk'||key==='maskDk',scale=dk?1:1000;
-    const control=number(+(layer[key]*scale).toFixed(6),key==='cover'?0:dk?1:.001);
+    const source=layer.edited?.[key]?'Edited':layer.source[key];
+    // Display rounding must not overwrite untouched model values on Apply.
+    const initial=dk||layer.edited?.[key]?+(layer[key]*scale).toFixed(6):layerMicrons(layer[key]);
+    const control=number(initial,key==='cover'?0:dk?1:.001);
     control.max=dk?100:100000;
     control.required=true;
-    const changed=()=>Math.abs(control.valueAsNumber/scale-layer[key])>1e-8;
+    const changed=()=>control.valueAsNumber!==initial;
     inputs.push({control,layer,key,scale,changed});
-    const source=layer.edited?.[key]?'Edited':layer.source[key];
     const status=element('small',null,source);
     control.setAttribute('aria-label',caption+(dk?' Dk':' thickness (µm)'));
     control.oninput=()=>{status.textContent=changed()?'Edited':source;};
@@ -6634,7 +6660,7 @@ function editStack(panel,settings,defaults,back) {
     if(l.gap) band('dielectric','Dielectric','L'+(i+1)+' – L'+(i+2),l,'gap','dk');
   }
   if(draft.length>1) band('mask','Solder mask','Bottom',draft.at(-1),'cover','maskDk');
-  panel.replaceChildren(title('SIGNAL STACKUP'),nav,stack,
+  panel.replaceChildren(title('STACKUP'),nav,stack,
     note('Set mask thickness to zero for bare copper. Edits last until the board, step or layer assignments change.'));
 }
 
@@ -6648,7 +6674,7 @@ function assumptions(stack,step,out,edit) {
   }
   if(out.stats?.pairReason) el.append(note('Some differential results unavailable · '+out.stats.pairReason));
   const uncertain=new Set();
-  const fmt=(n,k)=>k==='dk'||k==='maskDk'?+n.toFixed(3):+(n*1000).toFixed(2)+' µm';
+  const fmt=(n,k)=>k==='dk'||k==='maskDk'?+n.toFixed(3):layerMicrons(n)+' µm';
   const fields=[['thickness','Copper'],['gap','Gap'],['dk','Dk'],['cover','Mask'],['maskDk','Mask Dk']];
   for(const [k,label] of fields) {
     const values=stack.filter(l=>l[k]&&!l.imported[k]&&!l.edited?.[k]&&
@@ -7354,7 +7380,7 @@ return {matchLayers,align,drillChanges};
 const module_review_js = (()=>{
 const {pickFolder,element,note,row,button,choice,field,number,list,result} = module_controls_js;
 const {align,matchLayers} = module_revisions_js;
-const {profileRegion} = module_materials_js;
+const {layerThickness,profileRegion} = module_materials_js;
 const {compareCopperLayers} = module_model_js;
 
 function revisionPanel({body,state,viewer,run,revision,highlight,clearOverlay,focus,showToast}) {
@@ -7478,7 +7504,7 @@ function sectionView(cut,state) {
     c.fillStyle='#e8dfd6';c.fillText(name,12,y(i)+13,140);
     for(const range of intervals) rect(range,y(i),12,'#f0b572');
     const spec=stack.find(s=>s.name===name);
-    if(spec?.thickness) {c.fillStyle='#b6b4af';c.fillText((spec.thickness*1000).toFixed(1)+' µm',12,y(i)+31);}
+    if(spec?.thickness) {c.fillStyle='#b6b4af';c.fillText(layerThickness(spec.thickness,spec.fromWeight),12,y(i)+31);}
   });
   for(const hole of holes) for(const [l,r] of hole.ranges) {
     const top=y(hole.first)-8,height=dy*(hole.last-hole.first)+29;
@@ -7943,7 +7969,7 @@ const {pickFolder} = module_controls_js;
 const {demo} = module_demo_js;
 const {svg} = module_icons_js;
 const {Viewer} = module_viewer_js;
-const {materialInverted, materialSwatches} = module_materials_js;
+const {layerThickness, materialInverted, materialSwatches} = module_materials_js;
 const {drillReachesCopper, holeDimensions, holeType, placedFlash, summarizeBoard} = module_board_details_js;
 const {compareCopperLayers, copperLayerNumber} = module_model_js;
 const {inspectionTools} = module_tools_js;
@@ -8179,7 +8205,7 @@ function renderStackup(pane) {
   details(properties,params);
   pane.replaceChildren(node('h3','section-title','BOARD PARAMETERS'),properties);
   if(copper.length) {
-    const edit=node('button','button secondary','Edit signal stackup');
+    const edit=node('button','button secondary','Edit stackup');
     edit.onclick=()=>tools.open('signals',{edit:true});
     pane.append(edit);
   }
@@ -8194,13 +8220,13 @@ function renderStackup(pane) {
     pane.append(node('div','section-rule'),node('h3','section-title','EXPORTED MINIMUM TRACE WIDTHS'),
       inspectionList(stackup.rules.map(rule=>({name:rule.name,value:length(+rule.width)}))));
   }
-  if(rows.length) pane.append(node('div','section-rule'),node('h3','section-title','LAYER STACKUP'),
+  if(rows.length) pane.append(node('div','section-rule'),node('h3','section-title','STACKUP'),
     node('p','inspection-note',stackup.source+' · Exported order'),inspectionList(rows.map(l=>{
       const kind=l.kind?.toLowerCase();
       const color=kind==='copper'?materialSwatches.Copper:kind==='dielectric'?materialSwatches.Laminate:
         /mask|coverlay/.test(kind)?materialSwatches['Solder mask']:'#8495b0';
-      return {name:l.name,description:[l.side,l.kind,l.material,l.group,l.dk&&'Dk '+l.dk,l.gapBelow&&'Gap below '+length(l.gapBelow)].filter(Boolean).join(' · '),color,
-        value:l.thickness>0?length(+l.thickness):l.copperWeight>0?n(l.copperWeight,3)+' oz/ft²':'—'};
+      return {name:l.name,description:[l.side,l.kind,l.material,l.group,l.dk&&'Dk '+l.dk,l.gapBelow&&'Gap below '+layerThickness(l.gapBelow)].filter(Boolean).join(' · '),color,
+        value:layerThickness(l.thickness,l.fromWeight)};
     }),true));
   if(!rows.length||state.layers.some((l,i)=>l.manualAssignment&&(l.kind==='Copper'||state.step.layers[i].kind==='Copper'))) {
     pane.append(node('div','section-rule'),node('h3','section-title','COPPER ARTWORK'));
@@ -16638,6 +16664,13 @@ const materialSwatches={
   Silkscreen:'#eae5d2', Outline:'#bc9969', Drill:'#657487'
 };
 
+const layerMicrons=mm=>Number((mm*1000).toFixed(mm<.001?6:2));
+
+function layerThickness(mm,fromWeight=false) {
+  if(!(mm>0&&Number.isFinite(+mm))) return '—';
+  return (fromWeight?'≈ ':'')+layerMicrons(mm)+' µm';
+}
+
 function materialInverted(layer) {
   if(layer.format==='Gerber') {
     // Legacy mask artwork and Altium internal planes conventionally draw clearances.
@@ -16748,7 +16781,7 @@ function profileRegion(layers) {
   }
 }
 
-return {materialSwatches,materialInverted,profileBounds,profileRegion};
+return {materialSwatches,layerMicrons,layerThickness,materialInverted,profileBounds,profileRegion};
 })();
 
 const module_board_details_js = (()=>{
@@ -17943,20 +17976,20 @@ function signalStack(layers,stackup) {
     const gap=complete?between.reduce((s,r)=>s+Number(r.thickness),0):below;
     const dk=complete&&between.every(r=>positive(r.dk)>=1)?gap/between.reduce((s,r)=>s+r.thickness/r.dk,0):
       plies&&between.length===1?positive(between[0].dk):legacy?positive(foil.dk):0;
-    const thickness=positive(foil?.thickness),weight=positive(foil?.copperWeight);
+    const thickness=positive(foil?.thickness);
     const outer=i===0||i===count-1;
     const face=outer&&aligned?(i===0?rows.slice(0,rows.indexOf(foil)).reverse():rows.slice(rows.indexOf(foil)+1)):[];
     const mask=face.find(r=>/^solder[ _-]?mask$/i.test(r.kind));
     const cover=positive(mask?.thickness),maskDk=positive(mask?.dk);
-    const source={thickness:thickness?'Imported':weight?'From oz/ft²':'Assumed',
+    const source={thickness:foil?.fromWeight?'Converted':thickness?'Imported':'Assumed',
       gap:below?'Below foil':complete?'Imported':'Estimated',dk:dk>=1?'Imported':'Assumed'};
     if(outer) {
       source.cover=cover?'Imported':'Omitted';
       source.maskDk=maskDk>=1?'Imported':'Assumed';
     }
-    return {name:l.name,...(outer?{cover,maskDk:maskDk>=1?maskDk:3.5}:{}),thickness:thickness||weight*.0348||.035,gap,dk:dk>=1?dk:4.2,
+    return {name:l.name,...(outer?{cover,maskDk:maskDk>=1?maskDk:3.5}:{}),thickness:thickness||.035,gap,dk:dk>=1?dk:4.2,
       reference:count===1?-1:i===count-1?i-1:i+1,source,
-      imported:{cover:!!cover,maskDk:maskDk>=1,gap:!!gap,dk:dk>=1,thickness:!!thickness}};
+      imported:{cover:!!cover,maskDk:maskDk>=1,gap:!!gap,dk:dk>=1,thickness:!!thickness&&!foil?.fromWeight}};
   });
   const missing=stack.slice(0,-1).filter(l=>!l.gap);
   const remaining=(positive(stackup?.thickness)||1.6)-stack.reduce((v,l)=>v+l.thickness+l.gap,0);

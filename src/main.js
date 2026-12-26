@@ -2,7 +2,7 @@ import {pickFolder} from './controls.js';
 import {demo} from './demo.js';
 import {svg} from './icons.js';
 import {Viewer} from './viewer.js';
-import {materialInverted, materialSwatches} from './materials.js';
+import {layerThickness, materialInverted, materialSwatches} from './materials.js';
 import {drillReachesCopper, holeDimensions, holeType, placedFlash, summarizeBoard} from './board-details.js';
 import {compareCopperLayers, copperLayerNumber} from './model.js';
 import {inspectionTools} from './tools.js';
@@ -238,7 +238,7 @@ function renderStackup(pane) {
   details(properties,params);
   pane.replaceChildren(node('h3','section-title','BOARD PARAMETERS'),properties);
   if(copper.length) {
-    const edit=node('button','button secondary','Edit signal stackup');
+    const edit=node('button','button secondary','Edit stackup');
     edit.onclick=()=>tools.open('signals',{edit:true});
     pane.append(edit);
   }
@@ -253,13 +253,13 @@ function renderStackup(pane) {
     pane.append(node('div','section-rule'),node('h3','section-title','EXPORTED MINIMUM TRACE WIDTHS'),
       inspectionList(stackup.rules.map(rule=>({name:rule.name,value:length(+rule.width)}))));
   }
-  if(rows.length) pane.append(node('div','section-rule'),node('h3','section-title','LAYER STACKUP'),
+  if(rows.length) pane.append(node('div','section-rule'),node('h3','section-title','STACKUP'),
     node('p','inspection-note',stackup.source+' · Exported order'),inspectionList(rows.map(l=>{
       const kind=l.kind?.toLowerCase();
       const color=kind==='copper'?materialSwatches.Copper:kind==='dielectric'?materialSwatches.Laminate:
         /mask|coverlay/.test(kind)?materialSwatches['Solder mask']:'#8495b0';
-      return {name:l.name,description:[l.side,l.kind,l.material,l.group,l.dk&&'Dk '+l.dk,l.gapBelow&&'Gap below '+length(l.gapBelow)].filter(Boolean).join(' · '),color,
-        value:l.thickness>0?length(+l.thickness):l.copperWeight>0?n(l.copperWeight,3)+' oz/ft²':'—'};
+      return {name:l.name,description:[l.side,l.kind,l.material,l.group,l.dk&&'Dk '+l.dk,l.gapBelow&&'Gap below '+layerThickness(l.gapBelow)].filter(Boolean).join(' · '),color,
+        value:layerThickness(l.thickness,l.fromWeight)};
     }),true));
   if(!rows.length||state.layers.some((l,i)=>l.manualAssignment&&(l.kind==='Copper'||state.step.layers[i].kind==='Copper'))) {
     pane.append(node('div','section-rule'),node('h3','section-title','COPPER ARTWORK'));

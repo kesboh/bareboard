@@ -22,20 +22,20 @@ export function signalStack(layers,stackup) {
     const gap=complete?between.reduce((s,r)=>s+Number(r.thickness),0):below;
     const dk=complete&&between.every(r=>positive(r.dk)>=1)?gap/between.reduce((s,r)=>s+r.thickness/r.dk,0):
       plies&&between.length===1?positive(between[0].dk):legacy?positive(foil.dk):0;
-    const thickness=positive(foil?.thickness),weight=positive(foil?.copperWeight);
+    const thickness=positive(foil?.thickness);
     const outer=i===0||i===count-1;
     const face=outer&&aligned?(i===0?rows.slice(0,rows.indexOf(foil)).reverse():rows.slice(rows.indexOf(foil)+1)):[];
     const mask=face.find(r=>/^solder[ _-]?mask$/i.test(r.kind));
     const cover=positive(mask?.thickness),maskDk=positive(mask?.dk);
-    const source={thickness:thickness?'Imported':weight?'From oz/ft²':'Assumed',
+    const source={thickness:foil?.fromWeight?'Converted':thickness?'Imported':'Assumed',
       gap:below?'Below foil':complete?'Imported':'Estimated',dk:dk>=1?'Imported':'Assumed'};
     if(outer) {
       source.cover=cover?'Imported':'Omitted';
       source.maskDk=maskDk>=1?'Imported':'Assumed';
     }
-    return {name:l.name,...(outer?{cover,maskDk:maskDk>=1?maskDk:3.5}:{}),thickness:thickness||weight*.0348||.035,gap,dk:dk>=1?dk:4.2,
+    return {name:l.name,...(outer?{cover,maskDk:maskDk>=1?maskDk:3.5}:{}),thickness:thickness||.035,gap,dk:dk>=1?dk:4.2,
       reference:count===1?-1:i===count-1?i-1:i+1,source,
-      imported:{cover:!!cover,maskDk:maskDk>=1,gap:!!gap,dk:dk>=1,thickness:!!thickness}};
+      imported:{cover:!!cover,maskDk:maskDk>=1,gap:!!gap,dk:dk>=1,thickness:!!thickness&&!foil?.fromWeight}};
   });
   const missing=stack.slice(0,-1).filter(l=>!l.gap);
   const remaining=(positive(stackup?.thickness)||1.6)-stack.reduce((v,l)=>v+l.thickness+l.gap,0);

@@ -1,6 +1,7 @@
 import {routeView,ink} from './signal-route.js';
 import {skewView,riskView} from './signal-compare.js';
 import {boardBounds} from './model.js';
+import {layerMicrons} from './materials.js';
 import {element,note,row,button,choice,field,number,result,list,toggle} from './controls.js';
 import {signalStack,pairName,channelKey} from './signal-stack.js';
 const mm=v=>v.toFixed(3)+' mm';
@@ -14,12 +15,14 @@ function editStack(panel,settings,defaults,back) {
   const inputs=[];
   function input(layer,key,caption) {
     const dk=key==='dk'||key==='maskDk',scale=dk?1:1000;
-    const control=number(+(layer[key]*scale).toFixed(6),key==='cover'?0:dk?1:.001);
+    const source=layer.edited?.[key]?'Edited':layer.source[key];
+    // Display rounding must not overwrite untouched model values on Apply.
+    const initial=dk||layer.edited?.[key]?+(layer[key]*scale).toFixed(6):layerMicrons(layer[key]);
+    const control=number(initial,key==='cover'?0:dk?1:.001);
     control.max=dk?100:100000;
     control.required=true;
-    const changed=()=>Math.abs(control.valueAsNumber/scale-layer[key])>1e-8;
+    const changed=()=>control.valueAsNumber!==initial;
     inputs.push({control,layer,key,scale,changed});
-    const source=layer.edited?.[key]?'Edited':layer.source[key];
     const status=element('small',null,source);
     control.setAttribute('aria-label',caption+(dk?' Dk':' thickness (µm)'));
     control.oninput=()=>{status.textContent=changed()?'Edited':source;};
@@ -58,7 +61,7 @@ function editStack(panel,settings,defaults,back) {
     if(l.gap) band('dielectric','Dielectric','L'+(i+1)+' – L'+(i+2),l,'gap','dk');
   }
   if(draft.length>1) band('mask','Solder mask','Bottom',draft.at(-1),'cover','maskDk');
-  panel.replaceChildren(title('SIGNAL STACKUP'),nav,stack,
+  panel.replaceChildren(title('STACKUP'),nav,stack,
     note('Set mask thickness to zero for bare copper. Edits last until the board, step or layer assignments change.'));
 }
 
@@ -72,7 +75,7 @@ function assumptions(stack,step,out,edit) {
   }
   if(out.stats?.pairReason) el.append(note('Some differential results unavailable · '+out.stats.pairReason));
   const uncertain=new Set();
-  const fmt=(n,k)=>k==='dk'||k==='maskDk'?+n.toFixed(3):+(n*1000).toFixed(2)+' µm';
+  const fmt=(n,k)=>k==='dk'||k==='maskDk'?+n.toFixed(3):layerMicrons(n)+' µm';
   const fields=[['thickness','Copper'],['gap','Gap'],['dk','Dk'],['cover','Mask'],['maskDk','Mask Dk']];
   for(const [k,label] of fields) {
     const values=stack.filter(l=>l[k]&&!l.imported[k]&&!l.edited?.[k]&&

@@ -32,6 +32,7 @@ test('ODB++ uses local attribute units, explicit dielectric rows and legacy belo
   assert.ok(a.imported.thickness&&a.imported.gap&&a.imported.dk);
   const [b]=odb('UNITS=INCH\n.layer_dielectric=.0034\n.copper_weight=1\n.dielectric_constant=0');
   close(b.thickness,.0348);close(b.gap,.08636);
+  assert.equal(b.source.thickness,'Converted');
   assert.ok(!b.imported.thickness&&b.imported.gap&&!b.imported.dk);
   assert.equal(b.source.gap,'Below foil');
 });

@@ -8,7 +8,7 @@ import {parseGerber} from '../src/gerber.js';
 import {parseDrill,parseNetlist} from '../src/drill.js';
 import {importBoard} from '../src/importer.js';
 import {boardBounds} from '../src/model.js';
-import {materialInverted, profileBounds, profileRegion} from '../src/materials.js';
+import {layerThickness, materialInverted, profileBounds, profileRegion} from '../src/materials.js';
 import {Artwork} from '../src/artwork.js';
 import {summarizeBoard} from '../src/board-details.js';
 
@@ -257,6 +257,7 @@ test('ODB++ layer profiles, drill spans and rounded rectangular rings survive im
     'job/matrix/matrix':[layer(1,'top','SIGNAL'),layer(2,'core','DIELECTRIC'),layer(3,'mid','SIGNAL'),
       layer(4,'bottom','SIGNAL'),layer(5,'blind','DRILL','START_NAME=top\nEND_NAME=mid'),layer(6,'bend_area','MASK')].join('\n'),
     'job/steps/pcb/attrlist':'UNITS=INCH\n.board_thickness=0.05',
+    'job/steps/pcb/layers/top/attrlist':'UNITS=INCH\n.copper_weight=0.875563',
     'job/steps/pcb/layers/core/attrlist':'UNITS=MM\n.layer_dielectric=0.2',
     'job/steps/pcb/layers/top/features':'UNITS=MM\n$0 donut_rc4000x3000x250xr500\n$1 r125\nP 2 2 0 P 0 0\nL 1 1 3 4 1 P 0',
     'job/steps/pcb/layers/top/profile':'UNITS=MM\nS P 0\nOB 0 0 I\nOS 8 0\nOS 8 6\nOS 0 6\nOS 0 0\nOE\nSE',
@@ -277,6 +278,10 @@ test('ODB++ layer profiles, drill spans and rounded rectangular rings survive im
   assert.equal(bend.kind,'Other');
   assert.equal(boards[0].stackup.thickness,1.27);
   assert.equal(boards[0].stackup.copperCount,3);
+  const foil=boards[0].stackup.rows[0];
+  assert.ok(Math.abs(foil.thickness-.0304695924)<1e-12);
+  assert.equal(layerThickness(foil.thickness,foil.fromWeight),'≈ 30.47 µm');
+  assert.equal(layerThickness(boards[0].stackup.rows[1].thickness),'200 µm');
   assert.equal(boards[0].stackup.rows[1].kind,'Dielectric');
   assert.equal(boards[0].stackup.rows[1].thickness,.2);
   const {widths,drills}=summarizeBoard(boards[0].layers);

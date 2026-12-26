@@ -5,6 +5,13 @@ export const materialSwatches={
   Silkscreen:'#eae5d2', Outline:'#bc9969', Drill:'#657487'
 };
 
+export const layerMicrons=mm=>Number((mm*1000).toFixed(mm<.001?6:2));
+
+export function layerThickness(mm,fromWeight=false) {
+  if(!(mm>0&&Number.isFinite(+mm))) return '—';
+  return (fromWeight?'≈ ':'')+layerMicrons(mm)+' µm';
+}
+
 export function materialInverted(layer) {
   if(layer.format==='Gerber') {
     // Legacy mask artwork and Altium internal planes conventionally draw clearances.

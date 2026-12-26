@@ -146,6 +146,7 @@ kbd{font:10px var(--mono);border:1px solid var(--border-strong);border-radius:3p
 .section-title{margin:0 0 11px;font-size:9px;font-weight:750;color:var(--muted);letter-spacing:.14em}
 .property-list{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px 11px;font-size:11px}
 .property-list dt{color:var(--text-secondary)}
+#stackup-pane .property-list+.button{margin-top:12px}
 .property-list dd{margin:0;text-align:right;font-family:var(--mono);color:var(--text-strong);overflow-wrap:anywhere}
 .section-rule{border-top:1px solid var(--line);margin:17px 0}
 .active-layer{border:1px solid var(--border);background:var(--surface);border-radius:6px;padding:9px;display:flex;gap:8px;align-items:center;min-height:42px}

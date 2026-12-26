@@ -1,6 +1,6 @@
 import {pickFolder,element,note,row,button,choice,field,number,list,result} from './controls.js';
 import {align,matchLayers} from './revisions.js';
-import {profileRegion} from './materials.js';
+import {layerThickness,profileRegion} from './materials.js';
 import {compareCopperLayers} from './model.js';
 
 export function revisionPanel({body,state,viewer,run,revision,highlight,clearOverlay,focus,showToast}) {
@@ -124,7 +124,7 @@ export function sectionView(cut,state) {
     c.fillStyle='#e8dfd6';c.fillText(name,12,y(i)+13,140);
     for(const range of intervals) rect(range,y(i),12,'#f0b572');
     const spec=stack.find(s=>s.name===name);
-    if(spec?.thickness) {c.fillStyle='#b6b4af';c.fillText((spec.thickness*1000).toFixed(1)+' µm',12,y(i)+31);}
+    if(spec?.thickness) {c.fillStyle='#b6b4af';c.fillText(layerThickness(spec.thickness,spec.fromWeight),12,y(i)+31);}
   });
   for(const hole of holes) for(const [l,r] of hole.ranges) {
     const top=y(hole.first)-8,height=dy*(hole.last-hole.first)+29;
