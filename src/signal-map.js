@@ -98,15 +98,16 @@ export function sectionAt(ends,x) {
   return lo;
 }
 
-export function profile(sections,stack,map,preview,pin,name) {
+export function profile(sections,stack,map,preview,pin) {
   const el=element('section','signal-profile'),canvas=element('canvas');
-  const hint=note(''),heading=element('strong',null,map.diff?'Differential impedance':'Single-ended impedance');
-  const previous=button('‹',()=>pin(active-1),'signal-step');
-  const next=button('›',()=>pin(active+1),'signal-step');
+  const hint=note(''),heading=element('strong',null,map.diff?'Differential Zdiff':'Single-ended Z₀');
+  // Keep the profile controls in view when stepping through a long route.
+  const previous=button('‹',()=>pin(active-1,true,false),'signal-step');
+  const next=button('›',()=>pin(active+1,true,false),'signal-step');
   previous.title='Previous section';next.title='Next section';
   previous.setAttribute('aria-label',previous.title);next.setAttribute('aria-label',next.title);
   const position=element('span',null,sections.length+' sections');
-  const header=row(heading,element('span','signal-profile-name',name),row(previous,position,next));
+  const header=row(heading,row(previous,position,next));
   el.append(header,canvas,hint);
   const {min,max,range}=map.summary,{target,bounds}=map.scale;
   const low=Math.max(0,Math.floor(Math.min(min-4,bounds[1]-2)/5)*5);
@@ -117,7 +118,7 @@ export function profile(sections,stack,map,preview,pin,name) {
   if(sections.some(fallback)) el.append(element('span','signal-fallback','Amber line above plot · Formula fallback'));
   const c=canvas.getContext('2d');
   let active=-1,width,height;
-  const left=48,right=13,top=11;
+  const left=40,right=4,top=11;
   const x=d=>left+(width-left-right)*d/length;
   const y=z=>top+(height-43)*(high-z)/(high-low);
   function draw() {
@@ -173,7 +174,7 @@ export function profile(sections,stack,map,preview,pin,name) {
     }
     hint.textContent=s?'#'+(active+1)+' · '+stack[s.i].name+' · '+(s.w?ohms(map.value(s)):'Via')+
       ' · '+s.length.toFixed(3)+' mm'+(s.w?' · '+compact(s.w*1000)+' µm wide':'')+(fallback(s)?' · Formula fallback':''):
-      range+' · Hover to preview, click to inspect'+(map.diff?' · Grey outside paired runs':' · Grey for vias or missing data');
+      'Hover to preview, click to inspect.'+(map.diff?' Grey outside paired runs.':' Grey for vias or missing data.');
   }
   const resize=new ResizeObserver(()=>{
     width=canvas.clientWidth;height=canvas.clientHeight;

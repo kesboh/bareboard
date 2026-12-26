@@ -20,6 +20,11 @@
   await wait('.signal-panel');
   if(document.querySelector('.signal-name')||document.querySelector('#select-current').dataset.mode!=='net')
     throw Error('Signal analysis should start in net selection mode without a route');
+  const boardRect=()=>{
+    const {x,y,width,height}=document.querySelector('#board').getBoundingClientRect();
+    return [x,y,width,height].join(',');
+  };
+  const initialRect=boardRect();
   click('Browse nets');
   const search=await wait('.signal-panel input[type=search]');
   if(search.placeholder!=='Filter net names…') throw Error('Expected the net browser');
@@ -27,7 +32,10 @@
   search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
   const before=(await wait('.signal-metrics')).textContent;
   if(document.querySelector('.signal-name').textContent!=='GPIO_01') throw Error('Wrong search result');
+  if(!document.querySelector('.inspector .signal-profile canvas')||boardRect()!==initialRect)
+    throw Error('Impedance profile must stay inside the inspector without resizing the board');
   click('Browse nets');
+  if(boardRect()!==initialRect) throw Error('Closing the profile moved the board');
   if(document.querySelector('.signal-panel .tool-search').value!=='GPIO_01') throw Error('Lost net filter');
   click('Cancel');
   click('Show worst');

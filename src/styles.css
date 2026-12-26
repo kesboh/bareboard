@@ -275,15 +275,11 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 @media(max-width:490px){.view-controls{gap:5px}.segmented button{padding-inline:8px}}
 @media(max-height:500px){.minimap{display:none}.panel-heading{height:40px;min-height:40px}.tool-rail{gap:1px}.tool-rail .icon{height:26px;width:26px}}
 
-/* Signal inspection keeps the route profile aligned with the board. */
+/* Signal inspector */
 @media(min-width:851px){
- .workspace.signal-mode{grid-template-rows:minmax(0,1fr) auto}
  .workspace.signal-mode:not(.inspector-hidden){grid-template-columns:clamp(205px,18vw,244px) minmax(0,1fr) clamp(316px,27vw,370px)}
  .workspace.signal-mode.layers-hidden:not(.inspector-hidden){grid-template-columns:0 minmax(0,1fr) clamp(316px,27vw,370px)}
- .signal-mode .inspector{grid-column:3;grid-row:1/3}
- .signal-mode .layer-panel{grid-column:1;grid-row:1/3}
- .signal-mode .viewport{grid-column:2;grid-row:1}
- .signal-mode>.signal-profile{grid-column:2;grid-row:2}
+ .signal-mode .viewport{grid-column:2}
 }
 @media(min-width:621px) and (max-width:850px){
  .workspace.signal-mode.inspector-overlay{grid-template-columns:0 minmax(0,1fr) min(46vw,330px)}
@@ -310,12 +306,12 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 .signal-ends[open]>*{margin-bottom:7px}
 .signal-metrics{display:grid;grid-template-columns:1.3fr 1fr .55fr;color:var(--text-control);font-size:11px}
 .signal-metrics strong{display:block;font:600 13px/1.7 var(--mono);color:var(--ink)}
-.signal-profile{background:var(--panel-deep);padding:8px 17px 12px;min-width:0;border-top:1px solid var(--border)}
-.signal-profile strong{font-size:12px}
-.signal-profile .button{min-height:24px;font-size:11px}
-.signal-profile canvas{display:block;width:100%;height:clamp(102px,15vh,165px);cursor:crosshair}
-.signal-profile .inspection-note{margin:5px 0 0;font-size:11px}
-.signal-panel .signal-profile{padding:5px}
+.signal-profile{min-width:0;padding-top:5px;border-top:1px solid var(--border)}
+.signal-profile>.tools-row{flex-wrap:wrap;gap:2px}
+.signal-profile strong{font-size:11px}
+.signal-panel .signal-profile .signal-step{font-size:17px;min-height:24px;line-height:1;padding:0 8px;background:var(--panel-deep);border-color:var(--border)}
+.signal-profile canvas{display:block;width:100%;height:100px;cursor:crosshair}
+.signal-panel .signal-profile .inspection-note{min-height:3em;margin:4px 0 0}
 .signal-fallback{display:block;color:var(--warning);font-size:11px;font-weight:600}
 .signal-panel .tools-check{padding:5px}
 .signal-panel .tools-check:hover{background:var(--surface)}
@@ -347,10 +343,3 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 .signal-section{scroll-margin-top:84px}
 .signal-section .signal-extra{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 6px;padding-top:7px;margin-top:6px;border-top:1px solid var(--accent-border);color:var(--text-control);font-size:11px;line-height:1.45;font-weight:400}
 .signal-panel .signal-extra b{text-align:right;color:var(--ink);font:11px/1.45 var(--mono)}
-.signal-profile-name{flex:1;margin-left:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--accent-text)}
-.signal-profile .signal-step{font-size:17px;min-height:24px;line-height:1;padding:0 8px;background:var(--surface);border:1px solid var(--border)}
-.signal-panel .signal-profile-name{display:none}
-.signal-panel .signal-profile .signal-step{min-height:24px}
-.signal-panel .signal-profile>.tools-row{gap:2px}
-.signal-panel .signal-profile strong{font-size:11px}
-.signal-mode .signal-profile>.tools-row{flex-wrap:wrap}

@@ -138,12 +138,12 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
     if(i===active) return;
     active=i;chart?.show(i);paint(i);markRows();
   }
-  function pin(i,zoom=true) {
+  function pin(i,zoom=true,reveal=true) {
     pinned=i;
     if(i>=0&&(i<start||i>=start+pageSize)) showRows(Math.floor(i/pageSize));
     preview(i);markRows();
     if(i<0) return;
-    rows.children[i-start].scrollIntoView({block:'nearest'});
+    if(reveal) rows.children[i-start].scrollIntoView({block:'nearest'});
     if(zoom) focus(boardBounds([{features:marks(i)}]),2);
   }
   function fit() {
@@ -157,14 +157,9 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
   const pageLabel=element('strong');
   showRows(0);
   target.append(map.el);
-  const media=matchMedia('(max-width:850px), (max-height:540px)');
-  function placeChart() {
-    if(media.matches) map.el.after(chart.el);
-    else document.querySelector('.workspace').append(chart.el);
-  }
   if(map.summary.measured) {
-    chart=profile(sections,stack,map,preview,pin,settings.name);
-    placeChart();media.addEventListener('change',placeChart);
+    chart=profile(sections,stack,map,preview,pin);
+    map.el.append(chart.el);
   }
   target.append(model,risks);
   target.append(sections.length>pageSize?row(prev,pageLabel,next):pageLabel,rows);
@@ -188,8 +183,7 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
     dispose() {
       board.removeEventListener('pointermove',move);
       board.removeEventListener('pointerleave',leave);
-      media.removeEventListener('change',placeChart);
-      chart?.dispose();chart?.el.remove();
+      chart?.dispose();
     }
   };
 }

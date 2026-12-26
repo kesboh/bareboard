@@ -210,8 +210,7 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
   function analyse(fit=false,changes={}) {
     const {name,stack,group,limit}={...settings,...changes};
     if(!available.has(name)) return render(last);
-    // Keep the chart in place while switching nets so the board doesn't
-    // expand and shrink again between consecutive picks.
+    // Keep the current result visible until the next net is ready.
     if(!view) {
       reset();
       panel.replaceChildren(button('Analyse '+name,()=>analyse(fit,changes)));
