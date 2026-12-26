@@ -34,6 +34,23 @@
   run['show-all']();check('show',state.layers.every(l=>l.visible));
   run.help();check('help',$('dialog').open);run.close();
   audit.signals=await __SIGNAL_PROBE__;
+  const button=text=>[...$('tools-pane').querySelectorAll('button')].find(b=>b.textContent===text);
+  tools.open('signals',{name:'GPIO_01'});
+  await until(()=>button('Skew'));
+  button('Skew').click();button('Edit group').click();button('Clear').click();
+  const camera=JSON.stringify(viewer.view);
+  const pick=(x,y)=>clickBoard(viewer.screen(x,y),false);
+  const selected=()=>[...document.querySelectorAll('.signal-panel input:checked')].map(e=>e.parentElement.textContent);
+  pick(32.6,30.85); // U1.1
+  pick(33.4,32); // GPIO_02
+  check('add skew nets',!!button('Compare 2')&&selected().join(',')==='GPIO_01,GPIO_02'&&!!state.decorate);
+  pick(32.6,32); // Deselect U1.1 via a trace on its net.
+  check('remove skew net',!!button('Compare 1')&&selected().join(',')==='GPIO_02');
+  pick(0,0);
+  check('preserve skew draft',!!button('Compare 1')&&camera===JSON.stringify(viewer.view));
+  pick(32.6,30.85);
+  button('Compare 2').click();
+  check('compare picked nets',await until(()=>document.querySelectorAll('.signal-channel').length===2));
   let revision;
   for(const [name,b64] of __FILES__){
     const old=state.board, file=new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],name);
@@ -46,7 +63,6 @@
     check(name,state.board!==old&&state.layers.length>0&&viewer.plan.tiles.length>0);
     audit.boards.push([state.board.name,state.board.format,state.layers.length,state.layers.reduce((n,l)=>n+l.features.length,0)]);
   }
-  const button=text=>[...$('tools-pane').querySelectorAll('button')].find(b=>b.textContent===text);
   async function until(test){
     const start=performance.now();
     while(!test()&&performance.now()-start<10000) await frame();

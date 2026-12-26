@@ -138,7 +138,7 @@ test('odd and even modes split only the matched run and preserve route length an
   const tracks=[stroke([[0,0],[10,0]],.2,{net:'CLK_P1'}),stroke([[8,.3],[2,.3]],.2,{net:'CLK_N1'})];
   const layers=[copper('top','Top',tracks),copper('bottom','Bottom')];
   const stack=signalStack(layers);stack[0].gap=.12;
-  const run=signalIndex({layers}),query={name:'CLK_P1',stack,limit:0};
+  const run=signalIndex({layers}),query={name:'CLK_P1',stack};
   const a=run(query),b=run(query);
   assert.equal(a.stats.solves,3);assert.equal(b.stats.solves,0);
   assert.deepEqual(a.sections.map(s=>s.length),[2,6,2]);
@@ -155,7 +155,7 @@ test('only sections beyond the solver budget use formulas, including on repeat r
   const tracks=Array.from({length:97},(_,i)=>stroke([[i,0],[i+1,0]],.1+i*.001,{net:'TX'}));
   tracks.push(stroke([[0,1],[1,1]],.1,{net:'RX'}));
   const board=[copper('top','Top',tracks),layers[1]];
-  const run=signalIndex({layers:board}),query={name:'TX',stack:signalStack(board),group:['TX','RX'],limit:0};
+  const run=signalIndex({layers:board}),query={name:'TX',stack:signalStack(board),group:['TX','RX']};
   for(const solves of [96,0]) {
     const out=run(query);
     assert.equal(out.stats.solves,solves);

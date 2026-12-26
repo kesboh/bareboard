@@ -65,9 +65,9 @@ export function fieldSolver() {
 
 // Split a straight section only over the actual extent of a symmetric
 // parallel pair. Leave tapers, crossings and unmatched parts unpaired.
-export function pairedSections(s,hits,mate,stack,solve) {
+export function pairedSections(s,hits,stack,solve) {
   const runs=hits.filter(h=>{
-    if(h.name!==mate||Math.abs(h.neighbor.w-s.w)>1e-6||h.gap<.001||h.gap>1) return false;
+    if(Math.abs(h.neighbor.w-s.w)>1e-6||h.gap<.001||h.gap>1) return false;
     const {a,b}=h.neighbor;
     const cross=(s.b[0]-s.a[0])*(b[1]-a[1])-(s.b[1]-s.a[1])*(b[0]-a[0]);
     return Math.abs(cross)<.001*s.length*Math.hypot(b[0]-a[0],b[1]-a[1]);

@@ -27,7 +27,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cV3DijqUv9tmQRE6hd4QuENF1xEn5r66fVmzdylCXVA=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-7oZdDVoZHL3VDJN9OiUFCZGgqK9Fbnb9B5aD3v6tGLA=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
 <meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
@@ -6288,7 +6288,7 @@ function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends
   };
 }
 
-return {ink,endpoints,routePicker,routeView};
+return {endpoints,routePicker,routeView};
 })();
 
 const module_signal_stack_js = (()=>{
@@ -6410,10 +6410,9 @@ return {signalLayers,usedStackInputs,signalStack,transmission,viaDelay,pairName,
 })();
 
 const module_signal_compare_js = (()=>{
-const {element,note,row,button,choice,field,number,result,list} = module_controls_js;
+const {element,note,row,button,choice,field,result,list} = module_controls_js;
 const {pairName} = module_signal_stack_js;
 const {boardBounds,stroke} = module_model_js;
-const {ink} = module_signal_route_js;
 const {nearest,distance} = module_measure_js;
 
 const trace='#70e7cd',alert='#ff956f',other='#a9bbff';
@@ -6435,7 +6434,7 @@ function skewView({target,out,settings,editGroup,inspect,redraw,highlight,focus,
   }
   const stats=element('div','signal-summary');
   stats.append(row(element('strong','signal-range',spread),link('Edit group',editGroup)),
-    note('Delay spread · '+valid.length+' of '+out.group.length+' channels resolved'));
+    note('Delay spread · '+valid.length+' of '+out.group.length+(out.group.length===1?' channel':' channels')+' resolved'));
   if(pairs.length>1) stats.append(note('Pair-to-pair spread '+ps(Math.max(...pairs)-Math.min(...pairs))+' by mean delay'));
   target.append(stats);
   if(ref) {
@@ -6510,76 +6509,12 @@ function skewView({target,out,settings,editGroup,inspect,redraw,highlight,focus,
   return {fit,escape:fit,clicked,canFit:!!lines.length};
 }
 
-function riskView({target,out,settings,highlight,focus,fit,analyse,redraw}) {
-  const {gaps}=out;
-  const hits=out.hits.map(h=>{
-    const {a,b,w}=h.neighbor;
-    return {...h,neighbor:{w,a:nearest(h.a,a,b),b:nearest(h.b,a,b)}};
-  });
-  const parallel=settings.risk!=='gaps';
-  const modes=element('div','segmented signal-modes');
-  for(const [key,label] of [['runs','Parallel runs · '+(out.unavailable||!settings.limit?'—':hits.length)],['gaps','Ref. gaps · '+gaps.length]]) {
-    const b=button(label,()=>{settings.risk=key;redraw();fit();});
-    b.setAttribute('aria-pressed',String(parallel===(key==='runs')));modes.append(b);
-  }
-  target.append(modes);
-  const rows=element('div','tool-list');
-  const findings=parallel?hits:gaps;
-  const base=out.sections.map(ink);
-  let selected,pinned;
-  const overview=[[trace,base]];
-  if(findings.length) {
-    overview.push([alert,findings.map(ink)]);
-    if(parallel) overview.push([other,hits.map(h=>ink(h.neighbor))]);
-  }
-  function paint(item) {
-    if(!item) return highlight(overview,.74);
-    const groups=[[trace,base,.45],[alert,[ink(item)]]];
-    if(item.neighbor) groups.push([other,[ink(item.neighbor)]]);
-    highlight(groups,.74);
-  }
-  function reset() {
-    selected?.setAttribute('aria-pressed','false');selected=pinned=null;paint();fit();
-  }
-  paint();
-  if(parallel) {
-    const gap=number(settings.limit);gap.max=10;gap.required=true;
-    const form=element('form'),check=button('Check',null,'secondary');check.type='submit';
-    form.append(row(field('Max clearance (mm)',gap),check));
-    form.onsubmit=e=>{e.preventDefault();settings.limit=gap.valueAsNumber;analyse();};
-    target.append(form,note('Longest overlap per neighbour within 5°. Longer runs and smaller gaps increase coupling. Inferred mates may be intentional.'));
-  } else target.append(note('Orange marks missing copper samples on adjacent layers. Coverage cannot confirm a ground return. Gaps do not adjust impedance.'));
-  if(parallel&&hits.length) {
-    const key=row(element('span',null,'● Overlap'),element('span',null,'● Neighbour'));
-    key.firstChild.style.color=alert;key.lastChild.style.color=other;target.append(key);
-  }
-  target.append(rows);
-  list(rows,findings,h=>{
-    const name=parallel?h.name+(h.name===out.mate?' · likely mate':''):settings.stack[h.ref].name;
-    const text=parallel?mm(h.length)+' overlap · '+mm(h.gap)+' gap':mm(h.length)+' missing under '+settings.stack[h.i].name;
-    const item=result(name,text,()=>{
-      if(selected===item) return reset();
-      selected?.setAttribute('aria-pressed','false');
-      selected=item;pinned=h;item.setAttribute('aria-pressed','true');paint(h);
-      const features=[ink(h)];
-      if(h.neighbor) features.push(ink(h.neighbor));
-      focus(boardBounds([{features}]),2);
-    },parallel?other:alert);
-    item.onpointerenter=()=>paint(h);
-    item.onpointerleave=()=>paint(pinned);
-    return item;
-  },parallel?(out.unavailable?'WebAssembly unavailable. Parallel screening skipped.':settings.limit?'No matching parallel runs.':'Screening disabled.'):
-    settings.stack.length>1?'No sampled gaps.':'No adjacent copper layer.');
-  return {fit:reset,escape:reset};
-}
-
-return {skewView,riskView};
+return {skewView};
 })();
 
 const module_signal_panel_js = (()=>{
-const {routeView,ink} = module_signal_route_js;
-const {skewView,riskView} = module_signal_compare_js;
-const {boardBounds} = module_model_js;
+const {routeView} = module_signal_route_js;
+const {skewView} = module_signal_compare_js;
 const {layerMicrons} = module_materials_js;
 const {element,note,row,button,choice,field,number,result,list,toggle} = module_controls_js;
 const {signalStack,usedStackInputs,pairName,channelKey} = module_signal_stack_js;
@@ -6687,7 +6622,7 @@ function assumptions(stack,step,out,edit,page) {
   if(fallback.length) details.append(note('Sections marked “Formula fallback” assume centred stripline for inner traces and omit solder mask and coupling.'));
   if(out.assumed) el.append(note('Unspecified drill spans assumed through.'));
   if(out.mate) details.append(note('Inferred mate '+out.mate+'. Differential values require equal-width parallel runs within 1 mm.'));
-  if(out.net) details.append(note('Entire net · '+mm(out.net.planar)+' planar + '+mm(out.net.vertical)+' vertical. Sampled gaps do not adjust impedance.'));
+  if(out.net) details.append(note('Entire net · '+mm(out.net.planar)+' planar + '+mm(out.net.vertical)+' vertical.'));
   el.append(row(details,link('Edit stackup',edit)));
   return el;
 }
@@ -6744,7 +6679,6 @@ function signalPanel({body,state,settings,initial,viewer,selection,run,focus,hig
   const defaults=()=>signalStack(state.layers,state.step.stackup);
   settings.stack??=defaults();
   settings.paths??=new Map();
-  settings.limit??=.5;
   settings.page='Route';
   const scroll=()=>{body.closest('.inspector-content').scrollTop=0;};
   if(!settings.stack.length) {panel.append(note('Assign copper layers to inspect signals.'));return;}
@@ -6801,30 +6735,76 @@ function signalPanel({body,state,settings,initial,viewer,selection,run,focus,hig
     analyse(fit,{name,group,page:settings.page==='Skew'?'Route':settings.page});
   }
   function editGroup() {
-    reset();editing=true;
+    reset();
+    const preview=selection.groupPreview(),inputs=new Map();
     const search=element('input','tool-search'),rows=box();
     search.type='search';search.placeholder='Find a signal…';search.setAttribute('aria-label','Find a signal');
     const chosen=new Set(settings.group),apply=button('',()=>{
       analyse(true,{group:[...chosen]});
     },'primary');
-    let matches=[];
-    const add=link('Add matches',()=>{for(const n of matches) chosen.add(n);filter();});
-    const countLabel=element('span');
+    const instruction='Click nets on the board to add or remove them.';
+    const hint=note(instruction);
+    hint.setAttribute('role','status');
+    let matches=[],selectedOnly=false;
+    const selected=link('Show selected',()=>{
+      selectedOnly=!selectedOnly;
+      selected.textContent=selectedOnly?'Show all':'Show selected';
+      search.hidden=add.hidden=selectedOnly;
+      hint.textContent=instruction;
+      filter();
+    });
+    const add=link('Add matches',()=>{
+      for(const n of matches) chosen.add(n);
+      changed('Selected '+chosen.size+(chosen.size===1?' net.':' nets.'));
+    });
     function count() {
       apply.textContent='Compare '+chosen.size;
-      apply.disabled=chosen.size<1||chosen.size>128;
-      add.disabled=!matches.length||matches.length>128||new Set([...chosen,...matches]).size>128;
-      countLabel.textContent=matches.length+' matches · 128 max';
+      apply.disabled=!chosen.size;
+      const total=matches.length<=128?new Set([...chosen,...matches]).size:Infinity;
+      add.disabled=total>128||total===chosen.size;
+      add.title=total>128?'Filter to select up to 128 nets':matches.length+' matches';
     }
-    function filter() {
+    function changed(message,net) {
+      hint.textContent=message;
+      preview(chosen);
+      if(selectedOnly) return filter(false);
+      for(const name of net?[net]:inputs.keys()) {
+        const input=inputs.get(name);
+        if(input) input.checked=chosen.has(name);
+      }
+      count();
+    }
+    function toggleNet(name) {
+      if(!available.has(name)) {
+        hint.textContent=name?'No named trace strokes on '+name+'.':'Click a named pad, via or trace.';
+        return;
+      }
+      if(chosen.delete(name)) return changed('Removed '+name,name);
+      if(chosen.size>=128) {
+        hint.textContent='128 nets selected. Remove a net to add another.';
+        if(inputs.has(name)) inputs.get(name).checked=false;
+        return;
+      }
+      chosen.add(name);
+      changed('Added '+name,name);
+    }
+    view={picking:true,pick:hit=>toggleNet(hit?.info.net)};
+    function filter(resetScroll=true) {
       const term=search.value.trim().toLowerCase();
-      matches=names.filter(n=>n.toLowerCase().includes(term));
-      list(rows,matches,n=>toggle(n,chosen.has(n),on=>{if(on) chosen.add(n);else chosen.delete(n);count();}));
-      count();scroll();
+      matches=selectedOnly?[...chosen]:names.filter(n=>n.toLowerCase().includes(term));
+      inputs.clear();
+      list(rows,matches,n=>{
+        const label=toggle(n,chosen.has(n),()=>toggleNet(n));
+        inputs.set(n,label.firstChild);
+        return label;
+      },selectedOnly&&!chosen.size?'No nets selected.':'No matches');
+      count();
+      if(resetScroll) scroll();
     }
     back=()=>render(last);
     const nav=element('div','signal-nav tool-body');
-    nav.append(row(apply,link('Clear',()=>{chosen.clear();filter();}),link('Cancel',back)),search,row(countLabel,add));
+    nav.append(row(apply,link('Clear',()=>{chosen.clear();changed(instruction);}),link('Cancel',back)),
+      hint,search,row(selected,add));
     search.onkeydown=e=>{
       if(e.key==='ArrowDown') {e.preventDefault();rows.querySelector('button,input')?.focus();}
     };
@@ -6834,19 +6814,23 @@ function signalPanel({body,state,settings,initial,viewer,selection,run,focus,hig
       const current=e.target.closest('label,button');
       const next=e.key==='ArrowDown'?current.nextElementSibling:current.previousElementSibling;
       if(next) (next.querySelector('input')||next).focus();
-      else if(e.key==='ArrowUp') search.focus();
+      else if(e.key==='ArrowUp') (selectedOnly?selected:search).focus();
     };
-    search.oninput=filter;panel.replaceChildren(nav,rows);filter();search.focus();
+    search.oninput=()=>{
+      filter();
+      hint.textContent=matches.length+' matches · 128 nets maximum';
+    };
+    panel.replaceChildren(nav,rows);filter();preview(chosen);search.focus();
   }
   function analyse(fit=false,changes={}) {
-    const {name,stack,group,limit,paths}={...settings,...changes};
+    const {name,stack,group,paths}={...settings,...changes};
     if(!available.has(name)) return render(last);
     // Keep the current result visible until the next net is ready.
     if(!view) {
       reset();
       panel.replaceChildren(button('Analyse '+name,()=>analyse(fit,changes)));
     }
-    run('signal',{query:{name,stack,group,limit,paths:Object.fromEntries(paths)}},out=>{
+    run('signal',{query:{name,stack,group,paths:Object.fromEntries(paths)}},out=>{
       // A cancelled request must leave the current route and its controls in sync.
       Object.assign(settings,changes);
       render(out,fit);
@@ -6860,7 +6844,7 @@ function signalPanel({body,state,settings,initial,viewer,selection,run,focus,hig
     const show=tab=>{settings.page=tab;render(out,true);};
     const target=element('div','tool-body');
     const nav=element('div','signal-nav tool-body');
-    const tabs=row(...['Route','Skew','Risks'].map(tab=>{
+    const tabs=row(...['Route','Skew'].map(tab=>{
       const b=button(tab,()=>show(tab),'signal-tab');
       b.setAttribute('aria-pressed',String(page===tab));return b;
     }));
@@ -6881,10 +6865,6 @@ function signalPanel({body,state,settings,initial,viewer,selection,run,focus,hig
       view={fit:()=>selection.previewNet(name,true)};
       if(!fitOnOpen) selection.previewNet(name,false);
       target.append(note(out.error));
-      target.append(model);
-    } else if(page==='Risks') {
-      const fit=()=>focus(boardBounds([{features:out.sections.map(ink)}]),2,true);
-      view=riskView({target,out,settings,highlight,focus,fit,analyse,redraw});
       target.append(model);
     } else {
       const ends=endpoints(out,settings,analyse);
@@ -7157,6 +7137,17 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
     const members=data(true).nets.get(name);
     if(members) displayNet(netGroups(members),boundsOf(members),fit);
   }
+  // Reuse the net picker's layer visibility and artwork. Only build new
+  // highlights when a net enters the draft group.
+  function groupPreview() {
+    const groups=new Map(),nets=data(true).nets;
+    return chosen=>{
+      for(const n of groups.keys()) if(!chosen.has(n)) groups.delete(n);
+      for(const n of chosen) if(!groups.has(n)) groups.set(n,netGroups(nets.get(n)||[]));
+      if(groups.size) highlight([...groups.values()].flat(),.4);
+      else clearOverlay();
+    };
+  }
   function browser(body,id,inspectNet) {
     const component=id==='parts',mode=component?'component':'net';
     const all=sorted(component?data().parts:data(true).nets);
@@ -7209,7 +7200,7 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
     traced=false;pending=islands=lastPick=null;
     islandList?.replaceChildren();
   }
-  return {activate,clear,reset,render,pick,choose,trace,browser,previewNet,cancelTrace};
+  return {activate,clear,reset,render,pick,choose,trace,browser,previewNet,groupPreview,cancelTrace};
 }
 
 return {selectionModes,connectionsFor,selectionController};
@@ -7691,7 +7682,6 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
       if(signal&&!reuse) {
         prepareNets();
         request.layers=state.layers.filter(electricalLayer);
-        request.profile=viewer.profile;
       }
       if(tracing&&!reuse) startTrace(request,()=>{
         pending.terminate();worker=tracer=null;
@@ -17732,196 +17722,10 @@ const signalBytes="AGFzbQEAAAABYA1gAn9/AX9gA39/fwF/YAF/AGAAAX9gCH98fHx8fHx8AGAKf
 return {signalBytes};
 })();
 
-const module_plots_js = (()=>{
-const {region,overlaps,featureBounds,flash,circle,emptyBounds,union} = module_model_js;
-const {SpatialIndex} = module_spatial_js;
-const {items,placedItem} = module_inspection_js;
-const {contours,segments,intersection,distance,lerp} = module_measure_js;
-const {materialInverted} = module_materials_js;
-
-// Integer polygon operations run only in the analysis worker. The normal
-// renderer always uses the original arcs and full precision coordinates.
-const C=globalThis.ClipperLib;
-const scale=100000, tolerance=.002;
-const integer=([x,y])=>({X:Math.round(x*scale),Y:Math.round(y*scale)});
-const mm=({X,Y})=>[X/scale,Y/scale];
-const polygons=paths=>paths.map(path=>path.map(mm));
-const asRegion=paths=>region(polygons(paths));
-const pathBounds=new WeakMap(),pathIndices=new WeakMap();
-function integerBounds(path) {
-  let box=pathBounds.get(path);
-  if(!box) {
-    const b=C.Clipper.GetBounds([path]);
-    box=[b.left,b.top,b.right,b.bottom];pathBounds.set(path,box);
-  }
-  return box;
-}
-const islandBounds=([outer])=>integerBounds(outer).map(v=>v/scale);
-function insidePlot(point,paths) {
-  const p=integer(point),box=[p.X,p.Y,p.X,p.Y];
-  // A single plane can have thousands of holes. Only test contours whose
-  // bounds contain the rounded probe, retaining even-odd fill semantics.
-  if(paths.length>=64) {
-    let index=pathIndices.get(paths);
-    if(!index) {
-      const bounds=paths.reduce((b,path)=>union(b,integerBounds(path)),emptyBounds());
-      index=new SpatialIndex(paths,bounds,true,integerBounds);
-      pathIndices.set(paths,index);
-    }
-    const ids=index.query(box);
-    if(ids) paths=ids.map(i=>paths[i]);
-  }
-  let inside=false;
-  for(const path of paths) {
-    if(overlaps(box,integerBounds(path))&&C.Clipper.PointInPolygon(p,path)) inside=!inside;
-  }
-  return inside;
-}
-
-function combine(a,b=[],op='Union',even=false,tree=false) {
-  const c=new C.Clipper(),out=tree?new C.PolyTree():[];
-  if(!a.length&&!b.length) return out;
-  c.AddPaths(a,C.PolyType.ptSubject,true);
-  if(b.length) c.AddPaths(b,C.PolyType.ptClip,true);
-  const rule=even?C.PolyFillType.pftEvenOdd:C.PolyFillType.pftNonZero;
-  if(!c.Execute(C.ClipType['ct'+op],out,rule,rule)) throw Error('Could not resolve polygon geometry.');
-  return out;
-}
-function islands(paths) {
-  if(!paths.length) return [];
-  return C.JS.PolyTreeToExPolygons(combine(paths,[],'Union',false,true)).map(p=>[p.outer,...p.holes]);
-}
-function offset(paths,delta,open=false,butt=false) {
-  if(!paths.length||!delta) return paths;
-  const c=new C.ClipperOffset(2,tolerance*scale),out=[];
-  c.AddPaths(paths,C.JoinType.jtRound,open?(butt?C.EndType.etOpenButt:C.EndType.etOpenRound):C.EndType.etClosedPolygon);
-  c.Execute(out,delta*scale);
-  return out;
-}
-function shapePaths(r,{rawRegion=false}={}) {
-  const {f,layer,parents}=r;
-  if(f.ap?.features) return paintPaths(items(layer,f.ap.features,[f,...parents]));
-  if(f.type==='text') return [];
-  const g=contours(r,tolerance);
-  const paths=g.paths.map(p=>p.map(integer));
-  if(rawRegion&&f.type==='region') return paths;
-  if(g.radius) {
-    const p=paths[0];
-    if(!p?.length) return [];
-    if(p.every(q=>q.X===p[0].X&&q.Y===p[0].Y)) {
-      const dot=flash(...mm(p[0]),circle(g.radius*2));
-      return shapePaths(placedItem(dot,layer));
-    }
-    return offset(paths,g.radius,true,f.cap==='butt');
-  }
-  if(paths.length===1&&f.type==='flash') {
-    if(!C.Clipper.Orientation(paths[0])) paths[0].reverse();
-    return paths;
-  }
-  return combine(paths,[],'Union',f.type!=='stroke');
-}
-
-function paintPaths(records,clip) {
-  let result=[],batch=[],clear=false;
-  function flush() {
-    if(batch.length) {
-      result=combine(result,batch,clear?'Difference':'Union');
-      batch=[];
-    }
-  }
-  for(const r of records) {
-    if(clip&&!overlaps(clip,r.bounds)) continue;
-    if(r.clear!==clear) {flush();clear=r.clear;}
-    for(const path of shapePaths(r)) batch.push(path);
-    if(batch.length>20000) flush();
-  }
-  flush();
-  return result;
-}
-function profilePaths(profile) {
-  if(!profile) return [];
-  let paths=shapePaths(placedItem(profile,{}));
-  if(profile.toolpath) paths=combine(paths,paintPaths(items({features:profile.toolpath})),'Difference');
-  return paths;
-}
-function plot(layer,profile,clip=true,records,maskPaths) {
-  if(!layer) return [];
-  const mask=layer.layerProfile||profile;
-  const inverse=materialInverted(layer);
-  let paths=paintPaths(records??items(layer),clip&&mask?featureBounds(mask):null);
-  if((clip||inverse)&&mask) {
-    const area=maskPaths??profilePaths(mask);
-    paths=inverse?combine(area,paths,'Difference'):combine(paths,area,'Intersection');
-  }
-  return paths;
-}
-const translate=(paths,[x,y])=>paths.map(p=>p.map(q=>({X:q.X+Math.round(x*scale),Y:q.Y+Math.round(y*scale)})));
-function sectionIntervals(paths,a,b) {
-  const length=distance(a,b);
-  if(!length) return [];
-  const cuts=new Set([0,length]);
-  for(const path of polygons(paths)) {
-    for(const [p,q] of segments([[...path,path[0]]])) {
-      const cross=intersection(a,b,p,q);
-      if(cross) cuts.add(distance(a,cross));
-    }
-  }
-  const list=[...cuts].sort((x,y)=>x-y),out=[];
-  for(let i=1;i<list.length;i++) {
-    const start=list[i-1],end=list[i];
-    if(end-start>1e-6&&insidePlot(lerp(a,b,(start+end)/(2*length)),paths)) out.push([start,end]);
-  }
-  return out;
-}
-
-return {polygons,asRegion,islandBounds,insidePlot,combine,islands,offset,shapePaths,profilePaths,plot,translate,sectionIntervals};
-})();
-
 const module_signal_screen_js = (()=>{
 const {signalBytes} = module_signals_wasm_js;
 const {SpatialIndex} = module_spatial_js;
 const {boundsOf} = module_inspection_js;
-const {materialInverted} = module_materials_js;
-const {insidePlot,shapePaths,profilePaths} = module_plots_js;
-const {lerp} = module_measure_js;
-
-function lookup(rows) {
-  const idx=rows.length&&new SpatialIndex(rows,boundsOf(rows),true,r=>r.bounds);
-  return box=>idx?idx.query(box)?.map(i=>rows[i])??rows:[];
-}
-
-// Resolve only features under each probe, in reverse paint order. A clear
-// opening wins over the underlying pour unless a later draw restores it.
-function referenceProbe(layer,records,profile) {
-  const near=lookup(records),inverse=materialInverted(layer);
-  const mask=layer.layerProfile||profile;
-  const outline=mask&&profilePaths(mask);
-  return p=>{
-    const [x,y]=p;
-    if(outline&&!insidePlot(p,outline)) return false;
-    const rows=near([x,y,x,y]);
-    for(let i=rows.length-1;i>=0;i--) {
-      const r=rows[i];
-      if(insidePlot(p,r.shapes??=shapePaths(r,{rawRegion:true}))) return r.clear===inverse;
-    }
-    return inverse&&!!outline;
-  };
-}
-
-function referenceGaps(s,probe) {
-  const count=Math.max(1,Math.min(4096,Math.ceil(s.length/.1)));
-  const gaps=[];
-  let start;
-  for(let j=0;j<=count;j++) {
-    const missing=j<count&&!probe(lerp(s.a,s.b,(j+.5)/count));
-    if(missing) start??=j;
-    else if(start!==undefined) {
-      gaps.push({a:lerp(s.a,s.b,start/count),b:lerp(s.a,s.b,j/count),length:(j-start)*s.length/count});
-      start=undefined;
-    }
-  }
-  return gaps;
-}
 
 let kernel;
 function signalKernel() {
@@ -17932,13 +17736,13 @@ function signalKernel() {
 }
 
 function parallelRuns(segments) {
-  const near=lookup(segments);
+  const index=new SpatialIndex(segments,boundsOf(segments),true,r=>r.bounds);
   const {screen,data}=signalKernel();
-  return (s,name,limit)=>{
+  return (s,limit)=>{
     const [x,y]=s.a,[u,v]=s.b;
     const d=limit+s.w/2;
-    const rows=near([Math.min(x,u)-d,Math.min(y,v)-d,Math.max(x,u)+d,Math.max(y,v)+d])
-      .filter(other=>other.name&&other.name!==name);
+    const box=[Math.min(x,u)-d,Math.min(y,v)-d,Math.max(x,u)+d,Math.max(y,v)+d];
+    const rows=(index.query(box)?.map(i=>segments[i])??segments).filter(other=>other.i===s.i);
     const hits=[];
     for(let j=0;j<rows.length;j+=512) {
       const count=Math.min(rows.length-j,512);
@@ -17950,17 +17754,14 @@ function parallelRuns(segments) {
       for(let k=0;k<count;k++) {
         const i=k*5,end=data[i+1];
         if(!end) continue;
-        const start=data[i],other=rows[j+k];
-        hits.push({start,end,name:other.name,gap:data[i+2],length:end-start,i:s.i,
-          a:lerp(s.a,s.b,start/s.length),b:lerp(s.a,s.b,end/s.length),w:s.w,
-          neighbor:{a:other.a,b:other.b,w:other.w}});
+        hits.push({start:data[i],end,gap:data[i+2],neighbor:rows[j+k]});
       }
     }
     return hits;
   };
 }
 
-return {referenceProbe,referenceGaps,signalKernel,parallelRuns};
+return {signalKernel,parallelRuns};
 })();
 
 const module_signal_stack_js = (()=>{
@@ -18149,9 +17950,9 @@ function fieldSolver() {
 
 // Split a straight section only over the actual extent of a symmetric
 // parallel pair. Leave tapers, crossings and unmatched parts unpaired.
-function pairedSections(s,hits,mate,stack,solve) {
+function pairedSections(s,hits,stack,solve) {
   const runs=hits.filter(h=>{
-    if(h.name!==mate||Math.abs(h.neighbor.w-s.w)>1e-6||h.gap<.001||h.gap>1) return false;
+    if(Math.abs(h.neighbor.w-s.w)>1e-6||h.gap<.001||h.gap>1) return false;
     const {a,b}=h.neighbor;
     const cross=(s.b[0]-s.a[0])*(b[1]-a[1])-(s.b[1]-s.a[1])*(b[0]-a[0]);
     return Math.abs(cross)<.001*s.length*Math.hypot(b[0]-a[0],b[1]-a[1]);
@@ -18180,6 +17981,150 @@ function pairedSections(s,hits,mate,stack,solve) {
 }
 
 return {fieldSolver,pairedSections};
+})();
+
+const module_plots_js = (()=>{
+const {region,overlaps,featureBounds,flash,circle,emptyBounds,union} = module_model_js;
+const {SpatialIndex} = module_spatial_js;
+const {items,placedItem} = module_inspection_js;
+const {contours,segments,intersection,distance,lerp} = module_measure_js;
+const {materialInverted} = module_materials_js;
+
+// Integer polygon operations run only in the analysis worker. The normal
+// renderer always uses the original arcs and full precision coordinates.
+const C=globalThis.ClipperLib;
+const scale=100000, tolerance=.002;
+const integer=([x,y])=>({X:Math.round(x*scale),Y:Math.round(y*scale)});
+const mm=({X,Y})=>[X/scale,Y/scale];
+const polygons=paths=>paths.map(path=>path.map(mm));
+const asRegion=paths=>region(polygons(paths));
+const pathBounds=new WeakMap(),pathIndices=new WeakMap();
+function integerBounds(path) {
+  let box=pathBounds.get(path);
+  if(!box) {
+    const b=C.Clipper.GetBounds([path]);
+    box=[b.left,b.top,b.right,b.bottom];pathBounds.set(path,box);
+  }
+  return box;
+}
+const islandBounds=([outer])=>integerBounds(outer).map(v=>v/scale);
+function insidePlot(point,paths) {
+  const p=integer(point),box=[p.X,p.Y,p.X,p.Y];
+  // A single plane can have thousands of holes. Only test contours whose
+  // bounds contain the rounded probe, retaining even-odd fill semantics.
+  if(paths.length>=64) {
+    let index=pathIndices.get(paths);
+    if(!index) {
+      const bounds=paths.reduce((b,path)=>union(b,integerBounds(path)),emptyBounds());
+      index=new SpatialIndex(paths,bounds,true,integerBounds);
+      pathIndices.set(paths,index);
+    }
+    const ids=index.query(box);
+    if(ids) paths=ids.map(i=>paths[i]);
+  }
+  let inside=false;
+  for(const path of paths) {
+    if(overlaps(box,integerBounds(path))&&C.Clipper.PointInPolygon(p,path)) inside=!inside;
+  }
+  return inside;
+}
+
+function combine(a,b=[],op='Union',even=false,tree=false) {
+  const c=new C.Clipper(),out=tree?new C.PolyTree():[];
+  if(!a.length&&!b.length) return out;
+  c.AddPaths(a,C.PolyType.ptSubject,true);
+  if(b.length) c.AddPaths(b,C.PolyType.ptClip,true);
+  const rule=even?C.PolyFillType.pftEvenOdd:C.PolyFillType.pftNonZero;
+  if(!c.Execute(C.ClipType['ct'+op],out,rule,rule)) throw Error('Could not resolve polygon geometry.');
+  return out;
+}
+function islands(paths) {
+  if(!paths.length) return [];
+  return C.JS.PolyTreeToExPolygons(combine(paths,[],'Union',false,true)).map(p=>[p.outer,...p.holes]);
+}
+function offset(paths,delta,open=false,butt=false) {
+  if(!paths.length||!delta) return paths;
+  const c=new C.ClipperOffset(2,tolerance*scale),out=[];
+  c.AddPaths(paths,C.JoinType.jtRound,open?(butt?C.EndType.etOpenButt:C.EndType.etOpenRound):C.EndType.etClosedPolygon);
+  c.Execute(out,delta*scale);
+  return out;
+}
+function shapePaths(r) {
+  const {f,layer,parents}=r;
+  if(f.ap?.features) return paintPaths(items(layer,f.ap.features,[f,...parents]));
+  if(f.type==='text') return [];
+  const g=contours(r,tolerance);
+  const paths=g.paths.map(p=>p.map(integer));
+  if(g.radius) {
+    const p=paths[0];
+    if(!p?.length) return [];
+    if(p.every(q=>q.X===p[0].X&&q.Y===p[0].Y)) {
+      const dot=flash(...mm(p[0]),circle(g.radius*2));
+      return shapePaths(placedItem(dot,layer));
+    }
+    return offset(paths,g.radius,true,f.cap==='butt');
+  }
+  if(paths.length===1&&f.type==='flash') {
+    if(!C.Clipper.Orientation(paths[0])) paths[0].reverse();
+    return paths;
+  }
+  return combine(paths,[],'Union',f.type!=='stroke');
+}
+
+function paintPaths(records,clip) {
+  let result=[],batch=[],clear=false;
+  function flush() {
+    if(batch.length) {
+      result=combine(result,batch,clear?'Difference':'Union');
+      batch=[];
+    }
+  }
+  for(const r of records) {
+    if(clip&&!overlaps(clip,r.bounds)) continue;
+    if(r.clear!==clear) {flush();clear=r.clear;}
+    for(const path of shapePaths(r)) batch.push(path);
+    if(batch.length>20000) flush();
+  }
+  flush();
+  return result;
+}
+function profilePaths(profile) {
+  if(!profile) return [];
+  let paths=shapePaths(placedItem(profile,{}));
+  if(profile.toolpath) paths=combine(paths,paintPaths(items({features:profile.toolpath})),'Difference');
+  return paths;
+}
+function plot(layer,profile,clip=true,records,maskPaths) {
+  if(!layer) return [];
+  const mask=layer.layerProfile||profile;
+  const inverse=materialInverted(layer);
+  let paths=paintPaths(records??items(layer),clip&&mask?featureBounds(mask):null);
+  if((clip||inverse)&&mask) {
+    const area=maskPaths??profilePaths(mask);
+    paths=inverse?combine(area,paths,'Difference'):combine(paths,area,'Intersection');
+  }
+  return paths;
+}
+const translate=(paths,[x,y])=>paths.map(p=>p.map(q=>({X:q.X+Math.round(x*scale),Y:q.Y+Math.round(y*scale)})));
+function sectionIntervals(paths,a,b) {
+  const length=distance(a,b);
+  if(!length) return [];
+  const cuts=new Set([0,length]);
+  for(const path of polygons(paths)) {
+    for(const [p,q] of segments([[...path,path[0]]])) {
+      const cross=intersection(a,b,p,q);
+      if(cross) cuts.add(distance(a,cross));
+    }
+  }
+  const list=[...cuts].sort((x,y)=>x-y),out=[];
+  for(let i=1;i<list.length;i++) {
+    const start=list[i-1],end=list[i];
+    if(end-start>1e-6&&insidePlot(lerp(a,b,(start+end)/(2*length)),paths)) out.push([start,end]);
+  }
+  return out;
+}
+
+return {polygons,asRegion,islandBounds,insidePlot,combine,islands,offset,shapePaths,profilePaths,plot,translate,sectionIntervals};
 })();
 
 const module_signal_path_js = (()=>{
@@ -18324,35 +18269,31 @@ const {materialInverted} = module_materials_js;
 const {fieldSolver,pairedSections} = module_signal_field_js;
 const {signalLayers,pairName} = module_signal_stack_js;
 const {position,endpointId,pathGraph,measureSections,dimensions,pathTiming} = module_signal_path_js;
-const {referenceGaps,referenceProbe,parallelRuns} = module_signal_screen_js;
+const {parallelRuns} = module_signal_screen_js;
 
 // Worker-local index. No graph, spatial index or polygon conversion on import.
-// Only the selected net receives the more expensive reference and coupling scans.
-function signalIndex({layers,profile},progress=()=>{}) {
+function signalIndex({layers},progress=()=>{}) {
   const copper=signalLayers(layers),nets=new Map(),holes=new Map();
   function net(name) {
     if(!nets.has(name)) nets.set(name,{segments:[],pads:[]});
     return nets.get(name);
   }
-  const planes=copper.map((l,i)=>{
+  for(const [i,l] of copper.entries()) {
     progress('Indexing '+l.name);
-    const records=[],lines=[],inverse=materialInverted(l);
+    if(materialInverted(l)) continue;
     for(const r of items(l)) {
-      records.push(r);
+      if(r.clear) continue;
       const {f,info:{net:name}}=r;
-      if(inverse||r.clear) continue;
       if(name&&f.type==='flash'&&r.info.component&&r.info.pin) net(name).pads.push({i,r});
       if(f.type!=='stroke'||f.ap||f.approximateWidth||!(f.w>0)||!name) continue;
       const w=f.w*r.scale,h=w/2;
       for(const [a,b] of segments(contours(r,.002).paths)) {
         if(distance(a,b)<.000005) continue;
         const bounds=[Math.min(a[0],b[0])-h,Math.min(a[1],b[1])-h,Math.max(a[0],b[0])+h,Math.max(a[1],b[1])+h];
-        const entry={a,b,w,i,name,bounds};
-        lines.push(entry);net(name).segments.push(entry);
+        net(name).segments.push({a,b,w,i,bounds});
       }
     }
-    return {records,lines};
-  });
+  }
   for(const l of layers) if(l.kind==='Drill'&&l.context!=='MISC'&&l.subtype!=='BACKDRILL') for(const r of items(l)) {
     if(r.clear||r.f.type!=='flash'||r.info.plating==='Non-plated'||
        !(r.info.plating==='Plated'||r.f.via||r.f.microvia)) continue;
@@ -18373,13 +18314,13 @@ function signalIndex({layers,profile},progress=()=>{}) {
     }
     return graphs.get(name);
   }
-  return ({name,stack,group=[],paths={},limit=.5})=>{
+  return ({name,stack,group=[],paths={}})=>{
     if(!name) return {names};
     const pair=n=>Object.hasOwn(paths,n)?paths[n]:undefined;
     const selected=graph(name,pair(name));
     if(!selected) return {error:'No named trace strokes on this net.'};
     const {solve,stats}=calculate();
-    const mate=nets.has(pairName(name))?pairName(name):null;
+    const mate=pairName(name),partner=nets.get(mate);
     const ids=pair(name)?.map(endpointId);
     const chosen=selected.route(ids);
     // Solve in board order so changing endpoints cannot change which cross-
@@ -18389,31 +18330,14 @@ function signalIndex({layers,profile},progress=()=>{}) {
     const measured=measureSections(spans,stack,solve);
     const path=chosen.path?.map(s=>measured[s.edge]);
     const timing=path?pathTiming(path):{delay:null};
-    const out={ends:selected.ends,ids,assumed:selected.assumed,stats,mate,group:[],hits:[],gaps:[],
+    const out={ends:selected.ends,ids,assumed:selected.assumed,stats,mate:partner?mate:null,group:[],
       net:dimensions(measured),pathError:chosen.error,pathCount:0,...timing};
-    progress('Checking nearby copper…');
-    const hits=new Map();
+    // Only paired impedance needs a neighbourhood search. Index the inferred
+    // mate on demand, and leave unrelated nets out of the WebAssembly batches.
     function inspect(s) {
-      if(!s.w) return [s];
-      const plane=planes[s.i];
-      const refs=s.i>0&&s.i<copper.length-1?[s.i-1,s.i+1]:[stack[s.i].reference];
-      for(const ref of refs) if(ref>=0) {
-        const p=planes[ref];
-        const probe=p.probe??=referenceProbe(copper[ref],p.records,profile);
-        for(const gap of referenceGaps(s,probe)) out.gaps.push({...gap,w:s.w,ref,i:s.i});
-      }
-      let neighbors=[];
-      if((limit>0||mate)&&!out.unavailable) {
-        try {plane.scan??=parallelRuns(plane.lines);}
-        catch {out.unavailable=true;}
-        if(plane.scan) neighbors=plane.scan(s,name,Math.max(limit,mate?1:0));
-        for(const hit of neighbors) {
-          if(!limit||hit.gap>limit) continue;
-          const prev=hits.get(hit.name);
-          if(!prev||prev.length<hit.length) hits.set(hit.name,hit);
-        }
-      }
-      return mate&&s.method==='field'?pairedSections(s,neighbors,mate,stack,solve):[s];
+      if(!partner?.segments.length||!s.w||s.method!=='field') return [s];
+      partner.scan??=parallelRuns(partner.segments);
+      return pairedSections(s,partner.scan(s,1),stack,solve);
     }
     // Keep the selected path first, including any pair splits, so the
     // board overlay can dim the remaining branches.
@@ -18427,7 +18351,6 @@ function signalIndex({layers,profile},progress=()=>{}) {
     // Include unmatched bends and branches of the mate in grey.
     if(mate&&sections.some(s=>s.pair)) out.matePath=graph(mate,pair(mate)).spans;
     out.sections=sections;
-    out.hits=[...hits.values()].sort((a,b)=>b.length-a.length);
     // Return only centrelines for the skew overlay. Bound the preview cost
     // independently of the length of the paths used for timing.
     let points=0;

@@ -72,20 +72,28 @@
   if(document.querySelector('.signal-fallback')||!document.querySelector('.signal-assumptions details').textContent.includes('2D field solver'))
     throw Error('Expected field solver on the demo route');
   click('Fit route');
-  click('Risks');
-  const hits=await wait('.signal-panel .tool-list .tool-result');
-  if(!hits.textContent.includes('overlap')) throw Error('Missing WebAssembly overlap result');
-  hits.click();
-  if(hits.getAttribute('aria-pressed')!=='true') throw Error('Finding not selected');
-  document.querySelector('.signal-modes button:last-child').click();
-  if(!document.querySelector('.signal-panel .tool-list').textContent.includes('missing under')) throw Error('Missing reference gaps');
+  if([...document.querySelectorAll('.signal-tab')].map(b=>b.textContent).join(',')!=='Route,Skew')
+    throw Error('Expected only Route and Skew tabs');
   click('Skew');
   if(document.querySelector('.signal-scale')||!document.querySelector('.signal-channel .signal-delta')) throw Error('Missing timing comparison');
   click('Edit group');
   click('Clear');
-  document.querySelector('.signal-panel input[type=checkbox]').click();
+  const groupFilter=document.querySelector('.signal-panel input[type=search]');
+  groupFilter.value='GPIO_01';groupFilter.dispatchEvent(new Event('input'));
+  click('Add matches');
+  groupFilter.value='GPIO_02';groupFilter.dispatchEvent(new Event('input'));
+  click('Show selected');
+  const net=document.querySelector('.signal-panel .tools-check').textContent;
+  if(net!=='GPIO_01'||document.querySelectorAll('.signal-panel .tools-check').length!==1) throw Error('Unexpected group selection');
+  click('Show all');
+  if(groupFilter.value!=='GPIO_02') throw Error('Lost skew net filter');
   click('Compare 1');
   await wait('.signal-tabs');
+  click('Edit group');
+  click('Clear');
+  click('Cancel');
+  if(!document.querySelector('.signal-summary').textContent.includes('1 of 1 channel'))
+    throw Error('Cancelled edits changed the skew group');
   click('Route');
   click('Edit stackup');
   const bands=[...document.querySelectorAll('.signal-stack .stack-band')];
@@ -150,5 +158,5 @@
     throw Error('Clearing a path did not restore the whole net');
   document.querySelector('[data-action="tools-tab"]').click();
   if(document.querySelector('.signal-mode')) throw Error('Signal overlay still active');
-  return {before,after,impedance,overlap:hits.textContent};
+  return {before,after,impedance,net};
 })()

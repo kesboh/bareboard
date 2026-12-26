@@ -1,7 +1,6 @@
-import {element,note,row,button,choice,field,number,result,list} from './controls.js';
+import {element,note,row,button,choice,field,result,list} from './controls.js';
 import {pairName} from './signal-stack.js';
 import {boardBounds,stroke} from './model.js';
-import {ink} from './signal-route.js';
 import {nearest,distance} from './measure.js';
 
 const trace='#70e7cd',alert='#ff956f',other='#a9bbff';
@@ -23,7 +22,7 @@ export function skewView({target,out,settings,editGroup,inspect,redraw,highlight
   }
   const stats=element('div','signal-summary');
   stats.append(row(element('strong','signal-range',spread),link('Edit group',editGroup)),
-    note('Delay spread · '+valid.length+' of '+out.group.length+' channels resolved'));
+    note('Delay spread · '+valid.length+' of '+out.group.length+(out.group.length===1?' channel':' channels')+' resolved'));
   if(pairs.length>1) stats.append(note('Pair-to-pair spread '+ps(Math.max(...pairs)-Math.min(...pairs))+' by mean delay'));
   target.append(stats);
   if(ref) {
@@ -96,67 +95,4 @@ export function skewView({target,out,settings,editGroup,inspect,redraw,highlight
     return !!match;
   }
   return {fit,escape:fit,clicked,canFit:!!lines.length};
-}
-
-export function riskView({target,out,settings,highlight,focus,fit,analyse,redraw}) {
-  const {gaps}=out;
-  const hits=out.hits.map(h=>{
-    const {a,b,w}=h.neighbor;
-    return {...h,neighbor:{w,a:nearest(h.a,a,b),b:nearest(h.b,a,b)}};
-  });
-  const parallel=settings.risk!=='gaps';
-  const modes=element('div','segmented signal-modes');
-  for(const [key,label] of [['runs','Parallel runs · '+(out.unavailable||!settings.limit?'—':hits.length)],['gaps','Ref. gaps · '+gaps.length]]) {
-    const b=button(label,()=>{settings.risk=key;redraw();fit();});
-    b.setAttribute('aria-pressed',String(parallel===(key==='runs')));modes.append(b);
-  }
-  target.append(modes);
-  const rows=element('div','tool-list');
-  const findings=parallel?hits:gaps;
-  const base=out.sections.map(ink);
-  let selected,pinned;
-  const overview=[[trace,base]];
-  if(findings.length) {
-    overview.push([alert,findings.map(ink)]);
-    if(parallel) overview.push([other,hits.map(h=>ink(h.neighbor))]);
-  }
-  function paint(item) {
-    if(!item) return highlight(overview,.74);
-    const groups=[[trace,base,.45],[alert,[ink(item)]]];
-    if(item.neighbor) groups.push([other,[ink(item.neighbor)]]);
-    highlight(groups,.74);
-  }
-  function reset() {
-    selected?.setAttribute('aria-pressed','false');selected=pinned=null;paint();fit();
-  }
-  paint();
-  if(parallel) {
-    const gap=number(settings.limit);gap.max=10;gap.required=true;
-    const form=element('form'),check=button('Check',null,'secondary');check.type='submit';
-    form.append(row(field('Max clearance (mm)',gap),check));
-    form.onsubmit=e=>{e.preventDefault();settings.limit=gap.valueAsNumber;analyse();};
-    target.append(form,note('Longest overlap per neighbour within 5°. Longer runs and smaller gaps increase coupling. Inferred mates may be intentional.'));
-  } else target.append(note('Orange marks missing copper samples on adjacent layers. Coverage cannot confirm a ground return. Gaps do not adjust impedance.'));
-  if(parallel&&hits.length) {
-    const key=row(element('span',null,'● Overlap'),element('span',null,'● Neighbour'));
-    key.firstChild.style.color=alert;key.lastChild.style.color=other;target.append(key);
-  }
-  target.append(rows);
-  list(rows,findings,h=>{
-    const name=parallel?h.name+(h.name===out.mate?' · likely mate':''):settings.stack[h.ref].name;
-    const text=parallel?mm(h.length)+' overlap · '+mm(h.gap)+' gap':mm(h.length)+' missing under '+settings.stack[h.i].name;
-    const item=result(name,text,()=>{
-      if(selected===item) return reset();
-      selected?.setAttribute('aria-pressed','false');
-      selected=item;pinned=h;item.setAttribute('aria-pressed','true');paint(h);
-      const features=[ink(h)];
-      if(h.neighbor) features.push(ink(h.neighbor));
-      focus(boardBounds([{features}]),2);
-    },parallel?other:alert);
-    item.onpointerenter=()=>paint(h);
-    item.onpointerleave=()=>paint(pinned);
-    return item;
-  },parallel?(out.unavailable?'WebAssembly unavailable. Parallel screening skipped.':settings.limit?'No matching parallel runs.':'Screening disabled.'):
-    settings.stack.length>1?'No sampled gaps.':'No adjacent copper layer.');
-  return {fit:reset,escape:reset};
 }

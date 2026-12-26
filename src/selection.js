@@ -222,6 +222,17 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     const members=data(true).nets.get(name);
     if(members) displayNet(netGroups(members),boundsOf(members),fit);
   }
+  // Reuse the net picker's layer visibility and artwork. Only build new
+  // highlights when a net enters the draft group.
+  function groupPreview() {
+    const groups=new Map(),nets=data(true).nets;
+    return chosen=>{
+      for(const n of groups.keys()) if(!chosen.has(n)) groups.delete(n);
+      for(const n of chosen) if(!groups.has(n)) groups.set(n,netGroups(nets.get(n)||[]));
+      if(groups.size) highlight([...groups.values()].flat(),.4);
+      else clearOverlay();
+    };
+  }
   function browser(body,id,inspectNet) {
     const component=id==='parts',mode=component?'component':'net';
     const all=sorted(component?data().parts:data(true).nets);
@@ -274,5 +285,5 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     traced=false;pending=islands=lastPick=null;
     islandList?.replaceChildren();
   }
-  return {activate,clear,reset,render,pick,choose,trace,browser,previewNet,cancelTrace};
+  return {activate,clear,reset,render,pick,choose,trace,browser,previewNet,groupPreview,cancelTrace};
 }

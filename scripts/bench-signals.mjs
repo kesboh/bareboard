@@ -19,7 +19,7 @@ const group=run({}).names.filter(n=>channelKey(n)===channelKey(name));
 const query={name,group,stack};
 const first=performance.now(),result=run(query),end=performance.now();
 assert.ok(!result.error,result.error);
-assert.ok(!result.unavailable,'WebAssembly screening unavailable');
+assert.ok(result.sections.some(s=>s.method==='field'),'WebAssembly field solver unavailable');
 const times=[];
 for(let i=0;i<7;i++) {
   const t=performance.now();
@@ -28,5 +28,5 @@ for(let i=0;i<7;i++) {
   assert.deepEqual({...next,stats:result.stats},result);
 }
 console.log({name,planarMm:result.net.planar,vias:result.net.vias,group:group.length,
-  fieldModes:result.stats.solves,resolved:result.group.filter(r=>!r.error).length,neighbors:result.hits.length,
+  fieldModes:result.stats.solves,resolved:result.group.filter(r=>!r.error).length,pairedSections:result.sections.filter(s=>s.pair).length,
   indexMs:indexed-start,firstMs:end-first,medianRepeatMs:times.sort((a,b)=>a-b)[3]});

@@ -4,35 +4,31 @@ import {materialInverted} from './materials.js';
 import {fieldSolver,pairedSections} from './signal-field.js';
 import {signalLayers,pairName} from './signal-stack.js';
 import {position,endpointId,pathGraph,measureSections,dimensions,pathTiming} from './signal-path.js';
-import {referenceGaps,referenceProbe,parallelRuns} from './signal-screen.js';
+import {parallelRuns} from './signal-screen.js';
 
 // Worker-local index. No graph, spatial index or polygon conversion on import.
-// Only the selected net receives the more expensive reference and coupling scans.
-export function signalIndex({layers,profile},progress=()=>{}) {
+export function signalIndex({layers},progress=()=>{}) {
   const copper=signalLayers(layers),nets=new Map(),holes=new Map();
   function net(name) {
     if(!nets.has(name)) nets.set(name,{segments:[],pads:[]});
     return nets.get(name);
   }
-  const planes=copper.map((l,i)=>{
+  for(const [i,l] of copper.entries()) {
     progress('Indexing '+l.name);
-    const records=[],lines=[],inverse=materialInverted(l);
+    if(materialInverted(l)) continue;
     for(const r of items(l)) {
-      records.push(r);
+      if(r.clear) continue;
       const {f,info:{net:name}}=r;
-      if(inverse||r.clear) continue;
       if(name&&f.type==='flash'&&r.info.component&&r.info.pin) net(name).pads.push({i,r});
       if(f.type!=='stroke'||f.ap||f.approximateWidth||!(f.w>0)||!name) continue;
       const w=f.w*r.scale,h=w/2;
       for(const [a,b] of segments(contours(r,.002).paths)) {
         if(distance(a,b)<.000005) continue;
         const bounds=[Math.min(a[0],b[0])-h,Math.min(a[1],b[1])-h,Math.max(a[0],b[0])+h,Math.max(a[1],b[1])+h];
-        const entry={a,b,w,i,name,bounds};
-        lines.push(entry);net(name).segments.push(entry);
+        net(name).segments.push({a,b,w,i,bounds});
       }
     }
-    return {records,lines};
-  });
+  }
   for(const l of layers) if(l.kind==='Drill'&&l.context!=='MISC'&&l.subtype!=='BACKDRILL') for(const r of items(l)) {
     if(r.clear||r.f.type!=='flash'||r.info.plating==='Non-plated'||
        !(r.info.plating==='Plated'||r.f.via||r.f.microvia)) continue;
@@ -53,13 +49,13 @@ export function signalIndex({layers,profile},progress=()=>{}) {
     }
     return graphs.get(name);
   }
-  return ({name,stack,group=[],paths={},limit=.5})=>{
+  return ({name,stack,group=[],paths={}})=>{
     if(!name) return {names};
     const pair=n=>Object.hasOwn(paths,n)?paths[n]:undefined;
     const selected=graph(name,pair(name));
     if(!selected) return {error:'No named trace strokes on this net.'};
     const {solve,stats}=calculate();
-    const mate=nets.has(pairName(name))?pairName(name):null;
+    const mate=pairName(name),partner=nets.get(mate);
     const ids=pair(name)?.map(endpointId);
     const chosen=selected.route(ids);
     // Solve in board order so changing endpoints cannot change which cross-
@@ -69,31 +65,14 @@ export function signalIndex({layers,profile},progress=()=>{}) {
     const measured=measureSections(spans,stack,solve);
     const path=chosen.path?.map(s=>measured[s.edge]);
     const timing=path?pathTiming(path):{delay:null};
-    const out={ends:selected.ends,ids,assumed:selected.assumed,stats,mate,group:[],hits:[],gaps:[],
+    const out={ends:selected.ends,ids,assumed:selected.assumed,stats,mate:partner?mate:null,group:[],
       net:dimensions(measured),pathError:chosen.error,pathCount:0,...timing};
-    progress('Checking nearby copper…');
-    const hits=new Map();
+    // Only paired impedance needs a neighbourhood search. Index the inferred
+    // mate on demand, and leave unrelated nets out of the WebAssembly batches.
     function inspect(s) {
-      if(!s.w) return [s];
-      const plane=planes[s.i];
-      const refs=s.i>0&&s.i<copper.length-1?[s.i-1,s.i+1]:[stack[s.i].reference];
-      for(const ref of refs) if(ref>=0) {
-        const p=planes[ref];
-        const probe=p.probe??=referenceProbe(copper[ref],p.records,profile);
-        for(const gap of referenceGaps(s,probe)) out.gaps.push({...gap,w:s.w,ref,i:s.i});
-      }
-      let neighbors=[];
-      if((limit>0||mate)&&!out.unavailable) {
-        try {plane.scan??=parallelRuns(plane.lines);}
-        catch {out.unavailable=true;}
-        if(plane.scan) neighbors=plane.scan(s,name,Math.max(limit,mate?1:0));
-        for(const hit of neighbors) {
-          if(!limit||hit.gap>limit) continue;
-          const prev=hits.get(hit.name);
-          if(!prev||prev.length<hit.length) hits.set(hit.name,hit);
-        }
-      }
-      return mate&&s.method==='field'?pairedSections(s,neighbors,mate,stack,solve):[s];
+      if(!partner?.segments.length||!s.w||s.method!=='field') return [s];
+      partner.scan??=parallelRuns(partner.segments);
+      return pairedSections(s,partner.scan(s,1),stack,solve);
     }
     // Keep the selected path first, including any pair splits, so the
     // board overlay can dim the remaining branches.
@@ -107,7 +86,6 @@ export function signalIndex({layers,profile},progress=()=>{}) {
     // Include unmatched bends and branches of the mate in grey.
     if(mate&&sections.some(s=>s.pair)) out.matePath=graph(mate,pair(mate)).spans;
     out.sections=sections;
-    out.hits=[...hits.values()].sort((a,b)=>b.length-a.length);
     // Return only centrelines for the skew overlay. Bound the preview cost
     // independently of the length of the paths used for timing.
     let points=0;

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import Clip from 'clipper-lib';
-import {circle,flash,region,sheet,stroke} from '../src/model.js';
+import {circle,flash,sheet,stroke} from '../src/model.js';
 import {signalStack,pairName,channelKey,transmission} from '../src/signal-stack.js';
+import {parallelRuns} from '../src/signal-screen.js';
 import {odbFeatures} from '../src/odb.js';
 import {parseIPC} from '../src/ipc.js';
 
@@ -75,7 +76,7 @@ test('the full net includes stubs once while timing and skew follow only the cho
   assert.deepEqual(selected.group[0].path,[[10,0],[5,0],[0,0]]);
   close(selected.delay,selected.sections[0].ps*10);
   assert.equal(selected.group[0].delay,selected.delay);
-  assert.equal(selected.hits[0].name,'OTHER');assert.equal(selected.gaps.length,3);
+  assert.ok(!('hits' in selected)&&!('gaps' in selected));
   const side=query(layers,{group,paths:{CLK_P1:[c,b]}});
   assert.deepEqual(side.group[0].path,[[5,5],[5,0],[10,0]]);
   assert.deepEqual(side.net,out.net);
@@ -134,7 +135,7 @@ test('choosing a path does not change the solver budget for the net',()=>{
   const traces=Array.from({length:97},(_,i)=>line([i,0],[i+1,0],'CLK_P1',.1+i*.001));
   traces.push(line([96,0],[96,1]));
   const layers=[copper(traces),plane()];
-  const run=signalIndex({layers}),opts={name:'CLK_P1',stack:signalStack(layers),limit:0};
+  const run=signalIndex({layers}),opts={name:'CLK_P1',stack:signalStack(layers)};
   const net=run(opts);
   const reverse=run({...opts,paths:{CLK_P1:net.ends.slice(0,2).map(e=>e.id).reverse()}});
   assert.equal(net.sections[96].method,'formula');
@@ -191,22 +192,15 @@ test('dielectric and width edits change delay and impedance without changing geo
   close(transmission(strip,1,.15).ps,Math.sqrt(4.2)/.299792458);
 });
 
-test('reference scan respects voids and later redraws in positive and negative artwork',()=>{
-  const rect=(x,end,clear=false)=>region([[[x,-1],[end,-1],[end,1],[x,1]]],{clear});
-  const layers=[copper([line([0,0],[10,0])]),plane([rect(0,10),rect(3,6,true),rect(4,5)])];
-  assert.deepEqual(query(layers).gaps.map(g=>g.length),[1,1]);
-  layers[1]=Object.assign(plane([rect(3,6)]),{negative:true,layerProfile:rect(0,10)});
-  close(query(layers).gaps[0].length,3);
-});
-
-test('WebAssembly clips reverse runs, filters spacing and angles and handles more than one batch',()=>{
-  const tracks=Array.from({length:516},(_,i)=>line([8,.3],[2,.3],'DQ'+i));
-  const layers=[copper([line([0,0],[10,0]),line([4,-1],[4,1],'CROSS'),line([1,.8],[7,.8],'FAR'),
-    ...tracks,line([-2,.32],[5,.32],'DQ0')]),plane()];
-  const {hits}=query(layers);
+test('WebAssembly matches reversed runs only on the same layer across batches',()=>{
+  const trace={a:[0,0],b:[10,0],w:.2,i:0,length:10};
+  const mate={a:[8,.3],b:[2,.3],w:.2,i:0,bounds:[1.9,.2,8.1,.4]};
+  const scan=parallelRuns([...Array(516).fill(mate),{...mate,i:1},
+    {...mate,a:[4,-1],b:[4,1],bounds:[3.9,-1,4.1,1]}]);
+  const hits=scan(trace,.5);
   assert.equal(hits.length,516);
-  close(hits.at(-1).length,6);close(hits[0].gap,.1);
-  assert.equal(query(layers,{limit:.05}).hits.length,0);
+  close(hits.at(-1).start,2);close(hits.at(-1).end,8);close(hits[0].gap,.1);
+  assert.equal(scan(trace,.05).length,0);
 });
 
 test('bundled analysis worker reuses the indexed board and handles names inherited from Object',async()=>{
@@ -220,7 +214,7 @@ test('bundled analysis worker reuses the indexed board and handles names inherit
   const group=reply.result.names;
   scope.onmessage({data:{task:'signal',query:{name:'CLK_P1',group,stack:signalStack(layers)}}});
   assert.ok(!reply.error,reply.error);
-  assert.equal(reply.result.hits[0].name,'constructor');
+  assert.equal(reply.result.group[1].name,'constructor');
   assert.equal(reply.result.group[1].length,12);
   assert.deepEqual(Array.from(reply.result.group[1].path,p=>p[0]),[0,12]);
 });

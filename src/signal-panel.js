@@ -1,6 +1,5 @@
-import {routeView,ink} from './signal-route.js';
-import {skewView,riskView} from './signal-compare.js';
-import {boardBounds} from './model.js';
+import {routeView} from './signal-route.js';
+import {skewView} from './signal-compare.js';
 import {layerMicrons} from './materials.js';
 import {element,note,row,button,choice,field,number,result,list,toggle} from './controls.js';
 import {signalStack,usedStackInputs,pairName,channelKey} from './signal-stack.js';
@@ -108,7 +107,7 @@ function assumptions(stack,step,out,edit,page) {
   if(fallback.length) details.append(note('Sections marked “Formula fallback” assume centred stripline for inner traces and omit solder mask and coupling.'));
   if(out.assumed) el.append(note('Unspecified drill spans assumed through.'));
   if(out.mate) details.append(note('Inferred mate '+out.mate+'. Differential values require equal-width parallel runs within 1 mm.'));
-  if(out.net) details.append(note('Entire net · '+mm(out.net.planar)+' planar + '+mm(out.net.vertical)+' vertical. Sampled gaps do not adjust impedance.'));
+  if(out.net) details.append(note('Entire net · '+mm(out.net.planar)+' planar + '+mm(out.net.vertical)+' vertical.'));
   el.append(row(details,link('Edit stackup',edit)));
   return el;
 }
@@ -165,7 +164,6 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
   const defaults=()=>signalStack(state.layers,state.step.stackup);
   settings.stack??=defaults();
   settings.paths??=new Map();
-  settings.limit??=.5;
   settings.page='Route';
   const scroll=()=>{body.closest('.inspector-content').scrollTop=0;};
   if(!settings.stack.length) {panel.append(note('Assign copper layers to inspect signals.'));return;}
@@ -222,30 +220,76 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
     analyse(fit,{name,group,page:settings.page==='Skew'?'Route':settings.page});
   }
   function editGroup() {
-    reset();editing=true;
+    reset();
+    const preview=selection.groupPreview(),inputs=new Map();
     const search=element('input','tool-search'),rows=box();
     search.type='search';search.placeholder='Find a signal…';search.setAttribute('aria-label','Find a signal');
     const chosen=new Set(settings.group),apply=button('',()=>{
       analyse(true,{group:[...chosen]});
     },'primary');
-    let matches=[];
-    const add=link('Add matches',()=>{for(const n of matches) chosen.add(n);filter();});
-    const countLabel=element('span');
+    const instruction='Click nets on the board to add or remove them.';
+    const hint=note(instruction);
+    hint.setAttribute('role','status');
+    let matches=[],selectedOnly=false;
+    const selected=link('Show selected',()=>{
+      selectedOnly=!selectedOnly;
+      selected.textContent=selectedOnly?'Show all':'Show selected';
+      search.hidden=add.hidden=selectedOnly;
+      hint.textContent=instruction;
+      filter();
+    });
+    const add=link('Add matches',()=>{
+      for(const n of matches) chosen.add(n);
+      changed('Selected '+chosen.size+(chosen.size===1?' net.':' nets.'));
+    });
     function count() {
       apply.textContent='Compare '+chosen.size;
-      apply.disabled=chosen.size<1||chosen.size>128;
-      add.disabled=!matches.length||matches.length>128||new Set([...chosen,...matches]).size>128;
-      countLabel.textContent=matches.length+' matches · 128 max';
+      apply.disabled=!chosen.size;
+      const total=matches.length<=128?new Set([...chosen,...matches]).size:Infinity;
+      add.disabled=total>128||total===chosen.size;
+      add.title=total>128?'Filter to select up to 128 nets':matches.length+' matches';
     }
-    function filter() {
+    function changed(message,net) {
+      hint.textContent=message;
+      preview(chosen);
+      if(selectedOnly) return filter(false);
+      for(const name of net?[net]:inputs.keys()) {
+        const input=inputs.get(name);
+        if(input) input.checked=chosen.has(name);
+      }
+      count();
+    }
+    function toggleNet(name) {
+      if(!available.has(name)) {
+        hint.textContent=name?'No named trace strokes on '+name+'.':'Click a named pad, via or trace.';
+        return;
+      }
+      if(chosen.delete(name)) return changed('Removed '+name,name);
+      if(chosen.size>=128) {
+        hint.textContent='128 nets selected. Remove a net to add another.';
+        if(inputs.has(name)) inputs.get(name).checked=false;
+        return;
+      }
+      chosen.add(name);
+      changed('Added '+name,name);
+    }
+    view={picking:true,pick:hit=>toggleNet(hit?.info.net)};
+    function filter(resetScroll=true) {
       const term=search.value.trim().toLowerCase();
-      matches=names.filter(n=>n.toLowerCase().includes(term));
-      list(rows,matches,n=>toggle(n,chosen.has(n),on=>{if(on) chosen.add(n);else chosen.delete(n);count();}));
-      count();scroll();
+      matches=selectedOnly?[...chosen]:names.filter(n=>n.toLowerCase().includes(term));
+      inputs.clear();
+      list(rows,matches,n=>{
+        const label=toggle(n,chosen.has(n),()=>toggleNet(n));
+        inputs.set(n,label.firstChild);
+        return label;
+      },selectedOnly&&!chosen.size?'No nets selected.':'No matches');
+      count();
+      if(resetScroll) scroll();
     }
     back=()=>render(last);
     const nav=element('div','signal-nav tool-body');
-    nav.append(row(apply,link('Clear',()=>{chosen.clear();filter();}),link('Cancel',back)),search,row(countLabel,add));
+    nav.append(row(apply,link('Clear',()=>{chosen.clear();changed(instruction);}),link('Cancel',back)),
+      hint,search,row(selected,add));
     search.onkeydown=e=>{
       if(e.key==='ArrowDown') {e.preventDefault();rows.querySelector('button,input')?.focus();}
     };
@@ -255,19 +299,23 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
       const current=e.target.closest('label,button');
       const next=e.key==='ArrowDown'?current.nextElementSibling:current.previousElementSibling;
       if(next) (next.querySelector('input')||next).focus();
-      else if(e.key==='ArrowUp') search.focus();
+      else if(e.key==='ArrowUp') (selectedOnly?selected:search).focus();
     };
-    search.oninput=filter;panel.replaceChildren(nav,rows);filter();search.focus();
+    search.oninput=()=>{
+      filter();
+      hint.textContent=matches.length+' matches · 128 nets maximum';
+    };
+    panel.replaceChildren(nav,rows);filter();preview(chosen);search.focus();
   }
   function analyse(fit=false,changes={}) {
-    const {name,stack,group,limit,paths}={...settings,...changes};
+    const {name,stack,group,paths}={...settings,...changes};
     if(!available.has(name)) return render(last);
     // Keep the current result visible until the next net is ready.
     if(!view) {
       reset();
       panel.replaceChildren(button('Analyse '+name,()=>analyse(fit,changes)));
     }
-    run('signal',{query:{name,stack,group,limit,paths:Object.fromEntries(paths)}},out=>{
+    run('signal',{query:{name,stack,group,paths:Object.fromEntries(paths)}},out=>{
       // A cancelled request must leave the current route and its controls in sync.
       Object.assign(settings,changes);
       render(out,fit);
@@ -281,7 +329,7 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
     const show=tab=>{settings.page=tab;render(out,true);};
     const target=element('div','tool-body');
     const nav=element('div','signal-nav tool-body');
-    const tabs=row(...['Route','Skew','Risks'].map(tab=>{
+    const tabs=row(...['Route','Skew'].map(tab=>{
       const b=button(tab,()=>show(tab),'signal-tab');
       b.setAttribute('aria-pressed',String(page===tab));return b;
     }));
@@ -302,10 +350,6 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
       view={fit:()=>selection.previewNet(name,true)};
       if(!fitOnOpen) selection.previewNet(name,false);
       target.append(note(out.error));
-      target.append(model);
-    } else if(page==='Risks') {
-      const fit=()=>focus(boardBounds([{features:out.sections.map(ink)}]),2,true);
-      view=riskView({target,out,settings,highlight,focus,fit,analyse,redraw});
       target.append(model);
     } else {
       const ends=endpoints(out,settings,analyse);

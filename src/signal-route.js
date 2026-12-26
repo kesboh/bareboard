@@ -4,7 +4,7 @@ import {stroke,flash,circle,boardBounds,emptyBounds,union} from './model.js';
 import {distance,nearest} from './measure.js';
 import {SpatialIndex} from './spatial.js';
 
-export const ink=s=>s.w?stroke([s.a,s.b],s.w,{minPixels:4}):flash(...s.a,circle(.4));
+const ink=s=>s.w?stroke([s.a,s.b],s.w,{minPixels:4}):flash(...s.a,circle(.4));
 const mm=v=>v.toFixed(3)+' mm';
 const label=(stack,s)=>stack[s.i].name+(s.w?'':' → '+stack[s.to].name);
 
