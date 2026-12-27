@@ -406,7 +406,10 @@ export class Viewer {
       return netTarget(visited.filter(l=>l.context!=='MISC'),p,pad,probe,st.layers,this.profile,ctx);
     }
     for(const layer of visited) {
-      const result=search(layer.features,p);
+      let result=search(layer.features,p);
+      // A nearby trace's pick tolerance can overlap a pad at low zoom.
+      // Prefer the feature directly under the pointer on this layer.
+      if(result?.f?.type==='stroke'&&!result.f.ap) result=search(layer.features,p,[],{},false,0)??result;
       if(result&&result!==cleared) return {...result,layer};
     }
   }

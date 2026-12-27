@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {selectionModes,connectionsFor,selectionController} from '../src/selection.js';
 import {catalog} from '../src/inspection.js';
 import {circle,flash} from '../src/model.js';
+import {featureTooltip} from '../src/board-tooltip.js';
 
 const pad=(component,pin,net,x)=>flash(x,1,circle(1),{component,pin,net});
 const copper=features=>({name:'Top copper',side:'Top',kind:'Copper',features,visible:true,opacity:1});
@@ -46,6 +47,17 @@ function fixture(t,features,overrides={}) {
   return {selection,state,viewer,panel,feature,button,name,find,focused,highlights};
 }
 
+test('hover uses placed dimensions and pin identity without selecting or highlighting',t=>{
+  const f=pad('J1','2','SDA',0);
+  const {selection,state,viewer,highlights}=fixture(t,[f]);
+  viewer.hit=()=>({layer:state.layers[0],f,info:f,parents:[{x:0,y:0,scale:2}]});
+  const {hit}=selection.hover([0,2]);
+  const size=(ap,s)=>ap.w*s+' mm';
+  assert.deepEqual(featureTooltip(hit,String,size),{title:'SDA · J1.2',detail:'Pad · Top copper · 2 mm'});
+  assert.equal(selection.net,undefined);
+  assert.equal(highlights.length,0);
+});
+
 test('unnamed picks skip catalogs, coalesce clicks and discard cancelled results',t=>{
   const jobs=[];
   const {selection,state,viewer,name}=fixture(t,[],{
@@ -56,6 +68,9 @@ test('unnamed picks skip catalogs, coalesce clicks and discard cancelled results
   viewer.hit=(x,y)=>({layer:state.layers[0],point:[x,y]});
   const island={name:'Island 2',features:[pad(null,null,null,3)],sources:[0],layers:['Top'],nets:['SDA']};
   selection.activate('net');
+  const {hit}=selection.hover([1,1]);
+  assert.equal(featureTooltip(hit).title,'Copper plane');
+  assert.equal(jobs.length,0);
   selection.pick([1,1]);selection.pick([2,1]);selection.pick([3,1]);
   assert.equal(jobs.length,1);
   assert.equal(jobs[0].task,'connectivity');

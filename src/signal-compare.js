@@ -9,7 +9,7 @@ const mm=v=>v.toFixed(3)+' mm';
 const ps=v=>v==null?'—':v.toFixed(1)+' ps';
 const link=(text,fn)=>button(text,fn,'link-button');
 
-export function skewView({target,out,settings,editGroup,toggleGroupNet,inspect,redraw,highlight,focus,viewer}) {
+export function skewView({target,out,settings,editGroup,clearGroup,toggleGroupNet,inspect,redraw,highlight,focus,viewer}) {
   const valid=out.group.filter(g=>Number.isFinite(g.delay));
   const ref=valid.find(g=>g.name===settings.reference)||valid.find(g=>g.name===settings.name)||valid[0];
   if(ref) settings.reference=ref.name;
@@ -23,9 +23,12 @@ export function skewView({target,out,settings,editGroup,toggleGroupNet,inspect,r
   }
   const stats=element('div','signal-summary');
   const count=out.group.length;
-  stats.append(row(element('strong','signal-range',spread),link('Edit group',editGroup)),
-    note(count?'Delay spread · '+valid.length+' of '+count+(count===1?' channel':' channels')+' resolved':'No nets selected.'));
+  const clear=link('Clear group',clearGroup);
+  clear.disabled=!count;
+  if(count) stats.append(row(element('strong','signal-range',spread),note('Delay spread')));
+  stats.append(note(count?valid.length+' of '+count+(count===1?' channel':' channels')+' resolved':'No nets selected.'));
   if(pairs.length>1) stats.append(note('Pair-to-pair spread '+ps(Math.max(...pairs)-Math.min(...pairs))+' by mean delay'));
+  stats.append(row(link('Edit group',editGroup),clear));
   target.append(stats);
   if(ref) {
     const reference=choice(valid.map(g=>g.name),ref.name,n=>{settings.reference=n;redraw();});
@@ -99,11 +102,21 @@ export function skewView({target,out,settings,editGroup,toggleGroupNet,inspect,r
     }
     return match?.name;
   }
-  function pick(hit,p) {
+  function netAt(hit,p) {
     const net=hit?.info?.net;
     const direct=net&&(hit.f.type==='stroke'||hit.f.type==='flash');
-    const error=toggleGroupNet(direct?net:channelAt(p)??net);
+    return direct?net:channelAt(p)??net;
+  }
+  function pick(hit,p) {
+    const error=toggleGroupNet(netAt(hit,p));
     if(error) hint.textContent=error;
   }
-  return {fit,pick,picking:true,canFit:!!lines.length};
+  function tooltip(hit,p) {
+    const name=netAt(hit,p);
+    if(!settings.available.has(name)) return;
+    const channel=group.get(name);
+    const action=settings.group.includes(name)?'Remove from group':'Add to group';
+    return {title:name,detail:channel?ps(channel.delay)+' · '+action:action};
+  }
+  return {fit,pick,tooltip,picking:true,canFit:!!lines.length};
 }

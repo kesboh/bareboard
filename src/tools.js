@@ -413,6 +413,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     showSelection(){selection.activate();},
     stopTrace(){if(worker&&worker===tracer) cancel();},
     pick(p){prepareNets();selection.pick(p);},
+    hover(p){prepareNets();return selection.hover(p);},
     cancelPoint(){
       if(state.tab==='selection'&&!worker&&selection.escape()) return;
       if(state.tab==='tools'&&current==='nets'&&selection.net&&!worker) return selection.activate('net');

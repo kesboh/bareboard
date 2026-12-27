@@ -184,6 +184,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     show(settings.page);
     return {
       name,
+      tooltip:(hit,p)=>!suspended&&analysis?.tooltip(hit,p),
       clicked:(hit,p)=>!suspended&&settings.page!=='Overview'&&analysis?.clicked(hit,p),
       escape:()=>!suspended&&analysis?.escape(),
       suspend() {cancel();analysis?.reset();suspended=true;},
@@ -254,12 +255,30 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
       else if(zoom) showToast('No copper found','Pick inside a filled area on the copper layer.','warning');
     });
   }
+  function componentAt(p,hit) {
+    pickComponent??=componentPicker(data().parts);
+    return pickComponent(viewer.world(...p),state,hit);
+  }
+  function hover(p) {
+    const mode=state.selectionMode;
+    const hit=viewer.hit(...p,mode);
+    if(mode==='net') {
+      const tip=net?.tooltip(hit,p);
+      if(tip) return tip;
+      if(!hit) return {hit:viewer.hit(...p)};
+    } else if(mode==='component') {
+      const part=componentAt(p,hit);
+      if(part&&part.name!==hit?.info.component) {
+        return {title:part.name,detail:part.members.find(r=>r.f.part)?.f.part||'Component'};
+      }
+    }
+    return {hit};
+  }
   function pick(p) {
     viewer.canvas.focus({preventScroll:true});
     const mode=state.selectionMode;
     if(mode==='component') {
-      pickComponent??=componentPicker(data().parts);
-      const target=pickComponent(viewer.world(...p),state,viewer.hit(...p));
+      const target=componentAt(p,viewer.hit(...p));
       if(target) return choose(mode,target.name,{pick:target});
     } else if(mode==='net') {
       const hit=viewer.hit(...p,'net');
@@ -345,7 +364,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     traced=false;pending=islands=lastPick=null;
     islandList?.replaceChildren();
   }
-  return {activate,clear,reset,render,pick,choose,browser,cancelTrace,
+  return {activate,clear,reset,render,pick,hover,choose,browser,cancelTrace,
     get net(){return net?.name;},
     get comparing(){return !!net&&settings.page==='Skew';},
     suspend(){net?.suspend();},

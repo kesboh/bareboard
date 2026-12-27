@@ -33,6 +33,18 @@
   run['hide-all']();check('hide',state.layers.every(l=>!l.visible));
   run['show-all']();check('show',state.layers.every(l=>l.visible));
   run.help();check('help',$('dialog').open);run.close();
+  const tip=document.querySelector('.board-tooltip');
+  async function hover(x,y) {
+    const [sx,sy]=viewer.screen(x,y),rect=canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',clientX:rect.left+sx,clientY:rect.top+sy}));
+    await until(()=>!tip.hidden);
+    const text=tip.innerText;
+    canvas.dispatchEvent(new PointerEvent('pointerleave'));
+    return text;
+  }
+  key('v');
+  const pad=await hover(32.6,30.85);
+  check('pad tooltip without selection',pad.includes('GPIO_01')&&pad.includes('U1.1')&&!state.selection&&tip.hidden);
   audit.signals=await __SIGNAL_PROBE__;
   const button=text=>[...document.querySelectorAll('.inspector-content button:not([hidden] *)')].find(b=>b.textContent===text);
   tools.selection.choose('net','GPIO_01');
@@ -48,6 +60,7 @@
   }
   button('Fit route').click();
   const netDim=dim();
+  check('impedance tooltip',(await hover(32.6,32)).includes('Ω'));
   pick(32.6,32);
   check('inspect impedance on board',document.querySelector('.signal-readout .signal-extra')?.textContent.includes('Effective Dk'));
   button('Fit route').click();
@@ -99,6 +112,16 @@
   check('inspect skew channel',await until(()=>button('Fit route'))&&groupCamera===JSON.stringify(viewer.view));
   button('Skew').click();
   check('restore selected skew group',document.querySelectorAll('.signal-channel').length===2);
+  check('skew removal tooltip',(await hover(32.6,32)).includes('Remove from group'));
+  button('Clear group').click();
+  check('clear group in place',button('Clear group')?.disabled&&!channels()&&
+    groupCamera===JSON.stringify(viewer.view)&&!state.decorate);
+  button('Impedance').click();
+  check('keep solved route after clear',!!document.querySelector('.signal-scale'));
+  button('Skew').click();
+  check('skew addition tooltip',(await hover(32.6,32)).includes('Add to group'));
+  pick(32.6,32);
+  check('restart group from board',await until(()=>channels()==='GPIO_01'&&!button('Clear group').disabled));
   let revision;
   for(const [name,b64] of __FILES__){
     const old=state.board, file=new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],name);

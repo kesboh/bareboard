@@ -27,7 +27,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-dIT6DBqoCH5EpANb30X9QVkoNVaPCGS8Tjb+GbnsAaM=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Ebf9Tu9Alae1tF2CFR0/MU5u9MUk8BXBFZUvQkBn2wY=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
 <meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
@@ -139,6 +139,9 @@ kbd{font:10px var(--mono);border:1px solid var(--border-strong);border-radius:3p
 #board[data-tool="pan"]{cursor:grab}
 #board[data-dragging="true"]{cursor:grabbing}
 #board[data-tool="measure"]{cursor:crosshair}
+.board-tooltip{position:absolute;z-index:2;pointer-events:none;width:max-content;max-width:min(275px,100% - 10px);padding:6px 9px;background:var(--panel-deep);border:1px solid var(--border-strong);border-radius:6px;box-shadow:0 3px 10px #0005;color:var(--text-control);font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.board-tooltip strong,.board-tooltip span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.board-tooltip strong{color:var(--accent-text);font-size:12px}
 .viewport-head{position:absolute;top:17px;left:17px;right:17px;display:flex;justify-content:flex-end;align-items:center;pointer-events:none}
 .view-controls{display:flex;gap:8px;align-items:center}
 .minimap figcaption{display:flex;align-items:center;gap:6px;color:var(--icon);font:10px var(--mono);letter-spacing:.13em;white-space:nowrap}
@@ -5507,7 +5510,10 @@ class Viewer {
       return netTarget(visited.filter(l=>l.context!=='MISC'),p,pad,probe,st.layers,this.profile,ctx);
     }
     for(const layer of visited) {
-      const result=search(layer.features,p);
+      let result=search(layer.features,p);
+      // A nearby trace's pick tolerance can overlap a pad at low zoom.
+      // Prefer the feature directly under the pointer on this layer.
+      if(result?.f?.type==='stroke'&&!result.f.ap) result=search(layer.features,p,[],{},false,0)??result;
       if(result&&result!==cleared) return {...result,layer};
     }
   }
@@ -6096,8 +6102,8 @@ function routePicker({sections,ends},viewer,settings,map) {
     }
     const p=viewer.world(...screen),[x,y]=p;
     // Another visible net may cross the overlay. Only allow a direct hit there.
-    const r=hit?.info.net&&hit.info.net!==settings.name?0:7/viewer.view.s;
-    const layer=hit?.info.net===settings.name?settings.stack.findIndex(l=>l.name===hit.layer.name):-1;
+    const r=hit?.info?.net&&hit.info.net!==settings.name?0:7/viewer.view.s;
+    const layer=hit?.info?.net===settings.name?settings.stack.findIndex(l=>l.name===hit.layer.name):-1;
     const s=sections[section(p,r,true,layer)];
     let best=Infinity,end;
     if(pads) for(const j of pads.query([x-r,y-r,x+r,y+r])??ends.keys()) {
@@ -6219,6 +6225,15 @@ function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends
   board.addEventListener('pointerleave',leave);
   return {
     get picking(){return picking;},
+    tooltip(hit,p) {
+      if(picking||hit?.f?.type==='flash') return;
+      const s=sections[picker.section(viewer.world(...p),5/viewer.view.s)];
+      if(!s) return;
+      const net=hit?.info?.net;
+      if(net&&net!==settings.name&&!(map.diff&&net===out.mate)) return;
+      const value=s.w?ohms(map.value(s))+(map.diff?' differential':''):'Via';
+      return {title:net||settings.name,detail:[value,label(stack,s),s.method==='formula'?'Formula fallback':''].filter(Boolean).join(' · ')};
+    },
     pick(hit,p) {
       const point=picker.point(p,hit);
       if(!point) return ends.prompt('Click a pad or trace on this net.');
@@ -6381,7 +6396,7 @@ const mm=v=>v.toFixed(3)+' mm';
 const ps=v=>v==null?'—':v.toFixed(1)+' ps';
 const link=(text,fn)=>button(text,fn,'link-button');
 
-function skewView({target,out,settings,editGroup,toggleGroupNet,inspect,redraw,highlight,focus,viewer}) {
+function skewView({target,out,settings,editGroup,clearGroup,toggleGroupNet,inspect,redraw,highlight,focus,viewer}) {
   const valid=out.group.filter(g=>Number.isFinite(g.delay));
   const ref=valid.find(g=>g.name===settings.reference)||valid.find(g=>g.name===settings.name)||valid[0];
   if(ref) settings.reference=ref.name;
@@ -6395,9 +6410,12 @@ function skewView({target,out,settings,editGroup,toggleGroupNet,inspect,redraw,h
   }
   const stats=element('div','signal-summary');
   const count=out.group.length;
-  stats.append(row(element('strong','signal-range',spread),link('Edit group',editGroup)),
-    note(count?'Delay spread · '+valid.length+' of '+count+(count===1?' channel':' channels')+' resolved':'No nets selected.'));
+  const clear=link('Clear group',clearGroup);
+  clear.disabled=!count;
+  if(count) stats.append(row(element('strong','signal-range',spread),note('Delay spread')));
+  stats.append(note(count?valid.length+' of '+count+(count===1?' channel':' channels')+' resolved':'No nets selected.'));
   if(pairs.length>1) stats.append(note('Pair-to-pair spread '+ps(Math.max(...pairs)-Math.min(...pairs))+' by mean delay'));
+  stats.append(row(link('Edit group',editGroup),clear));
   target.append(stats);
   if(ref) {
     const reference=choice(valid.map(g=>g.name),ref.name,n=>{settings.reference=n;redraw();});
@@ -6471,13 +6489,23 @@ function skewView({target,out,settings,editGroup,toggleGroupNet,inspect,redraw,h
     }
     return match?.name;
   }
-  function pick(hit,p) {
+  function netAt(hit,p) {
     const net=hit?.info?.net;
     const direct=net&&(hit.f.type==='stroke'||hit.f.type==='flash');
-    const error=toggleGroupNet(direct?net:channelAt(p)??net);
+    return direct?net:channelAt(p)??net;
+  }
+  function pick(hit,p) {
+    const error=toggleGroupNet(netAt(hit,p));
     if(error) hint.textContent=error;
   }
-  return {fit,pick,picking:true,canFit:!!lines.length};
+  function tooltip(hit,p) {
+    const name=netAt(hit,p);
+    if(!settings.available.has(name)) return;
+    const channel=group.get(name);
+    const action=settings.group.includes(name)?'Remove from group':'Add to group';
+    return {title:name,detail:channel?ps(channel.delay)+' · '+action:action};
+  }
+  return {fit,pick,tooltip,picking:true,canFit:!!lines.length};
 }
 
 return {skewView};
@@ -6696,7 +6724,14 @@ function signalPanel({panel,name,state,settings,viewer,groupPreview,preview,run,
     const chosen=new Set(settings.group);
     const error=toggleChannel(chosen,n);
     if(error) return error;
+    if(!chosen.size) return clearGroup();
     analyse(false,{group:[...chosen]});
+  }
+  function clearGroup() {
+    // The selected route is independent of the comparison. Keep its solved sections.
+    settings.group=[];
+    settings.reference=null;
+    render({...last,group:[]});
   }
   function editGroup() {
     reset();
@@ -6752,7 +6787,10 @@ function signalPanel({panel,name,state,settings,viewer,groupPreview,preview,run,
       }
       changed((chosen.has(name)?'Added ':'Removed ')+name,name);
     }
-    view={picking:true,pick:hit=>toggleNet(hit?.info?.net)};
+    view={picking:true,pick:hit=>toggleNet(hit?.info?.net),tooltip(hit) {
+      const name=hit?.info?.net;
+      if(settings.available.has(name)) return {title:name,detail:chosen.has(name)?'Remove from group':'Add to group'};
+    }};
     function filter(resetScroll=true) {
       const term=search.value.trim().toLowerCase();
       matches=selectedOnly?[...chosen]:names.filter(n=>n.toLowerCase().includes(term));
@@ -6806,9 +6844,9 @@ function signalPanel({panel,name,state,settings,viewer,groupPreview,preview,run,
     panel.replaceChildren(target);
     const model=assumptions(stack,state.step,out,page);
     if(page==='Skew'&&out.group) {
-      view=skewView({target,out,settings,highlight,focus,viewer,editGroup,toggleGroupNet,inspect,redraw});
+      view=skewView({target,out,settings,highlight,focus,viewer,editGroup,clearGroup,toggleGroupNet,inspect,redraw});
       fitButton.disabled=!view.canFit;
-      target.append(model);
+      if(out.group.length) target.append(model);
     } else if(out.error) {
       view={fit:()=>preview(true)};
       preview(false);
@@ -6836,6 +6874,7 @@ function signalPanel({panel,name,state,settings,viewer,groupPreview,preview,run,
   }
   return {
     load,reset,
+    tooltip:(hit,p)=>view?.tooltip?.(hit,p),
     get loading(){return panel.inert&&!last;},
     clicked(hit,p) {
       if(view?.picking) {view.pick(hit,p);return true;}
@@ -7040,6 +7079,7 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
     show(settings.page);
     return {
       name,
+      tooltip:(hit,p)=>!suspended&&analysis?.tooltip(hit,p),
       clicked:(hit,p)=>!suspended&&settings.page!=='Overview'&&analysis?.clicked(hit,p),
       escape:()=>!suspended&&analysis?.escape(),
       suspend() {cancel();analysis?.reset();suspended=true;},
@@ -7110,12 +7150,30 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
       else if(zoom) showToast('No copper found','Pick inside a filled area on the copper layer.','warning');
     });
   }
+  function componentAt(p,hit) {
+    pickComponent??=componentPicker(data().parts);
+    return pickComponent(viewer.world(...p),state,hit);
+  }
+  function hover(p) {
+    const mode=state.selectionMode;
+    const hit=viewer.hit(...p,mode);
+    if(mode==='net') {
+      const tip=net?.tooltip(hit,p);
+      if(tip) return tip;
+      if(!hit) return {hit:viewer.hit(...p)};
+    } else if(mode==='component') {
+      const part=componentAt(p,hit);
+      if(part&&part.name!==hit?.info.component) {
+        return {title:part.name,detail:part.members.find(r=>r.f.part)?.f.part||'Component'};
+      }
+    }
+    return {hit};
+  }
   function pick(p) {
     viewer.canvas.focus({preventScroll:true});
     const mode=state.selectionMode;
     if(mode==='component') {
-      pickComponent??=componentPicker(data().parts);
-      const target=pickComponent(viewer.world(...p),state,viewer.hit(...p));
+      const target=componentAt(p,viewer.hit(...p));
       if(target) return choose(mode,target.name,{pick:target});
     } else if(mode==='net') {
       const hit=viewer.hit(...p,'net');
@@ -7201,7 +7259,7 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
     traced=false;pending=islands=lastPick=null;
     islandList?.replaceChildren();
   }
-  return {activate,clear,reset,render,pick,choose,browser,cancelTrace,
+  return {activate,clear,reset,render,pick,hover,choose,browser,cancelTrace,
     get net(){return net?.name;},
     get comparing(){return !!net&&settings.page==='Skew';},
     suspend(){net?.suspend();},
@@ -7964,6 +8022,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
     showSelection(){selection.activate();},
     stopTrace(){if(worker&&worker===tracer) cancel();},
     pick(p){prepareNets();selection.pick(p);},
+    hover(p){prepareNets();return selection.hover(p);},
     cancelPoint(){
       if(state.tab==='selection'&&!worker&&selection.escape()) return;
       if(state.tab==='tools'&&current==='nets'&&selection.net&&!worker) return selection.activate('net');
@@ -7979,6 +8038,75 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
 return {inspectionTools};
 })();
 
+const module_board_tooltip_js = (()=>{
+const {element} = module_controls_js;
+const {holeDimensions,holeType,placedFlash} = module_board_details_js;
+
+// Use the picked feature's own dimensions, including repeated or scaled placements.
+function featureTooltip({f,layer,parents,info},length,apertureSize) {
+  if(!f) return {title:'Copper plane',detail:layer.name};
+  const {component,pin,net}=info;
+  const ref=component&&pin!=null?component+'.'+pin:component;
+  const heading=[net,ref].filter(Boolean).join(' · ')||f.text;
+  const flash=f.type==='flash'&&placedFlash(f,parents);
+  const ap=flash?.aperture;
+  const scale=flash?flash.scale:parents.reduce((s,g)=>s*Math.abs(g.scale??1),1);
+  let type,size;
+  if(layer.kind==='Drill') {
+    type=holeType(f,layer);
+    const {finished,nominal,tool}=holeDimensions(f,layer,scale);
+    if(finished||nominal||tool) size=length(finished||nominal||tool);
+  } else if(flash) {
+    type=f.microvia?'Microvia':f.via?'Via':layer.kind==='Copper'?'Pad':'Flash';
+    if(ap?.w>0&&(ap.shape==='circle'||ap.h>0)) size=apertureSize(ap,scale);
+  } else if(f.type==='stroke') {
+    type=layer.kind==='Copper'?'Trace':'Stroke';
+    if(f.w) size=length(f.w*scale)+' wide';
+  } else type=f.type==='text'?'Text':'Filled region';
+  return {title:heading||type,detail:[heading&&type,layer.name,size].filter(Boolean).join(' · ')};
+}
+
+function boardTooltip(canvas,lookup) {
+  const tip=element('div','board-tooltip'),title=element('strong'),detail=element('span');
+  tip.setAttribute('role','tooltip');
+  tip.hidden=true;
+  tip.append(title,detail);
+  canvas.after(tip);
+  let timer,anchor;
+  function hide() {
+    clearTimeout(timer);
+    anchor=null;
+    tip.hidden=true;
+  }
+  function show([x,y]) {
+    const text=lookup([x,y]);
+    if(!text) return;
+    title.textContent=text.title;
+    detail.textContent=text.detail;
+    tip.hidden=false;
+    // Flip near an edge, but keep long labels inside narrow viewports.
+    function place(at,size,limit) {
+      const start=at+16+size<=limit-5?at+16:at-12-size;
+      return Math.max(5,Math.min(start,limit-size-5));
+    }
+    tip.style.left=place(x,tip.offsetWidth,canvas.clientWidth)+'px';
+    tip.style.top=place(y,tip.offsetHeight,canvas.clientHeight)+'px';
+  }
+  // Defer all hit testing until the pointer rests. Ignore small hand movements.
+  function move(p) {
+    if(anchor&&Math.hypot(p[0]-anchor[0],p[1]-anchor[1])<2) return;
+    hide();
+    anchor=p;
+    timer=setTimeout(()=>show(p),320);
+  }
+  for(const event of ['pointerleave','pointerdown','pointercancel','wheel']) canvas.addEventListener(event,hide);
+  for(const event of ['keydown','blur','resize','dragenter']) window.addEventListener(event,hide);
+  return {move,hide};
+}
+
+return {featureTooltip,boardTooltip};
+})();
+
 const module_main_js = (()=>{
 const {pickFolder} = module_controls_js;
 const {demo} = module_demo_js;
@@ -7989,6 +8117,7 @@ const {drillReachesCopper, holeDimensions, holeType, placedFlash, summarizeBoard
 const {compareCopperLayers, copperLayerNumber} = module_model_js;
 const {inspectionTools} = module_tools_js;
 const {selectionModes} = module_selection_js;
+const {boardTooltip,featureTooltip} = module_board_tooltip_js;
 
 const $=id=>document.getElementById(id);
 const actions=name=>[...document.querySelectorAll('[data-action="'+name+'"]')];
@@ -8791,6 +8920,11 @@ document.addEventListener('keydown',event=>{
 
 const pointers=new Map();
 let drag=null, pinch=null, dragDepth=0;
+const tooltip=boardTooltip(canvas,p=>{
+  if(importing||closeStackEditor||tools.cutting||state.tool!=='select'||$('dialog').open) return;
+  const tip=tools.hover(p);
+  return tip.hit?featureTooltip(tip.hit,length,apertureSize):tip.title?tip:null;
+});
 const pointOnCanvas=event=>{const r=canvas.getBoundingClientRect();return [event.clientX-r.left,event.clientY-r.top];};
 const midpoint=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
 const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
@@ -8818,6 +8952,7 @@ canvas.addEventListener('pointermove',e=>{
     }
   }
   state.cursor=viewer.world(...p);refreshStatus();
+  if(!drag&&!pinch&&!e.buttons&&e.pointerType!=='touch') tooltip.move(p);
   if(state.tool==='measure'||tools.cutting) tools.pointer(state.cursor,e.altKey);
 });
 function clickBoard(p,alt) {
@@ -8850,7 +8985,7 @@ window.addEventListener('drop',e=>{
   e.preventDefault();dragDepth=0;$('drop-overlay').hidden=true;
   const files=[...e.dataTransfer.files];if(files.length)importFiles(files);
 });
-new ResizeObserver(()=>{viewer.resize();refreshStatus();}).observe(viewport);
+new ResizeObserver(()=>{tooltip.hide();viewer.resize();refreshStatus();}).observe(viewport);
 installBoard(demo);
 viewer.resize();refreshStatus();
 

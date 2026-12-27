@@ -102,8 +102,8 @@ export function routePicker({sections,ends},viewer,settings,map) {
     }
     const p=viewer.world(...screen),[x,y]=p;
     // Another visible net may cross the overlay. Only allow a direct hit there.
-    const r=hit?.info.net&&hit.info.net!==settings.name?0:7/viewer.view.s;
-    const layer=hit?.info.net===settings.name?settings.stack.findIndex(l=>l.name===hit.layer.name):-1;
+    const r=hit?.info?.net&&hit.info.net!==settings.name?0:7/viewer.view.s;
+    const layer=hit?.info?.net===settings.name?settings.stack.findIndex(l=>l.name===hit.layer.name):-1;
     const s=sections[section(p,r,true,layer)];
     let best=Infinity,end;
     if(pads) for(const j of pads.query([x-r,y-r,x+r,y+r])??ends.keys()) {
@@ -225,6 +225,15 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
   board.addEventListener('pointerleave',leave);
   return {
     get picking(){return picking;},
+    tooltip(hit,p) {
+      if(picking||hit?.f?.type==='flash') return;
+      const s=sections[picker.section(viewer.world(...p),5/viewer.view.s)];
+      if(!s) return;
+      const net=hit?.info?.net;
+      if(net&&net!==settings.name&&!(map.diff&&net===out.mate)) return;
+      const value=s.w?ohms(map.value(s))+(map.diff?' differential':''):'Via';
+      return {title:net||settings.name,detail:[value,label(stack,s),s.method==='formula'?'Formula fallback':''].filter(Boolean).join(' · ')};
+    },
     pick(hit,p) {
       const point=picker.point(p,hit);
       if(!point) return ends.prompt('Click a pad or trace on this net.');

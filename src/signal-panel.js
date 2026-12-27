@@ -210,7 +210,14 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
     const chosen=new Set(settings.group);
     const error=toggleChannel(chosen,n);
     if(error) return error;
+    if(!chosen.size) return clearGroup();
     analyse(false,{group:[...chosen]});
+  }
+  function clearGroup() {
+    // The selected route is independent of the comparison. Keep its solved sections.
+    settings.group=[];
+    settings.reference=null;
+    render({...last,group:[]});
   }
   function editGroup() {
     reset();
@@ -266,7 +273,10 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
       }
       changed((chosen.has(name)?'Added ':'Removed ')+name,name);
     }
-    view={picking:true,pick:hit=>toggleNet(hit?.info?.net)};
+    view={picking:true,pick:hit=>toggleNet(hit?.info?.net),tooltip(hit) {
+      const name=hit?.info?.net;
+      if(settings.available.has(name)) return {title:name,detail:chosen.has(name)?'Remove from group':'Add to group'};
+    }};
     function filter(resetScroll=true) {
       const term=search.value.trim().toLowerCase();
       matches=selectedOnly?[...chosen]:names.filter(n=>n.toLowerCase().includes(term));
@@ -320,9 +330,9 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
     panel.replaceChildren(target);
     const model=assumptions(stack,state.step,out,page);
     if(page==='Skew'&&out.group) {
-      view=skewView({target,out,settings,highlight,focus,viewer,editGroup,toggleGroupNet,inspect,redraw});
+      view=skewView({target,out,settings,highlight,focus,viewer,editGroup,clearGroup,toggleGroupNet,inspect,redraw});
       fitButton.disabled=!view.canFit;
-      target.append(model);
+      if(out.group.length) target.append(model);
     } else if(out.error) {
       view={fit:()=>preview(true)};
       preview(false);
@@ -350,6 +360,7 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
   }
   return {
     load,reset,
+    tooltip:(hit,p)=>view?.tooltip?.(hit,p),
     get loading(){return panel.inert&&!last;},
     clicked(hit,p) {
       if(view?.picking) {view.pick(hit,p);return true;}

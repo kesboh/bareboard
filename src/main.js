@@ -7,6 +7,7 @@ import {drillReachesCopper, holeDimensions, holeType, placedFlash, summarizeBoar
 import {compareCopperLayers, copperLayerNumber} from './model.js';
 import {inspectionTools} from './tools.js';
 import {selectionModes} from './selection.js';
+import {boardTooltip,featureTooltip} from './board-tooltip.js';
 
 const $=id=>document.getElementById(id);
 const actions=name=>[...document.querySelectorAll('[data-action="'+name+'"]')];
@@ -809,6 +810,11 @@ document.addEventListener('keydown',event=>{
 
 const pointers=new Map();
 let drag=null, pinch=null, dragDepth=0;
+const tooltip=boardTooltip(canvas,p=>{
+  if(importing||closeStackEditor||tools.cutting||state.tool!=='select'||$('dialog').open) return;
+  const tip=tools.hover(p);
+  return tip.hit?featureTooltip(tip.hit,length,apertureSize):tip.title?tip:null;
+});
 const pointOnCanvas=event=>{const r=canvas.getBoundingClientRect();return [event.clientX-r.left,event.clientY-r.top];};
 const midpoint=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
 const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
@@ -836,6 +842,7 @@ canvas.addEventListener('pointermove',e=>{
     }
   }
   state.cursor=viewer.world(...p);refreshStatus();
+  if(!drag&&!pinch&&!e.buttons&&e.pointerType!=='touch') tooltip.move(p);
   if(state.tool==='measure'||tools.cutting) tools.pointer(state.cursor,e.altKey);
 });
 function clickBoard(p,alt) {
@@ -868,6 +875,6 @@ window.addEventListener('drop',e=>{
   e.preventDefault();dragDepth=0;$('drop-overlay').hidden=true;
   const files=[...e.dataTransfer.files];if(files.length)importFiles(files);
 });
-new ResizeObserver(()=>{viewer.resize();refreshStatus();}).observe(viewport);
+new ResizeObserver(()=>{tooltip.hide();viewer.resize();refreshStatus();}).observe(viewport);
 installBoard(demo);
 viewer.resize();refreshStatus();
