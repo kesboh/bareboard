@@ -46,7 +46,7 @@ function probe(r) {
   const [x,y]=r.centre;
   const points=[r.centre];
   if(d>padding) points.push([x+d,y],[x-d,y],[x,y+d],[x,y-d]);
-  return {bounds:around(r.centre,d),points,net:r.info.net,drill:r.diameter?r.layer:null};
+  return {bounds:around(r.centre,d),points,net:r.info.net,drill:r.diameter?r.layer:null,hole:r.diameter?r:null};
 }
 const touches=(piece,p)=>p.points.some(point=>insidePlot(point,piece.paths));
 
@@ -139,7 +139,7 @@ export function createConnectivity({layers,profile,copper,copperCount,holes},pro
     }
     const id=groups.length;
     const metadata={id,name:'Island '+(id+1),nets:[...names],layers:copper.filter(l=>members.has(l)).map(l=>l.name)};
-    const group={metadata,pieces:[...pieces]};
+    const group={metadata,pieces:[...pieces],holes:[...seen].filter(p=>p.drill).map(p=>p.hole)};
     for(const piece of pieces) piece.group=group;
     groups.push(group);
     return group;
@@ -167,5 +167,15 @@ export function createConnectivity({layers,profile,copper,copperCount,holes},pro
     }
     return groups.map(g=>g.metadata);
   }
-  return {select,list};
+  // Keep the resolved polygons in the worker. A terminal in a drilled pad
+  // must land on the annulus on its own layer, never on a nearby trace.
+  function contact(layer,point,opening=0) {
+    const hole=holesNear(around(point,padding)).find(h=>h.f.type==='flash'&&
+      spans.get(h.layer).includes(layer)&&Math.hypot(h.centre[0]-point[0],h.centre[1]-point[1])<padding);
+    const p=probe({centre:point,diameter:hole?.diameter||opening,f:{},info:{}});
+    for(const piece of near(layer,p.bounds)) {
+      if(touches(piece,p)) return {piece,group:trace(piece),hole};
+    }
+  }
+  return {select,list,contact};
 }

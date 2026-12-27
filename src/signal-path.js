@@ -14,18 +14,19 @@ const pointBox=([x,y])=>[x-.001,y-.001,x+.001,y+.001];
 // a poured region, ambiguous crossing or unplated drill.
 export function pathGraph(net,copper,holes,picks=[]) {
   const {segments,pads}=net;
-  const nodes=new Map(),edges=new Set(),contacts=new Set(),spans=[];
+  const nodes=new Map(),edges=new Set(),contacts=new Set(),spans=[],origins=[];
   function node(i,p) {
     const id=key(i,p);
     if(!nodes.has(id)) nodes.set(id,{id,i,p,links:[]});
     return nodes.get(id);
   }
-  function link(a,b,w) {
+  function link(a,b,w,origin) {
     if(a===b) return;
     const id=[a.id,b.id].sort().join('|');
     if(edges.has(id)) return;
     edges.add(id);
     const edge=spans.length;
+    origins.push(origin);
     spans.push({i:a.i,to:b.i,a:a.p,b:b.p,w});
     a.links.push({to:b,edge});b.links.push({to:a,edge});
   }
@@ -39,7 +40,8 @@ export function pathGraph(net,copper,holes,picks=[]) {
   // Split at a branch that ends on an interior point of a straight draw.
   const points=[...nodes.values()];
   const index=new SpatialIndex(points,boundsOf(segments),true,n=>pointBox(n.p));
-  for(const {i,a,b,w,bounds} of segments) {
+  for(const segment of segments) {
+    const {i,a,b,w,bounds}=segment;
     const start=node(i,a),end=node(i,b);
     const nearby=index.query(bounds)?.map(j=>points[j])??points;
     const mid=nearby.filter(n=>n.i===i&&n!==start&&n!==end&&distance(n.p,nearest(n.p,a,b))<.000005);
@@ -52,7 +54,7 @@ export function pathGraph(net,copper,holes,picks=[]) {
         if(next.draw&&next.draw!==draw) {next.ambiguous=true;continue;}
         next.draw=draw;
       }
-      link(prev,next,w);prev=next;
+      link(prev,next,w,segment);prev=next;
     }
   }
   let assumed=false;
@@ -103,7 +105,7 @@ export function pathGraph(net,copper,holes,picks=[]) {
     }
     return {path:path.reverse()};
   }
-  return {ends,route,spans,assumed};
+  return {ends,route,spans,origins,assumed};
 }
 
 export function measureSections(spans,stack,solve) {

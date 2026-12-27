@@ -2,6 +2,7 @@ import {pickFolder} from './controls.js';
 import {demo} from './demo.js';
 import {svg} from './icons.js';
 import {Viewer} from './viewer.js';
+import {boardWheel} from './board-wheel.js';
 import {layerThickness, materialInverted, materialSwatches} from './materials.js';
 import {drillReachesCopper, holeDimensions, holeType, placedFlash, summarizeBoard} from './board-details.js';
 import {compareCopperLayers, copperLayerNumber} from './model.js';
@@ -22,6 +23,7 @@ const makeRenderWorker=typeof Worker==='function'&&typeof OffscreenCanvas==='fun
   const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
   try {return new Worker(url);} finally {URL.revokeObjectURL(url);}
 }:null;
+const wheel=boardWheel();
 const viewer=new Viewer(canvas,$('minimap'),()=>state,makeRenderWorker);
 const tools=inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,changeSide,openDialog,showToast});
 let worker=null,workerURL=null,toastTimer,sceneName='',importing=false;
@@ -120,6 +122,7 @@ function installBoard(board,importWorker=null) {
 }
 
 function installStep(name,importWorker) {
+  wheel.reset();
   tools.reset();
   state.tab='board';
   sceneName=name;
@@ -654,14 +657,14 @@ function help() {
   const keyboard=shortcuts.map(([t,k])=>{const row=node('div','shortcut-row');row.append(node('span',null,t),node('kbd',null,k));return row;});
   const folder=node('button','button secondary','Open ODB++ folder');folder.type='button';folder.dataset.action='folder';
   const demoButton=node('button','button secondary','Reload demo board');demoButton.type='button';demoButton.dataset.action='demo';demoButton.style.marginLeft='8px';
-  openDialog('Viewer help','help',[
+  openDialog('Bareboard 1.1 · Viewer help','help',[
     node('h3',null,'Files you can open'),
     node('p',null,'Open loose Gerber and Excellon layers together, a ZIP of fabrication files, an ODB++ ZIP/TGZ/TAR or folder, IPC-2581 XML, or an IPC-D-356 netlist.'),
     node('p',null,'Import warnings flag geometry that may be missing or approximate. Use the board view for inspection and measurements.'),
     node('h3',null,'Board appearance'),
     node('p',null,'Realistic uses green mask, copper, gray paste and an FR-4-style laminate preview. Hide the solder mask or lower its opacity to inspect the copper underneath. Hide paste to inspect the pads it covers. All overlays both sides. A closed board profile is needed to shade the full laminate area.'),
     node('h3',null,'Selection'),node('p',null,'Use the arrow beside the selection button to choose Feature, Net or Component. Click a footprint or connection to inspect it. In Selection, follow a net or component name to switch modes, or use the target button to zoom to a pin.'),
-    node('p',null,'Press N and click a named net, or search Tools → Nets. In Selection, choose Overview for connections, Impedance for trace colours and path measurements, or Skew to compare channels.'),
+    node('p',null,'Press N and click a named net, or search Tools → Nets. In Selection, choose Overview for connections, Impedance for trace colours and path measurements, Skew to compare channels or Power to model DC sources and loads.'),
     folder,demoButton,node('h3',null,'Keyboard shortcuts'),...keyboard,
     node('h3',null,'Inspection tools'),node('p',null,'Open Tools to find components and nets, inspect drills, check manufacturing limits, cut a cross-section or compare two board revisions. Press M to measure. Hold Alt for a free point. Escape cancels the current pick or clears a highlight. Export saves a PNG locally.')
   ]);
@@ -746,7 +749,7 @@ const run={
   'board-tab':()=>switchTab('board'),
   'stackup-tab':()=>switchTab('stackup'),
   'selection-tab':tools.showSelection,
-  fit:()=>{viewer.fit();refreshStatus();},
+  fit:()=>{wheel.reset();viewer.fit();refreshStatus();},
   grid:()=>{state.grid=!state.grid;refreshTool();viewer.schedule();},
   'zoom-in':()=>{viewer.zoom(1.28);refreshStatus();},'zoom-out':()=>{viewer.zoom(1/1.28);refreshStatus();},
   metric:()=>setUnits('mm'),imperial:()=>setUnits('in'),
@@ -818,7 +821,16 @@ const tooltip=boardTooltip(canvas,p=>{
 const pointOnCanvas=event=>{const r=canvas.getBoundingClientRect();return [event.clientX-r.left,event.clientY-r.top];};
 const midpoint=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
 const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-canvas.addEventListener('wheel',e=>{e.preventDefault();viewer.zoom(Math.exp(-Math.max(-90,Math.min(90,e.deltaY))*.005),...pointOnCanvas(e));refreshStatus();},{passive:false});
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const native=!!(window.bareboardWheel||window.chrome?.webview);
+  const delta=wheel.delta(e,native);
+  if(!delta) return;
+  viewer.zoom(Math.exp(-delta*.005),...pointOnCanvas(e));
+  refreshStatus();
+},{passive:false});
+canvas.addEventListener('pointerleave',wheel.reset);
+window.addEventListener('blur',wheel.reset);
 canvas.addEventListener('pointerdown',e=>{
   if(e.button>2)return;
   e.preventDefault();

@@ -1,4 +1,4 @@
-import {featureBounds, localPoint, region} from './model.js';
+import {boardBounds, featureBounds, localPoint, overlaps, region} from './model.js';
 
 export const materialSwatches={
   Laminate:'#98683e', Copper:'#e2a467', 'Solder mask':'#086448', Paste:'#a8adb1',
@@ -104,6 +104,12 @@ export function profileRegion(layers) {
       if(end===start&&contour.length>2) closed.push(contour);
     }
     if(closed.length) {
+      // An IPC drawing named BOARD_OUTLINE may have an open perimeter
+      // and a closed title block entirely outside the drilled board.
+      if(layer.format==='IPC-2581'&&layer.assignmentSource==='Layer name'&&openEnds.length) {
+        const drills=layers.filter(l=>l.kind==='Drill'&&l.features.length);
+        if(drills.length&&!overlaps(featureBounds(region(closed)),boardBounds(drills))) continue;
+      }
       // Mechanical artwork can also contain closed lettering. Discard small, detached contours
       // only when the layer contains a dominant perimeter and an open stroke was discarded.
       if(layer.format==='Gerber'&&openEnds.length) {

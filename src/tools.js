@@ -109,7 +109,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   }
   function run(task,params,done,source='analysis-source') {
     cancel();
-    const tracing=task==='connectivity',signal=task==='signal',reuse=tracing?tracer:signal&&signalWorker;
+    const tracing=task==='connectivity',signal=task==='signal'||task==='power',reuse=tracing?tracer:signal&&signalWorker;
     (state.tab==='selection'?document.getElementById('selection-pane'):content).prepend(status);
     // The shared net tabs stay available while a signal calculation runs.
     busyPanel=signal?document.querySelector('#selection-details .signal-panel'):body;
@@ -139,6 +139,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
       if(signal&&!reuse) {
         prepareNets();
         request.netPairs=state.step.netPairs;
+        request.copperCount=state.step.stackup?.copperCount;
         request.profile=viewer.profile;
         request.layers=state.layers.filter(electricalLayer);
       }

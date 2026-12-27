@@ -14,8 +14,10 @@ function referenceLabel(refs,stack) {
   const {above,below,status}=refs;
   if(status==='missing') return 'No reliable reference';
   const names=[above!=null&&'↑ '+stack[above].name,below!=null&&'↓ '+stack[below].name];
-  const kind=status==='one-sided'?'One-sided':status==='farther'?'Farther reference':'Reference';
-  return [kind,...names].filter(Boolean).join(' · ');
+  const kind=status==='one-sided'?'One-sided':status==='farther'?'Farther reference':'';
+  const text=[refs.partial?'Partial reference':!kind&&'Reference',kind,...names].filter(Boolean).join(' · ');
+  if(!refs.mate||above===refs.mate.above&&below===refs.mate.below) return text;
+  return text+' / Mate · '+referenceLabel(refs.mate,stack);
 }
 
 function sectionInfo(s,diff,stack) {
@@ -36,8 +38,10 @@ function sectionInfo(s,diff,stack) {
     const {gap,differential,even,odd,coupling}=s.pair;
     datum('Pair gap',mm(gap));
     if(!diff) datum('Differential',ohms(differential)+(s.pairRefs?.status==='missing'?' nominal':''));
-    datum('Odd / even mode',ohms(odd.z)+' / '+ohms(even.z));
-    datum('Capacitive coupling',(100*coupling).toFixed(1)+'%');
+    if(s.pair.uncoupled) datum('Uncoupled sum',ohms(s.z)+' + '+ohms(s.pair.mateZ));
+    if(Math.abs(s.w-s.mateRun.w)>1e-6) datum('Mate width',mm(s.mateRun.w));
+    if(odd) datum('Odd / even mode',ohms(odd.z)+' / '+ohms(even.z));
+    if(coupling!=null) datum('Capacitive coupling',(100*coupling).toFixed(1)+'%');
   }
   return grid;
 }
@@ -135,7 +139,10 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
   const path=pathCount===sections.length?sections:sections.slice(0,pathCount);
   const partial=pathCount>0&&pathCount<sections.length;
   let pinned=-1,active=-1;
-  const map=impedanceMap(sections,settings,redraw);
+  const map=impedanceMap(sections,settings,redraw,out.matePath);
+  const modelLabel=s=>!map.diff||!s.w?'':!s.pair?'Unsupported geometry':
+    s.pair.uncoupled?'Uncoupled estimate':s.pair.asymmetric?'Unequal widths':'';
+  const flagged=sections.filter(s=>map.partial(s)||map.isolated(s));
   const reading=s=>s.w?ohms(map.value(s))+(map.refs(s)?.status==='missing'&&Number.isFinite(map.value(s))?' nominal':''):'Via';
   const colours=new Map(),branches=new Map(),annotate=pathCount?endpoints(path,ends.names):null;
   let picking=false,start,hover;
@@ -157,7 +164,11 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
     }
     ctx.restore();
   }
-  if(map.diff&&out.matePath) branches.set(map.color({}),out.matePath.map(ink));
+  if(map.diff) {
+    // Draw grey underneath solved runs, including short spans at bends.
+    branches.set(map.color({}),out.matePath.map(ink));
+    colours.set(map.color({}),[]);
+  }
   for(const [i,s] of sections.entries()) {
     const groups=partial&&i>=pathCount?branches:colours;
     const color=map.color(s);
@@ -171,11 +182,32 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
     if(map.diff&&s.mateRun) fs.push(ink(s.mateRun));
     return fs;
   }
+  // Keep the impedance colour visible underneath independent indicators.
+  function indicators(v) {
+    const ctx=overlayContext(v);
+    ctx.globalAlpha=active>=0 ? .5 : 1;
+    for(const s of flagged) for(const run of map.diff?[s,s.mateRun]:[s]) {
+      const a=v.screen(...run.a),b=v.screen(...run.b);
+      const size=Math.max(1.4,Math.min(3,run.w*v.view.s*.22));
+      ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);
+      if(map.partial(s)) {
+        ctx.strokeStyle='#322438';ctx.lineWidth=size;
+        ctx.lineCap='butt';ctx.setLineDash([5,4]);ctx.stroke();
+      }
+      if(map.isolated(s)) {
+        ctx.setLineDash([.01,8.99]);ctx.lineCap='round';
+        ctx.lineWidth=size+1.5;ctx.strokeStyle='#322438';ctx.stroke();
+        ctx.lineWidth=size;ctx.strokeStyle='#fff';ctx.stroke();
+      }
+    }
+    ctx.restore();
+    annotate?.(v);
+  }
   function paint(i) {
     const groups=Array.from(branches,([c,fs])=>[c,fs,i>=0 ? .3 : partial&&!picking ? .58 : 1]);
-    for(const [c,fs] of colours) groups.push([c,fs,i>=0 ? .48 : 1]);
+    for(const [c,fs] of colours) if(fs.length) groups.push([c,fs,i>=0 ? .48 : 1]);
     if(i>=0) groups.push(['#fff',marks(i)]);
-    highlight(groups,netDim,null,null,picking?markers:annotate);
+    highlight(groups,netDim,null,null,picking?markers:flagged.length?indicators:annotate);
   }
   const picker=routePicker(out,viewer,settings,map);
   const readout=element('div','signal-readout');
@@ -188,6 +220,7 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
     const length=s.length<.001?+(s.length*1000).toFixed(2)+' µm':mm(s.length);
     readout.replaceChildren(head,note(length+(s.w?' · '+Number((s.w*1000).toFixed(2))+' µm wide':' vertical')+
       (partial?(i<pathCount?' · On path':' · Off path'):'')));
+    if(modelLabel(s)) readout.append(note(modelLabel(s)));
     if(map.refs(s)) readout.append(note(referenceLabel(map.refs(s),stack)));
     if(s.method==='formula') readout.append(element('span','signal-fallback','Formula fallback · '+s.fallbackReason));
     if(pinned>=0) readout.append(sectionInfo(s,map.diff,stack));
@@ -247,7 +280,7 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
       const net=hit?.info?.net;
       if(net&&net!==settings.name&&!(map.diff&&net===out.mate)) return;
       const value=reading(s)+(map.diff&&s.pair?' differential':'');
-      return {title:net||settings.name,detail:[value,label(stack,s),referenceLabel(map.refs(s),stack),s.method==='formula'?'Formula fallback':''].filter(Boolean).join(' · ')};
+      return {title:net||settings.name,detail:[value,label(stack,s),modelLabel(s),referenceLabel(map.refs(s),stack),s.method==='formula'?'Formula fallback':''].filter(Boolean).join(' · ')};
     },
     pick(hit,p) {
       const point=picker.point(p,hit);

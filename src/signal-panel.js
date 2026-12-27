@@ -107,11 +107,11 @@ function assumptions(stack,step,out,page) {
   if(step.stackup?.rows?.some(r=>r.kind==='Coverlay'))
     details.append(note('Coverlay and dielectric plies between foils share one equivalent gap and Dk. Local changes between rigid and flex areas are not modelled.'));
   if(stack.some(l=>l.cover===0)) details.append(note('Zero or missing solder mask thickness is modelled as bare copper.'));
-  details.append(note('References use the nearest broad copper covering the trace or pair plus one dielectric gap on each side. Ground connectivity is unverified. Where none qualifies, timing and nominal values assume solid adjacent planes.'));
+  details.append(note('References use the nearest broad copper covering the trace or pair. Dashes indicate a clearance within one dielectric gap of the edge. Partial references are modelled as solid and included in the range. Ground connectivity is unverified. Where none qualifies, timing and nominal values assume solid adjacent planes.'));
   details.append(note('The 2D field solver treats local references as solid. One-sided inner traces retain dielectric on the open side. Delay uses isolated traces. Pads and via impedance are excluded.'));
   if(fallback.length) details.append(note('Sections marked “Formula fallback” use centred stripline for two references and bare microstrip for one. They omit coupling.'));
   if(out.assumed) el.append(note('Unspecified drill spans assumed through.'));
-  if(out.mate) details.append(note('Differential impedance requires equal-width parallel traces on the same layer within 1 mm.'));
+  if(out.mate) details.append(note('Parallel runs on the same layer use odd and even modes for equal widths or a two-conductor field solve for unequal widths. At gaps of at least five times the reference distance on both legs, dots mark the sum of isolated impedances. Grey marks unsupported geometry and vias.'));
   if(out.net) details.append(note('Entire net · '+mm(out.net.planar)+' planar + '+mm(out.net.vertical)+' vertical.'));
   el.append(details);
   return el;

@@ -155,6 +155,8 @@ export function parseGerber(source,name,jobAttributes={}) {
     if (attributes.N) item.net=attributes.N[0];
     if (attributes.C) item.component=attributes.C[0];
     if (attributes.P) { item.component=attributes.P[0]; item.pin=attributes.P[1]; }
+    if (attributes.P?.[2]) item.pinName=attributes.P[2];
+    if (attributes.CMPN?.[0]||attributes.CVal?.[0]) item.part=attributes.CMPN?.[0]||attributes.CVal[0];
     (blocks.at(-1)?.features || repeat?.features || features).push(item);
   }
   function endRepeat() {

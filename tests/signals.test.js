@@ -297,3 +297,27 @@ test('bundled analysis worker reuses the indexed board and handles names inherit
   assert.equal(reply.result.group[1].length,12);
   assert.deepEqual(Array.from(reply.result.group[1].path,p=>p[0]),[0,12]);
 });
+
+test('a nearer turn blocks a distant parallel coincidence and tied branches stay unsupported',()=>{
+  const a=line([0,0],[10,0]),b=line([0,3],[10,3],'CLK_N1');
+  const closer=line([5,.3],[5,1],'CLK_N1');
+  const tied=line([0,-3],[10,-3],'CLK_N1');
+  for(const third of [closer,tied]) {
+    const out=query([copper([a,b,third]),plane()]);
+    assert.equal(out.mate,'CLK_N1');
+    assert.ok(out.sections.every(s=>!s.pair));
+    assert.equal(out.matePath.length,2);
+  }
+});
+
+test('endpoint picks and reference splits cannot change a pair match across a fan-out',()=>{
+  const a=line([0,0],[10,0]),b=line([0,3],[10,3],'CLK_N1');
+  const turn=line([1,.3],[1,1],'CLK_N1');
+  const layers=[copper([a,b,turn]),plane()];
+  const selected=query(layers,{paths:{CLK_P1:[{i:0,p:[2,0]},{i:0,p:[0,0]}]}});
+  const reverse=query(layers,{name:'CLK_N1'});
+  const matched=out=>out.sections.reduce((sum,s)=>sum+(s.pair?s.length:0),0);
+  close(matched(selected),matched(reverse));
+  close(matched(selected),10);
+  close(selected.planar,2);
+});

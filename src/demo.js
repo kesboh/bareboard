@@ -50,7 +50,7 @@ function header(x,y,cols,rows,ref,dir=1) {
     tracks.push(flash(px,py,ap,{net,component:ref,pin:String(n)}));
     back.push(flash(px,py,ap,{net,component:ref,pin:String(n)}));
     holes.push(flash(px,py,circle(1),{net,tool:'T04',component:ref,pin:String(n),plating:'Plated'}));
-    if(rows===2 && cols>=8 && j===0 && i%2===0) text(px-.55,y+3.05,String(n).padStart(2,'0'),.59);
+    if(rows===2 && cols>=8 && j===0 && i%2===0 && (py<40||px<27||px>53)) text(px-.55,y+3.05,String(n).padStart(2,'0'),.59);
   }
 }
 header(13.5,43.1,19,2,'J1');
@@ -136,6 +136,14 @@ for(let i=0;i<5;i++) {
   const y=12+i*1.38;
   back.push(line([[7.8,y],[14.1,y],[18+i*.68,y+3.3],[48-i*.9,y+3.3],[56.9,y+1],[65.5,y+1]],.19,{net:'GND'}));
 }
+// A small DC example with two supply pins and parallel copper on both faces.
+const supply='+5V';
+tracks.push({...pad(32,46.3,1.3,1.6,supply,'VR1','3'),part:'5V LDO',pinName:'VOUT'},
+  pad(48,46.3,1,1.4,supply,'U4','1'),pad(49.8,46.3,1,1.4,supply,'U4','2'));
+route([[32,46.3],[49.8,46.3]],supply,.32);
+for(const x of [34,46]) via(x,46.3,supply);
+back.push(region([box(33.5,45.65,13,1.3)],{net:supply}));
+text(28.3,46,'VR1',.72);text(51,46,'U4',.72);
 for(const f of tracks) {
   if(f.type!=='flash'||!f.component&&!mounts.some(([x,y])=>x===f.x&&y===f.y)) continue;
   const {x,y,angle,ap,net,component,pin}=f;
@@ -155,7 +163,7 @@ export const demo={
     sheet('Bottom Solder Mask','Solder mask','Bottom',bottomMask,'Gerber',{source:'atlas-B_Mask.gbr'}),
     sheet('Top Solder Paste','Paste','Top',paste,'Gerber',{source:'atlas-F_Paste.gbr'}),
     sheet('Top Silkscreen','Silkscreen','Top',silk,'Gerber',{source:'atlas-F_Silkscreen.gbr'}),
-    sheet('Drill Holes','Drill','',holes,'Excellon',{source:'atlas-PTH.drl'}),
+    sheet('Drill Holes','Drill','',holes,'Excellon',{source:'atlas-PTH.drl',span:'Through'}),
     sheet('Board Outline','Outline','',[line(edge,.095)],'Gerber',{source:'atlas-Edge_Cuts.gbr'}),
   ]}]
 };

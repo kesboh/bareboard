@@ -1,3 +1,4 @@
+import {powerIndex} from './power.js';
 import {signalIndex} from './signals.js';
 import {connectivityIndex,checkBoard,section,comparePlots} from './analysis.js';
 import {Artwork} from './artwork.js';
@@ -60,9 +61,17 @@ function measurable(r) {
   return placedItem(asRegion(shapePaths(r)),{});
 }
 globalThis.ClipperLib.Error=message=>{throw Error(message);};
-let connectivity,signals;
+// The inspector sends board geometry only with its first worker request.
+// Either analysis can be the first one opened.
+let connectivity,signals,pdn,board;
+function power(data,progress) {
+  try {
+    pdn??=powerIndex(board??=data,progress);
+    return pdn(data.query);
+  } catch(error) {return {error:error.message};}
+}
 function signal(data,progress) {
-  signals??=signalIndex(data,progress);
+  signals??=signalIndex(board??=data,progress);
   return signals(data.query);
 }
 function trace(data,progress) {
@@ -82,12 +91,13 @@ self.onmessage=({data})=>{
     return;
   }
   try {
-    const run={signal,connectivity:trace,checks:checkBoard,section,geometry:comparePlots,raster,
+    const run={signal,power,connectivity:trace,checks:checkBoard,section,geometry:comparePlots,raster,
       minimum:({first,second})=>minimumPair(measurable(first),measurable(second))};
     const result=run[data.task](data,progress=>self.postMessage({progress}));
     if(data.a?.kind==='Drill'&&data.b?.kind==='Drill') {
       result.drills=drillChanges([data.a],[data.b],data.shift);
     }
-    self.postMessage({result},result?.bitmaps||[]);
+    const transfer=result?.field?[result.field.buffer,...(result.temperatures?[result.temperatures.buffer]:[])]:result?.bitmaps||[];
+    self.postMessage({result},transfer);
   } catch(error) {self.postMessage({error:error.message||String(error)});}
 };

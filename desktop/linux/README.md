@@ -1,6 +1,6 @@
 # Bareboard for Linux — building and testing
 
-To install the released app, download the [Bareboard 1.0 Flatpak and checksum](https://github.com/kesboh/bareboard/releases/tag/v1.0) and follow the [installation guide](../flatpak/README.md#install-a-github-release).
+To install the released app, download the [Bareboard 1.1 Flatpak and checksum](https://github.com/kesboh/bareboard/releases/tag/v1.1) and follow the [installation guide](../flatpak/README.md#install-a-github-release).
 
 ## Build the native app
 

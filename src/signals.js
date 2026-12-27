@@ -2,7 +2,7 @@ import {referenceLookup,referenceCandidate} from './signal-reference.js';
 import {items} from './inspection.js';
 import {contours,segments,distance} from './measure.js';
 import {materialInverted} from './materials.js';
-import {fieldSolver,pairedSections} from './signal-field.js';
+import {fieldSolver,pairMatcher,pairedSections} from './signal-field.js';
 import {signalLayers} from './signal-stack.js';
 import {pairIndex} from './signal-pairs.js';
 import {position,endpointId,pathGraph,measureSections,dimensions,pathTiming} from './signal-path.js';
@@ -28,9 +28,10 @@ export function signalIndex({layers,netPairs,profile},progress=()=>{}) {
       if(f.type!=='stroke'||f.ap||f.approximateWidth||!(f.w>0)||!name) continue;
       const w=f.w*r.scale,h=w/2;
       for(const [a,b] of segments(contours(r,.002).paths)) {
-        if(distance(a,b)<.000005) continue;
+        const length=distance(a,b);
+        if(length<.000005) continue;
         const bounds=[Math.min(a[0],b[0])-h,Math.min(a[1],b[1])-h,Math.max(a[0],b[0])+h,Math.max(a[1],b[1])+h];
-        net(name).segments.push({a,b,w,i,bounds});
+        net(name).segments.push({a,b,w,i,bounds,length});
       }
     }
   }
@@ -75,26 +76,35 @@ export function signalIndex({layers,netPairs,profile},progress=()=>{}) {
     }
     const ids=pair(name)?.map(endpointId);
     const chosen=selected.route(ids);
-    // Solve in board order so changing endpoints cannot change which cross-
-    // sections reach the solver budget. Orient path edges from start to end.
-    const spans=selected.spans.slice();
-    for(const s of chosen.path||[]) spans[s.edge]=s;
     const split=references(stack);
-    const measured=spans.map(s=>measureSections(split(s,name,mate),stack,solve));
-    const path=chosen.path?.flatMap(s=>measured[s.edge]);
+    // Reserve modes in board order, even for branches outside the chosen
+    // route. Each channel has its own budget but shares the geometry cache.
+    function measure(net,route,n,other,field) {
+      const spans=net.spans.slice();
+      for(const s of route.path||[]) spans[s.edge]=s;
+      const measured=spans.map(s=>measureSections(split(s,n,other),stack,field));
+      return {measured,path:route.path?.flatMap(s=>measured[s.edge])};
+    }
+    const {measured,path}=measure(selected,chosen,name,mate,solve);
     const timing=path?pathTiming(path):{delay:null};
     const out={ends:selected.ends,ids,assumed:selected.assumed,stats,mate:mate??null,pairSource:source,group:[],
       net:dimensions(measured.flat()),pathError:chosen.error,pathCount:0,...timing};
     // Only paired impedance needs a neighbourhood search. Index the inferred
     // mate on demand, and leave unrelated nets out of the WebAssembly batches.
-    function inspect(s) {
+    let match;
+    function inspect(s,origin) {
       if(!partner?.segments.length||!s.w||s.method!=='field') return [s];
-      partner.scan??=parallelRuns(partner.segments);
-      return pairedSections(s,partner.scan(s,1),stack,solve,p=>split(p,name,mate));
+      if(!match) {
+        const own=nets.get(name);
+        partner.scan??=parallelRuns(partner.segments);
+        own.scan??=parallelRuns(own.segments);
+        match=pairMatcher(stack,partner.scan,own.scan);
+      }
+      return pairedSections(s,match(s,origin),stack,solve,p=>split(p,name,mate));
     }
     // Keep the selected path first, including any pair splits, so the
     // board overlay can dim the remaining branches.
-    const parts=measured.map(row=>row.flatMap(inspect)),sections=[];
+    const parts=measured.map((row,i)=>row.flatMap(s=>inspect(s,selected.origins[i]))),sections=[];
     for(const s of chosen.path||[]) {
       for(const piece of parts[s.edge]) sections.push(piece);
       parts[s.edge]=null;
@@ -102,16 +112,17 @@ export function signalIndex({layers,netPairs,profile},progress=()=>{}) {
     out.pathCount=sections.length;
     for(const pieces of parts) if(pieces) for(const piece of pieces) sections.push(piece);
     // Include unmatched bends and branches of the mate in grey.
-    if(mate&&sections.some(s=>s.pair)) out.matePath=graph(mate,pair(mate)).spans;
+    if(partner?.segments.length) out.matePath=graph(mate,pair(mate)).spans;
     out.sections=sections;
     // Return only centrelines for the skew overlay. Bound the preview cost
     // independently of the length of the paths used for timing.
     let points=0;
     for(const n of group) {
-      const r=n===name?chosen:graph(n,pair(n))?.route(pair(n)?.map(endpointId))??{error:'No path'};
+      const net=n===name?selected:graph(n,pair(n));
+      const r=n===name?chosen:net?.route(pair(n)?.map(endpointId))??{error:'No path'};
       if(r.error) {out.group.push({name:n,error:r.error});continue;}
       const other=resolve(n,partners)?.mate;
-      const channel=n===name?path:measureSections(r.path.flatMap(s=>split(s,n,other)),stack,solve);
+      const channel=n===name?path:measure(net,r,n,other,calculate(stats).solve).path;
       const {length,delay,vias}=n===name?timing:pathTiming(channel);
       const item={name:n,length,delay,vias,fallback:channel.some(s=>s.method==='formula')};
       item.nominal=channel.some(s=>s.refs?.status==='missing');

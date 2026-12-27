@@ -77,8 +77,8 @@
   if(document.querySelector('.signal-panel option[value="formula"]')) throw Error('Unexpected solver selector');
   if(document.querySelector('.signal-fallback')||!document.querySelector('.signal-assumptions details').textContent.includes('2D field solver'))
     throw Error('Expected field solver on the demo route');
-  if([...document.querySelectorAll('.signal-tab')].map(b=>b.textContent).join(',')!=='Overview,Impedance,Skew')
-    throw Error('Expected three net tabs');
+  if([...document.querySelectorAll('.signal-tab')].map(b=>b.textContent).join(',')!=='Overview,Impedance,Skew,Power')
+    throw Error('Expected four net tabs');
   click('Skew');
   if(document.querySelector('.signal-scale')||!document.querySelector('.signal-channel .signal-delta')) throw Error('Missing timing comparison');
   click('Edit group');
@@ -164,5 +164,104 @@
     throw Error('Clearing a path did not restore the whole net');
   document.querySelector('[data-action="tools-tab"]').click();
   if(document.querySelector('.signal-panel')) throw Error('Signal overlay still active');
-  return {before,after,impedance,net};
+  click('Nets');
+  const rail=await wait('#tools-pane input[type=search]');
+  rail.value='+5V';rail.dispatchEvent(new Event('input'));
+  rail.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
+  click('Power');
+  if(document.querySelector('.power-entry input')?.valueAsNumber!==5) throw Error('Missing inferred 5 V output');
+  // A draft load can span several pads. No solve or overlay until commit.
+  click('Pick pads');
+  const pads=()=>[...document.querySelectorAll('.power-pad')];
+  const pin=n=>pads().find(b=>b.querySelector('strong').textContent===n);
+  const selectedPins=()=>pads().filter(b=>b.getAttribute('aria-pressed')==='true');
+  const share=()=>document.querySelector('.signal-nav .power-detail')?.textContent;
+  pin('U4.1').click();
+  if(!share()?.includes('1 pin')||document.querySelector('.signal-panel[inert],.power-summary'))
+    throw Error('First pin should stay in the load picker');
+  pin('U4.2').click();
+  const total=document.querySelector('.signal-nav input[type=number]');
+  total.value='250';total.dispatchEvent(new Event('input'));
+  if(share()!=='2 pins · 125 mA each') throw Error('Expected one shared current');
+  const pinGroups=()=>[...document.querySelectorAll('.power-group')];
+  if(pinGroups().length!==1||pinGroups()[0].querySelector('strong').textContent!=='U4'||
+     !pinGroups()[0].textContent.includes('Pins 1, 2')) throw Error('Missing U4 pin group');
+  const other=pads().find(b=>b.getAttribute('aria-pressed')==='false');
+  other.click();
+  const split=document.querySelector('.signal-nav .tools-check input');
+  if(pinGroups().length!==2||!split.checked||!pinGroups()[1].textContent.includes('Other pads'))
+    throw Error('Unidentified pads should have a separate group');
+  split.click();
+  if(document.querySelector('.signal-nav .primary').textContent!=='Add load') throw Error('Cannot keep a shared load');
+  other.click();
+  click('Show selected');
+  if(pads().length!==2) throw Error('Selected pins are missing');
+  pin('U4.1').click();
+  if(pads().length!==1) throw Error('Failed to deselect a load pin');
+  click('Add load');
+  await wait('.power-summary');
+  click('Edit pins');
+  if(selectedPins().length!==1||!share().includes('250 mA')) throw Error('Lost draft current or contacts');
+  pin('U4.1').click();
+  click('Apply');
+  await wait('.power-summary');
+  const savedLoad=document.querySelectorAll('.power-entry')[1];
+  if(!savedLoad.textContent.includes('125 mA')||!savedLoad.querySelector('button').textContent.startsWith('U4'))
+    throw Error('Failed to recalculate and label shared load');
+  click('Edit pins');
+  click('Clear');
+  click('Cancel');
+  if(!document.querySelector('.power-summary')||!document.querySelector('.signal-panel').textContent.includes('125 mA'))
+    throw Error('Cancelled load edits lost the previous results');
+  document.querySelectorAll('.power-entry')[1].querySelector('.button:last-child').click();
+  click('Component');
+  const consumer=await wait('.signal-panel .tool-result');
+  if(!consumer.textContent.includes('U4')) throw Error('Missing load pins');
+  consumer.click();
+  const power=(await wait('.power-summary')).textContent;
+  if(!power.includes('mV')||!power.includes('mW')||!document.querySelector('.signal-panel').textContent.includes('50 mA'))
+    throw Error('Missing power results or pin sharing');
+  const setSupply=async value=>{
+    const input=document.querySelector('.power-entry input');
+    input.value=value;input.dispatchEvent(new Event('change'));
+    if((await wait('.power-summary')).textContent!==power||input.valueAsNumber!==value)
+      throw Error('Polarity change affected losses or drop');
+  };
+  await setSupply(-5);
+  const [supply,consumerVoltage]=document.querySelectorAll('.power-entry .power-detail');
+  if(!supply.textContent.includes('-100 mA')||!consumerVoltage.textContent.includes('Worst -4.99')||
+    !document.querySelector('.signal-scale').textContent.includes('Supply · -5.00000 V to -4.99'))
+    throw Error('Negative rail polarity or voltage range is incorrect');
+  await setSupply(5);
+  const powerChoice=(index,value)=>{
+    const control=()=>document.querySelectorAll('.signal-scale select')[index];
+    const select=control();
+    select.value=value;select.dispatchEvent(new Event('change'));
+    if(control().value!==value) throw Error('Missing power option '+value);
+  };
+  for(const mode of ['flow','density','loss','none','drop']) {
+    powerChoice(0,mode);
+    if(!!document.querySelector('.power-bar')!==(mode!=='none')||document.querySelector('.power-summary')?.textContent!==power)
+      throw Error('Overlay visibility or results changed unexpectedly for '+mode);
+  }
+  powerChoice(1,'0');
+  powerChoice(1,'-1');
+  const thermal=()=>document.querySelector('.signal-panel .tools-check input').click();
+  thermal();
+  if(!(await wait('.power-summary')).textContent.includes('Est. peak')) throw Error('Missing temperature estimate');
+  powerChoice(0,'heat');
+  if(!document.querySelector('.signal-scale').textContent.includes('°C')) throw Error('Missing temperature legend');
+  thermal();
+  if((await wait('.power-summary')).textContent!==power||document.querySelector('.signal-scale select').value!=='drop')
+    throw Error('Turning off thermal analysis did not restore voltage drop');
+  click('Impedance');
+  await wait('.signal-metrics');
+  click('Power');
+  if((await wait('.power-summary')).textContent!==power||boardRect()!==initialRect)
+    throw Error('Power settings or camera lost on tab change');
+  // The desktop parity probe resumes in the Impedance inspector.
+  click('Impedance');
+  await wait('.signal-metrics');
+  document.querySelector('[data-action="tools-tab"]').click();
+  return {before,after,impedance,net,power};
 })()

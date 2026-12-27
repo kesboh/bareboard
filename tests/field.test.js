@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import Clip from 'clipper-lib';
 import {parseODB} from '../src/odb.js';
 import {signalStack,usedStackInputs} from '../src/signal-stack.js';
-import {impedanceScale,impedanceRange} from '../src/signal-map.js';
+import {impedanceMap,impedanceScale,impedanceRange} from '../src/signal-map.js';
 import {sheet,stroke} from '../src/model.js';
 
 globalThis.ClipperLib=Clip;
@@ -154,10 +154,10 @@ test('odd and even modes split only the matched run and preserve route length an
 
 test('only sections beyond the solver budget use formulas, including on repeat requests',()=>{
   const tracks=Array.from({length:97},(_,i)=>stroke([[i,0],[i+1,0]],.1+i*.001,{net:'TX'}));
-  tracks.push(stroke([[0,1],[1,1]],.1,{net:'RX'}));
+  tracks.push(stroke([[0,1],[1,1]],.25,{net:'RX'}));
   const board=[copper('top','Top',tracks),layers[1]];
   const run=signalIndex({layers:board}),query={name:'TX',stack:signalStack(board),group:['TX','RX']};
-  for(const solves of [96,0]) {
+  for(const solves of [97,0]) {
     const out=run(query);
     assert.equal(out.stats.solves,solves);
     assert.equal(out.sections.filter(s=>s.method==='field'&&!s.fallbackReason).length,96);
@@ -166,6 +166,9 @@ test('only sections beyond the solver budget use formulas, including on repeat r
     assert.equal(last.fallbackReason,'Cross-section limit reached');
     assert.ok(last.z>0&&last.delay>0);
     assert.deepEqual(out.group.map(g=>g.fallback),[true,false]);
+    const reversed=run({...query,name:'RX',group:['RX','TX']});
+    assert.equal(out.group[1].delay,reversed.delay);
+    assert.equal(reversed.group[1].delay,out.delay);
   }
 });
 
@@ -202,4 +205,42 @@ test('bundled worker without WebAssembly reports formula fallback',async()=>{
   assert.equal(reply.result.group[0].fallback,true);
   assert.equal(reply.result.sections[0].method,'formula');
   assert.ok(reply.result.sections[0].z>0);
+});
+
+test('two-conductor matrix agrees with mirror symmetry and converges to isolated traces',()=>{
+  const {solve}=fieldSolver()();
+  for(const stack of [[{gap:.2,dk:4,thickness:.018,cover:.01,maskDk:3.6},{}],
+      [{gap:.18,dk:3.8},{gap:.2,dk:4.2,thickness:.035},{}]]) {
+    const i=stack.length-2;
+    const mirror=solve(stack,i,.25,.15);
+    const matrix=solve(stack,i,.25,.15,null,.250002);
+    close(matrix.differential,mirror.differential,.001);
+    close(matrix.coupling,mirror.coupling,.00001);
+    const isolated=solve(stack,i,.15).z+solve(stack,i,.3).z;
+    const near=solve(stack,i,.15,.08,null,.3),far=solve(stack,i,.15,.9,null,.3);
+    assert.ok(near.differential<far.differential&&near.coupling>far.coupling);
+    close(far.differential/isolated,1,.05);
+    assert.equal(near,solve(stack,i,.3,.08,null,.15));
+  }
+});
+
+test('the legend keeps overlapping partial and isolated estimates in range and excludes missing references',t=>{
+  const saved=globalThis.document;
+  globalThis.document={createElement:()=>({style:{},children:[],setAttribute(){},append(...els){this.children.push(...els);}})};
+  t.after(()=>{if(saved) globalThis.document=saved;else delete globalThis.document;});
+  const sections=[
+    {w:.2,length:2,pair:{differential:114,uncoupled:true},pairRefs:{status:'adjacent',partial:true}},
+    {w:.2,length:1,pair:{differential:97},pairRefs:{status:'adjacent'}},
+    {w:.2,length:3,pair:{differential:180},pairRefs:{status:'missing'}},
+    {w:.2,length:4,z:51}
+  ];
+  const map=impedanceMap(sections,{differential:true},()=>{},[]);
+  const entries=map.el.children.filter(e=>e.className==='signal-reference');
+  assert.equal(map.el.children.find(e=>e.className==='signal-range').textContent,'97.0–114.0 Ω');
+  assert.deepEqual(entries.map(e=>e.children.slice(1).map(c=>c.textContent)),[
+    ['Partial reference','2.00 mm'],['Uncoupled estimate','2.00 mm'],
+    ['Unsupported geometry','4.00 mm'],['No reference · excluded','3.00 mm']
+  ]);
+  assert.equal(map.color(sections[0]),impedanceScale(true).color(114));
+  assert.notEqual(map.color(sections[2]),map.color(sections[3]));
 });

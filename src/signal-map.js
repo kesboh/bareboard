@@ -1,7 +1,7 @@
 import {element,note,button} from './controls.js';
 
 const palette=['#659dff','#5ad7ff','#70e7af','#ffc86a','#ff826c'];
-const neutral='#a7a7b6',unsupported='#ed94ff';
+const neutral='#a7a7b6',missingColor='#ed94ff';
 export const ohms=z=>Number.isFinite(z)?z.toFixed(1)+' Ω':'—';
 
 // Keep the same colours for the same impedance when switching nets.
@@ -27,17 +27,19 @@ export function impedanceRange(sections,value) {
 }
 
 // Changing the impedance display never starts another analysis job.
-export function impedanceMap(sections,settings,redraw) {
-  const paired=sections.some(s=>s.pair);
+export function impedanceMap(sections,settings,redraw,matePath) {
+  const paired=!!matePath;
   const diff=paired&&!!settings.differential;
   const scale=impedanceScale(diff);
   const value=s=>diff?s.pair?.differential:s.z;
   const refs=s=>diff?s.pair&&s.pairRefs:s.refs;
   const missing=s=>refs(s)?.status==='missing';
-  const color=s=>missing(s)?unsupported:scale.color(value(s));
+  const partial=s=>refs(s)?.partial;
+  const isolated=s=>diff&&s.pair?.uncoupled;
+  const color=s=>missing(s)?missingColor:scale.color(value(s));
   const range=impedanceRange(sections,s=>missing(s)?undefined:value(s));
   const nominal=!range&&impedanceRange(sections,value);
-  const unsupportedMm=sections.reduce((sum,s)=>sum+(missing(s)?s.length:0),0);
+
   const el=element('div','signal-scale');
   if(paired) {
     const modes=element('div','segmented signal-modes');
@@ -58,14 +60,27 @@ export function impedanceMap(sections,settings,redraw) {
     for(const b of scale.bounds) ticks.append(element('span',null,b));
     el.append(bar,ticks);
   }
-  if(unsupportedMm) {
-    const length=unsupportedMm<.01?'<0.01':unsupportedMm.toFixed(2);
-    const key=element('span','signal-reference','━  '+length+' mm · No reliable reference');
-    key.style.color=unsupported;
-    el.append(key);
-    if(range) el.append(note('Purple sections are excluded.'));
-    else if(nominal) el.append(note('Nominal values assume solid adjacent planes.'));
+  // Conditions can overlap. Count the selected conductor once per key.
+  function key(label,kind,test,ink,show=false) {
+    const mm=sections.reduce((sum,s)=>sum+(s.w&&test(s)?s.length:0),0);
+    if(!show&&!mm) return;
+    const entry=element('div','signal-reference');
+    const sample=element('span',kind?'signal-sample '+kind:'signal-sample');
+    if(ink) sample.style.background=ink;
+    entry.title='Lengths follow the selected net. Partial reference and uncoupled estimates can overlap.';
+    entry.append(sample,element('span',null,label));
+    if(mm) entry.append(element('span',null,(mm<.01?'<0.01':mm.toFixed(2))+' mm'));
+    el.append(entry);
   }
-  if(!range&&!nominal) el.append(note('Impedance needs a trace and at least two copper layers.'));
-  return {el,value,color,diff,refs};
+  key('Partial reference','partial',partial);
+  key('Uncoupled estimate','isolated',isolated);
+  if(diff) {
+    const unmatched=matePath.reduce((sum,s)=>sum+(s.w?Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1]):0),0)
+      -sections.reduce((sum,s)=>sum+(s.pair?s.length:0),0);
+    key('Unsupported geometry','',s=>!s.pair,neutral,unmatched>.001);
+  }
+  key(range?'No reference · excluded':'No reliable reference','',missing,missingColor);
+  if(nominal) el.append(note('Nominal values assume solid adjacent planes.'));
+  if(!range&&!nominal) el.append(note(diff?'No supported parallel sections.':'Impedance needs a trace and at least two copper layers.'));
+  return {el,value,color,diff,refs,partial,isolated};
 }

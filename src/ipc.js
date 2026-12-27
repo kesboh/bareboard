@@ -42,6 +42,31 @@ function parseXML(source) {
   return root.children[0];
 }
 
+// Some negative planes carry explicit copper outlines, with negative artwork
+// only for the pads and isolation strokes. Require the stack definitions to
+// confirm both the clearances and a connection to each named plane region.
+function boundedPlane(step,ref,features) {
+  const outlines=features.filter(f=>f.net&&f.type==='group'&&f.children.every(c=>c.type==='region'));
+  if(!outlines.length||features.some(f=>f.clear!==undefined)) return;
+  const primitive=node=>a(first(node,'UserPrimitiveRef')||first(node,'StandardPrimitiveRef'),'id');
+  const uses=new Map();
+  for(const def of children(step,'PadStackDef')) for(const pad of children(def,'PadstackPadDef')) {
+    if(a(pad,'layerRef')===ref&&primitive(pad)) uses.set(a(def,'name')+'\n'+primitive(pad),a(pad,'padUse'));
+  }
+  const connected=new Set();
+  let clearance=false;
+  for(const entry of children(step,'LayerFeature')) if(a(entry,'layerRef')===ref) {
+    for(const set of children(entry,'Set')) for(const pad of children(set,'Pad')) {
+      const use=uses.get(a(pad,'padstackDefRef')+'\n'+primitive(pad));
+      if(use==='ANTIPAD') clearance=true;
+      if(use==='THERMAL') connected.add(a(set,'net'));
+    }
+  }
+  if(!clearance||!outlines.every(f=>connected.has(f.net))) return;
+  const copper=new Set(outlines);
+  return [...outlines,...features.filter(f=>!copper.has(f)).map(f=>({...f,clear:true}))];
+}
+
 export function parseIPC(source,name) {
   const root=parseXML(source), messages=diagnostics(), warn=messages.warn;
   if (root.type!=='IPC-2581') throw Error('Expected an IPC-2581 document');
@@ -149,13 +174,13 @@ export function parseIPC(source,name) {
       const w=width(node);
       return [stroke([start,end],w||.015,w?options:{...options,approximateWidth:true})];
     }
-    if(t==='Hole') {
+    if(t==='Hole'||t==='LayerHole') {
       const d=scale(node,'diameter');
       const status=a(node,'platingStatus').toUpperCase();
       const plating={PLATED:'Plated',VIA:'Plated',NONPLATED:'Non-plated',NON_PLATED:'Non-plated'}[status]||status;
       return d>0 ? [flash(...pos(node),circle(d),{...options,plating,via:status==='VIA',tool:a(node,'name')})] : [];
     }
-    if(t==='Pad'||t==='Features'||t==='Marking') {
+    if(t==='Pad'||t==='LayerPad'||t==='Features'||t==='Marking') {
       const pin=first(node,'PinRef');
       const info={...options,component:a(pin,'componentRef',options.component),pin:a(pin,'pin')||a(pin,'pinRef')||undefined};
       const fs=node.children.flatMap(e=>convert(e,{},depth+1));
@@ -193,21 +218,32 @@ export function parseIPC(source,name) {
       if(net&&partner) netPairs.push([net,partner]);
     }
     for(const net of children(step,'LogicalNet')) recordPair(net,'name');
-    for(const entry of children(step,'LayerFeature')) {
-      const ref=a(entry,'layerRef'), def=definitions.get(ref);
+    // Some exports place the only named supply pins in step-level stacks.
+    // Keep their transforms, pin references and access layers intact.
+    const artwork=new Map(),stackHoles=[];
+    function append(ref,features) {
+      if(!artwork.has(ref)) artwork.set(ref,[]);
+      for(const f of features) artwork.get(ref).push(f);
+    }
+    for(const entry of children(step,'LayerFeature')) for(const set of children(entry,'Set')) {
+      recordPair(set,'net');
+      append(a(entry,'layerRef'),convert(set));
+    }
+    for(const pad of children(step,'PadStack')) {
+      for(const land of children(pad,'LayerPad')) append(a(land,'layerRef'),convert(land,props(pad)));
+      for(const hole of children(pad,'LayerHole')) stackHoles.push([hole,convert(hole,props(pad))]);
+    }
+    for(const [ref,fs] of artwork) {
+      const def=definitions.get(ref);
       const description=a(def,'layerFunction')+','+a(def,'side');
       const guess=layerType(ref);
       let {kind,side}=layerType(ref,description);
       if(/drill|route|slot/i.test(description)) kind='Drill';
       if(/^rout,/i.test(description)) kind='Drill';
       const declaredKind=kind!=='Other';
-      if(kind==='Other') kind=guess.kind;
+      if(kind==='Other'&&!(guess.kind==='Drill'&&/^DOCUMENT$/i.test(a(def,'layerFunction')))) kind=guess.kind;
       const assignmentSource=declaredKind||kind==='Other'&&def?'IPC-2581 layer definition':kind!=='Other'?'Layer name':'';
       const assignmentSideSource=layerType('',description).side?'IPC-2581 layer definition':'Layer name';
-      const fs=children(entry,'Set').flatMap(e=>{
-        recordPair(e,'net');
-        return convert(e);
-      });
       const spanNode=first(def,'Span'), from=a(spanNode,'fromLayer'),to=a(spanNode,'toLayer');
       let span='';
       if(kind==='Drill'&&from&&to&&top&&bottom) {
@@ -215,8 +251,26 @@ export function parseIPC(source,name) {
         span=hitsTop&&hitsBottom?'Through':hitsTop?'Top':hitsBottom?'Bottom':'Inner';
         if(span!=='Through') side=span;
       }
-      if(fs.length) layers.push(sheet(ref,kind,side||guess.side,fs,'IPC-2581',{negative:/negative/i.test(a(def,'polarity')),from,to,span,
+      const negative=/negative/i.test(a(def,'polarity'));
+      const bounded=negative&&a(def,'layerFunction')==='PLANE'&&boundedPlane(step,ref,fs);
+      if(fs.length) layers.push(sheet(ref,kind,side||guess.side,bounded||fs,'IPC-2581',{negative:negative&&!bounded,from,to,span,
         assignmentSource,assignmentSideSource,assignmentUnassigned:kind==='Other'&&!/^(?:OTHER|DOCUMENT)$/i.test(a(def,'layerFunction'))}));
+    }
+    if(stackHoles.length) {
+      // Drill guides often repeat the same plated barrels.
+      const key=f=>[f.x,f.y,f.ap.w].map(n=>n.toFixed(5)).join('/');
+      const drills=new Set(layers.filter(l=>l.kind==='Drill').flatMap(l=>l.features.filter(f=>f.type==='flash'&&f.ap?.w>0).map(key)));
+      const spans=new Map();
+      for(const [hole,features] of stackHoles) for(const f of features) {
+        if(drills.has(key(f))) continue;
+        const span=first(hole,'Span'),from=a(span,'fromLayer'),to=a(span,'toLayer');
+        const name=['PadStack drills',from,to].filter(Boolean).join(' · ');
+        if(!spans.has(name)) {
+          const layer=sheet(name,'Drill','',[],'IPC-2581',{from,to});
+          layers.push(layer);spans.set(name,layer);
+        }
+        spans.get(name).features.push(f);
+      }
     }
     const profile=first(step,'Profile');
     if(profile) {
@@ -228,7 +282,7 @@ export function parseIPC(source,name) {
       const ref=a(c,'refDes'), side=layerType(a(c,'layerRef'),a(definitions.get(a(c,'layerRef')),'side')).side||'Top';
       const [x,y]=pos(c);
       if(!components.has(side)) components.set(side,[]);
-      components.get(side).push(flash(x,y,circle(.35),{component:ref}),label(x+.3,y,ref,.8,{component:ref}));
+      components.get(side).push(flash(x,y,circle(.35),{component:ref,part:a(c,'part')||a(c,'packageRef')}),label(x+.3,y,ref,.8,{component:ref}));
     }
     for(const [side,fs] of components) layers.push(sheet(side+' components','Components',side,fs,'IPC-2581',{assignmentSource:'IPC-2581 component records'}));
     if(layers.length) {

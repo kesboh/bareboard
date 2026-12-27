@@ -12,7 +12,7 @@ export function usedStackInputs(stack,sections) {
   for(const {i,to,w,method,refs,pairRefs} of sections) {
     if(w) {
       used[i].thickness=true;
-      for(const r of [refs,pairRefs].filter(Boolean)) {
+      for(const r of [refs,pairRefs,pairRefs?.mate].filter(Boolean)) {
         if(r.status==='missing') {gap(i-1);gap(i);continue;}
         const above=r.above??0,below=r.below??stack.length-1;
         for(let j=above;j<below;j++) gap(j);

@@ -4,16 +4,16 @@ Bareboard is an offline PCB manufacturing file viewer for **Windows and Linux**.
 
 You can also [open the standalone HTML viewer](#use-bareboard-in-a-browser) in a browser without installing the desktop app.
 
-**1.1 development build** · Open the [standalone viewer](dist/index.html) from this branch or rebuild the desktop app to try [Signal integrity](#signal-integrity). The packaged downloads below are the 1.0 release.
+**New in 1.1** · Select a net to inspect [impedance and skew](#signal-integrity) or model [DC power distribution](#dc-power-integrity). See the [changelog](CHANGELOG.md) for details.
 
-## Download Bareboard 1.0
+## Download Bareboard 1.1
 
 | Platform | Download | Also available |
 | --- | --- | --- |
-| **Windows x64** | [Download EXE](https://github.com/kesboh/bareboard/releases/download/v1.0/Bareboard.exe) | [ZIP with license notices](https://github.com/kesboh/bareboard/releases/download/v1.0/Bareboard-WebView2-win-x64.zip) |
-| **Linux x86-64** | [Download Flatpak](https://github.com/kesboh/bareboard/releases/download/v1.0/Bareboard-x86_64.flatpak) | [SHA-256 checksum](https://github.com/kesboh/bareboard/releases/download/v1.0/Bareboard-x86_64.flatpak.sha256) |
+| **Windows x64** | [Download EXE](https://github.com/kesboh/bareboard/releases/download/v1.1/Bareboard.exe) | [ZIP with license notices](https://github.com/kesboh/bareboard/releases/download/v1.1/Bareboard-WebView2-win-x64.zip) |
+| **Linux x86-64** | [Download Flatpak](https://github.com/kesboh/bareboard/releases/download/v1.1/Bareboard-x86_64.flatpak) | [SHA-256 checksum](https://github.com/kesboh/bareboard/releases/download/v1.1/Bareboard-x86_64.flatpak.sha256) |
 
-[View the 1.0 release on GitHub](https://github.com/kesboh/bareboard/releases/tag/v1.0)
+[View the 1.1 release on GitHub](https://github.com/kesboh/bareboard/releases/tag/v1.1)
 
 ### Windows
 
@@ -35,7 +35,7 @@ The first installation may download the GNOME runtime from Flathub. See the [Fla
 
 ## Use Bareboard in a browser
 
-Open [the standalone HTML file for 1.0](https://github.com/kesboh/bareboard/blob/v1.0/dist/index.html) on GitHub, choose **Download raw file**, then open the saved `index.html` in your browser. It works offline.
+Open [the standalone HTML file for 1.1](https://github.com/kesboh/bareboard/blob/v1.1/dist/index.html) on GitHub, choose **Download raw file**, then open the saved `index.html` in your browser. It works offline.
 
 ## Open a board
 
@@ -89,6 +89,7 @@ Press **N** and click a named pad, via or trace, or search **Tools → Nets**. T
 - **Impedance** colours every supported trace on the net, including stubs, loops and disconnected draws. **Fit net** frames all branches. The impedance range includes all branches with a local reference. Hover over a trace on the board to preview a section. Click to pin its details in the sidebar. Press **Esc** to unpin.
 - A single unambiguous two-endpoint route shows its length, delay and via count automatically. To measure a path, choose **Pick on board** and click the start and end pads or points along the highlighted traces. Press **Esc** to cancel. You can also expand **Endpoints** or the current endpoint names, choose **From** and **To**, then click **Trace selected path**. A **Trace end** has no matching named pin. Other branches stay coloured at reduced brightness. **Clear path** restores the full-net overview. Try `CLK_RSTB` in `examples/ODB++/allegro-pc069c.tgz`.
 - **Skew** suggests groups from names such as `CLK_P1` and `CLK_N1`. Click a trace, pad or via on the board to add its net to the comparison. Click it again to remove it. Timing updates immediately and the board stays in place. Choose **Clear group** to remove all channels and start picking from scratch. The board shows earlier channels in lavender and later channels in mint against a white timing reference. Hover over a row to isolate that channel with the reference. Click a row to open that channel in **Impedance**. For bulk changes, choose **Edit group**. Click nets on the board, filter the list, choose **Add matches** to select a bus or **Show selected** to review the group. Choose **Compare** to apply up to 128 nets or press **Esc** to discard edits. For groups exceeding 8,192 centreline points, the tool skips the board preview and keeps the timing results. Spread is the maximum minus minimum estimated delay among resolved routes. Pair skew is the absolute difference within a pair. Pair-to-pair spread uses the mean delay of each pair. Check inferred names and unresolved routes before interpreting the results.
+- **Power** models [DC power distribution](#dc-power-integrity) across connected copper. Try `+5V` on the Atlas demo.
 
 ### Differential pairs
 
@@ -104,9 +105,18 @@ A pair can be known even if its geometry does not support differential impedance
 
 ### Read the impedance map
 
-The colour scale stays fixed as you switch nets. Blue marks the lowest impedance band and red the highest. The numbers below the bar show the boundaries in ohms. Grey marks vias and unmatched runs. **Purple** marks sections without a reliable local reference. These are excluded from the range. Hover to see the reference layers above (↑) and below (↓) or a nominal estimate. If the entire net lacks a reference, the sidebar labels the range **Nominal**. The overlay keeps thin routes at least four device pixels wide for visibility.
+The colour scale stays fixed as you switch nets. Blue marks the lowest impedance band and red the highest. The numbers below the bar show the boundaries in ohms. Hover to see the reference layers above (↑) and below (↓). Select a section to inspect its model. The overlay keeps thin routes at least four device pixels wide for visibility.
 
-Bareboard automatically uses the **2D field solver** to estimate local characteristic impedance. When a pair has equal-width parallel runs on the same layer within 1 mm, choose **Differential** in the impedance map. Both conductors are coloured over the matched length. Sections outside that length are grey. Gaps are rounded to 1 µm for caching. Select a paired section to see odd- and even-mode impedances and capacitive coupling. Differential impedance is twice the odd-mode value. Skew and delay continue to use isolated-trace propagation.
+Choose **Differential** to see both conductors. Bareboard looks for mutually nearest, parallel runs on the same layer, including unequal widths and weakly coupled runs beyond 1 mm. The legend shows lengths along the selected net. A section can carry both dashes and dots.
+
+| Mark | Meaning |
+| --- | --- |
+| Dark dashes | **Partial reference**. Copper covers the footprint but a clearance or plane edge enters the outer margin. The estimate assumes a solid plane and stays in the range. |
+| White dots | **Uncoupled estimate**. When the edge gap reaches five times the nearest reference distance on both legs, Bareboard adds their isolated impedances. This is a screening approximation. |
+| Grey | **Unsupported geometry**. Vias, nonparallel fan-outs, ambiguous matches and unmatched portions of bends have no local differential value. |
+| Purple | **No reliable reference**. The nominal estimate is excluded from the range. If all calculated sections lack a reference, the range is labelled **Nominal**. |
+
+Try `F_SFP_N` in `examples/ODB++/allegro-pc069c.tgz`. The dashes near J4 mark clearances in the P3V3 plane. The dots near IC4 mark widely spaced runs. Skew and delay continue to use isolated-trace propagation.
 
 ### Check the physical assumptions
 
@@ -120,11 +130,11 @@ Use exports with **named trace strokes**. ODB++ EDA records, IPC-2581 sets and G
 
 ### Model and limits
 
-The [Rust solver](rust/field.rs) uses a graded 2D finite-volume mesh with rectangular conductors. It solves for capacitance in the dielectric stack and in vacuum and uses the [quasi-TEM capacitance relation](https://eng.libretexts.org/Bookshelves/Electrical_Engineering/Electronics/Fundamentals_of_Microwave_and_RF_Design_%28Steer%29/04%3A_Planar_Transmission_Lines/4.04%3A_Microstrip_Transmission_Lines) to estimate impedance, effective Dk and delay. Inner traces may have different gaps and dielectric constants above and below. Multiple dielectric plies within one gap use a series-equivalent Dk. Outer traces see air or a uniform mask. A mirror boundary between matched traces models odd and even excitations.
+The [Rust solver](rust/field.rs) uses a graded 2D finite-volume mesh with rectangular conductors. It solves for capacitance in the dielectric stack and in vacuum and uses the [quasi-TEM capacitance relation](https://eng.libretexts.org/Bookshelves/Electrical_Engineering/Electronics/Fundamentals_of_Microwave_and_RF_Design_%28Steer%29/04%3A_Planar_Transmission_Lines/4.04%3A_Microstrip_Transmission_Lines) to estimate impedance, effective Dk and delay. Inner traces may have different gaps and dielectric constants above and below. Multiple dielectric plies within one gap use a series-equivalent Dk. Outer traces see air or a uniform mask. For equal widths, a mirror boundary between traces models odd and even excitations. Differential impedance is twice the odd-mode impedance. For unequal widths, the solver meshes both conductors, extracts the two capacitance matrices and evaluates differential impedance for equal and opposite currents. Gaps are rounded to 1 µm for caching.
 
 ### How Bareboard chooses references
 
-For each trace, Bareboard checks successively more distant copper above and below. It tests a strip spanning the trace (both traces for a pair) plus one local dielectric gap on each side. Projecting the copper boundaries onto the trace finds changes along a draw, including narrow slots, antipads and drill openings. The check uses the artwork and drill spans even on hidden layers. A negative plane needs a known profile.
+For each trace, Bareboard checks successively more distant copper above and below. It first tests the trace footprint plus one local dielectric gap on each side. A coupled pair uses the entire strip between the outer trace edges. Uncoupled estimates check the two footprints independently. If the expanded strip fails, Bareboard checks the footprint alone before looking farther away. Copper covering only the footprint earns a partial reference warning. Projecting the copper boundaries onto the trace finds changes along a draw, including narrow slots, antipads and drill openings. The check uses the artwork and drill spans even on hidden layers. A negative plane needs a known profile unless the IPC-2581 file supplies explicit copper boundaries confirmed by thermal and antipad definitions.
 
 This is a geometric screening rule. Candidates include pours at least 0.5 mm across, strokes at least 0.5 mm wide and large non-circular flashes at least 1 mm across. Ordinary pads, identified vias and copper assigned to the signal or its partner are skipped. Adjacent shapes that only cover the strip together can be missed. A qualifying shape can still be a floating island or an unrelated net. Bareboard does not verify ground connectivity or model current flowing around a split.
 
@@ -135,6 +145,27 @@ This is a geometric screening rule. Candidates include pours at least 0.5 mm acr
 The field model excludes arbitrary side pours, unrelated neighbours, bends, pad and via impedance, losses, dispersion and driver behaviour. Via delay uses foil centre distances and dielectric Dk. If WebAssembly is unavailable, the solver cannot handle a cross-section or the calculation reaches its mode limit, Bareboard uses a single-ended formula estimate for the affected sections. The formula uses centred stripline with two references and bare microstrip with one. It omits coupling. Use these estimates for layout screening and verify critical results with simulation or measurement.
 
 [Field tests](tests/field.test.js) compare five thin homogeneous striplines against the [analytical stripline benchmark](https://www.sonnetsoftware.com/support/downloads/publications/transnov94_striplinestandard.pdf). The 2% test threshold is specific to those geometries.
+
+## DC power integrity
+
+Press **N**, click a named supply net and open **Power**. On the Atlas demo, search **Tools → Nets** for `+5V`, choose **Power → Fit net**, then **Component** and click either U4 pad. VR1 supplies both U4 pins through a top trace in parallel with a bottom pour. Change the load from 100 mA to 1 A to see how the drop and losses change.
+
+- **Sources** suggests pads using output names, part numbers, reference designators and connections to other rails. A single labelled output is preselected. Verify the source and voltage. The initial voltage comes from names like `1V8`, `P12V`, `1P35V`, `+5V`, `N1V8`, `N5V0` or `-12V`, defaulting to 3.3 V. Choose **Pick source** to add a pad. All sources on one net must have the same polarity. Each has its own nonzero voltage and series resistance in mΩ. Zero resistance means an ideal voltage source. Unequal voltages can drive current into another source.
+- **Negative rails** use positive load current settings. Conventional current flows from the loads toward the source, so a supplying source displays negative mA. Drop is the loss of voltage magnitude. A 20 mV drop on a −5 V rail gives −4.980 V at the load. For a shared load, the worst pin has the greatest drop.
+- **Pick pads** groups the pins you select under their component reference. For example, click three supply pins on U1 and enter 300 mA to assign 100 mA to each. The overlay hides while you pick. Click again to remove a pin or use **Show selected** to review your choices. Choose **Add load** to calculate once.
+- When you pick pins on several devices, each component gets an editable load. **Total current** is shared equally across all selected pins. Pads without a component reference appear under **Other pads**. Clear **Separate loads by component** to keep one shared load instead.
+- **Component** assigns all of a component’s supply pins on this net in one click. Use **Edit pins** on any load to adjust its pins and total current, then **Apply**. **Cancel** or **Esc** restores the previous results. Assignments persist per net until the board, step or layer assignments change.
+- **Overlay** switches maps without recalculating. Choose **None** to see the original board while keeping the results in the inspector. **Current flow** shows sheet current in A/mm with arrows. **Current density** divides by foil thickness to show A/mm². **Voltage drop** uses the configured supply with the largest absolute voltage as the reference. **Power dissipation** shows loss per projected area. Hover for local voltage or via current and direction. **All layers** shows the highest colour band at overlaps. Select a single foil to separate parallel routes.
+- **Layer & via currents** reports current entering each foil, which can count the same current again when it changes layers. Where possible, a cross-section near the midpoint between the first source and first load gives signed current across the same cut on every layer. Select a via row to zoom. Copper loss includes plated barrels and excludes source resistance. Each load’s mΩ value is the effective resistance to all sources, including their series resistances, with other load currents set to zero and temperatures held fixed.
+- **Estimate temperature rise** enables a steady-state hotspot map and feeds local temperatures back into the DC solve. **Copper & cooling** sets ambient, via wall thickness and effective cooling. Use **Stackup → Edit stackup** for copper thicknesses and layer spacing.
+
+### Model and limits
+
+The worker follows final copper islands from the terminals, including unnamed artwork, clearance cuts and plated contacts. It meshes each island separately with a [quadtree finite-volume model](src/power-mesh.js). Cells shrink near edges, holes and terminals. The finest pitch starts at 20 µm and increases when the raster or 140,000-cell budget is exceeded. Check narrow necks and gaps near the reported pitch. The [Rust/WebAssembly solver](rust/power.rs) uses preconditioned conjugate gradients on the sparse conductance matrix. The worker retains the last mesh for input edits. Power analysis requires WebAssembly.
+
+Pad contacts approximate an equipotential central disk or drill wall. Round plated holes use the foil centre distances and a 25 µm default wall. Unspecified spans may be assumed through. Missing plating, artwork, clearances or stack information can change connectivity. A disconnected load stops the solve. The model covers one net, with an ideal return and no series components, transient response or frequency-dependent impedance.
+
+Copper resistivity starts at 17.24 nΩ m at 20 °C and changes by 0.393% per °C. The thermal estimate spreads I²R heat along the same copper and via network at 400 W/(m K). A uniform area sink on each foil approximates transfer to the board and surroundings. Its default 200 W/(m² K) is an adjustable assumption. The model omits heat from components, heat spreading through adjacent dielectrics, enclosure geometry and airflow. Use the maps for screening and verify critical designs by measurement or detailed simulation.
 
 ## Build from source
 
@@ -153,9 +184,9 @@ Open the rebuilt `dist/index.html` in a browser, or run `npm start` to serve it 
 
 ### Signal screening kernel
 
-The offline worker embeds Rust/WebAssembly for field calculations and differential pair matching. It caches up to 256 cross-sections and limits each request to 96 distinct modes. The panel shows a **Formula fallback** count. Hover over an affected section on the board to see the reason. Skew flags affected channels. Unsolved pairs have no differential estimate. Both desktop apps and the standalone viewer use the same generated [module](src/signals-wasm.js). Ordinary builds need only Node.js and the existing dependencies. If WebAssembly is disabled, the panel falls back to formulas and skips routing-based pair detection and differential impedance.
+The offline worker embeds Rust/WebAssembly for field calculations and differential pair matching. It caches up to 2,048 cross-sections and limits each channel to 96 distinct modes per request. Comparing more channels does not reduce the solver budget for any one channel. The panel shows a **Formula fallback** count. Hover over an affected section on the board to see the reason. Skew flags affected channels. Unsolved pairs have no differential estimate. Both desktop apps and the standalone viewer use the same generated [module](src/signals-wasm.js). Ordinary builds need only Node.js and the existing dependencies. If WebAssembly is disabled, the panel falls back to formulas and skips routing-based pair detection and differential impedance.
 
-After changing [rust/signals.rs](rust/signals.rs) or [rust/field.rs](rust/field.rs), regenerate the module from the repository root. The checked-in version was built with Rust 1.90.0. Commit the generated module and rebuilt HTML together.
+After changing [rust/signals.rs](rust/signals.rs), [rust/field.rs](rust/field.rs) or [rust/power.rs](rust/power.rs), regenerate the signal and [power](src/power-wasm.js) modules from the repository root. The checked-in version was built with Rust 1.90.0. Commit the generated modules and rebuilt HTML together.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -193,7 +224,7 @@ For a distributable bundle, follow the [Flatpak build instructions](desktop/flat
 
 Run `npm ci` once to install the polygon library and test-only Canvas implementation, then `npm test` to build and test the viewer. Commit the regenerated `dist/index.html` with source changes that affect the build. CI rebuilds it and checks that it matches the committed file.
 
-Run `node scripts/check-pairs.mjs` with the example files installed to check reciprocal partners and differential coverage on each initial step. It prints one JSON record per sample. Pass a path prefix such as `ODB++/` to limit the run.
+Run `node scripts/check-pairs.mjs` with the example files installed to check reciprocal partners, route lengths and differential coverage on each initial step. It also compares grouped skew delays against individual measurements. The report includes timed and unresolved channel counts, ranges for both legs and the lengths of partial, uncoupled and unequal-width field estimates. It prints one JSON record per sample. Pass a path prefix such as `ODB++/` to limit the run.
 
 Run `node scripts/bench-signals.mjs` on the demo, or pass a board and a signal name, for example `node scripts/bench-signals.mjs examples/ODB++/allegro-parallella-meta-carrier.zip CLK_P1`. It times indexing, the first route and group analysis, and the median of seven repeated checks, excluding import, worker messaging and rendering. The desktop parity harness and Windows smoke test share [the same signal controls probe](scripts/smoke-signals.js).
 

@@ -87,8 +87,14 @@
   check('reciprocal manual partner',await until(()=>button('↔ GPIO_01')));
   button('↔ GPIO_01').click();
   await until(()=>button('↔ GPIO_02'));
+  const previousRange=document.querySelector('.signal-range').textContent;
   button('Change partner').click();pick(34.2,32);
-  check('replace manual partner',await until(()=>button('↔ GPIO_03'))&&!button('Differential'));
+  // GPIO_03 has wider parallel runs than GPIO_02, with no local plane.
+  const replaced=await until(()=>button('↔ GPIO_03'));
+  const replacement=document.querySelector('.signal-range')?.textContent;
+  check('replace manual partner',replaced&&!button('↔ GPIO_02')&&
+    button('Differential')?.getAttribute('aria-pressed')==='true'&&
+    replacement?.startsWith('Nominal ')&&replacement.includes('Ω')&&replacement!==previousRange);
   button('Reset').click();
   check('restore automatic partner',await until(()=>button('Pick partner'))&&!button('↔ GPIO_03')&&camera===JSON.stringify(viewer.view));
   button('Overview').click();

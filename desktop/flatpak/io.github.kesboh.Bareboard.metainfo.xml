@@ -12,10 +12,22 @@
     <p>Inspect Gerber and Excellon layers, ODB++ jobs and IPC-2581 exports.
     Measure board features, trace copper connections, review the drill table
     and compare revisions. Files are processed locally.</p>
+    <p>Select a net to inspect trace impedance, compare signal delays or
+    estimate DC voltage drop, copper losses and temperature rise.</p>
   </description>
   <launchable type="desktop-id">io.github.kesboh.Bareboard.desktop</launchable>
   <url type="homepage">https://github.com/kesboh/bareboard</url>
   <url type="bugtracker">https://github.com/kesboh/bareboard/issues</url>
   <content_rating type="oars-1.1"/>
   <provides><binary>bareboard</binary></provides>
+  <releases>
+    <release version="1.1.0" date="2026-12-27">
+      <description>
+        <p>The net inspector now includes impedance, skew and DC power analysis.
+        Pick signal endpoints, assign sources and loads, and view the results
+        directly on the board.</p>
+      </description>
+    </release>
+    <release version="1.0.0" date="2026-12-24"/>
+  </releases>
 </component>

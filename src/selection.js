@@ -2,6 +2,7 @@ import {element,note,row,button,result,list} from './controls.js';
 import {artworkOf,boundsOf,componentPicker,placementKey,netDim} from './inspection.js';
 import {featureBounds,emptyBounds,union} from './model.js';
 import {svg} from './icons.js';
+import {powerPanel} from './power-panel.js';
 import {signalPanel,editStack} from './signal-panel.js';
 
 export const selectionModes=[
@@ -145,12 +146,12 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     heading(name,'Net · '+members.length+' features','nets');
     const fitButton=link('Fit net');
     const target=element('div','tool-body');
-    const pages=['Overview','Impedance','Skew'];
+    const pages=['Overview','Impedance','Skew','Power'];
     const buttons=pages.map(page=>button(page,()=>show(page),'signal-tab'));
     const tabs=row(...buttons);
     tabs.className+=' signal-tabs';
     panel.append(row(fitButton,browseButton(false)),tabs,target);
-    let analysis,groups,bounds,suspended=false;
+    let analysis,signals,groups,bounds,suspended=false;
     function preview(fit) {
       groups??=netGroups(members);
       if(fit) bounds??=boundsOf(members);
@@ -164,10 +165,9 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     function show(page) {
       settings.page=page;
       buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(pages[i]===page)));
-      // Both analysis tabs use the same request. Let it finish when switching
-      // between them, but cancel immediately on the way back to Overview.
-      if(page!=='Overview'&&analysis?.loading) return;
-      cancel();analysis?.reset();
+      // Only Impedance and Skew share an in-flight analysis.
+      if((page==='Impedance'||page==='Skew')&&analysis===signals&&signals?.loading) return;
+      cancel();analysis?.reset();analysis=null;
       target.replaceChildren();
       fitButton.textContent='Fit net';fitButton.onclick=()=>preview(true);fitButton.disabled=false;
       if(page==='Overview') {
@@ -176,8 +176,14 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
         preview(false);
       } else {
         target.className='tool-body signal-panel';
-        analysis??=signalPanel({panel:target,name,state,settings,viewer,groupPreview,preview,run,focus,
-          highlight,clearOverlay,fitButton,inspect,show});
+        if(page==='Power') {
+          analysis=powerPanel({panel:target,name,members,state,settings,viewer,data,componentAt,
+            run,focus,highlight,clearOverlay,netGroups,fitButton});
+        } else {
+          signals??=signalPanel({panel:target,name,state,settings,viewer,groupPreview,preview,run,focus,
+            highlight,clearOverlay,fitButton,inspect,show});
+          analysis=signals;
+        }
         analysis.load();
       }
     }

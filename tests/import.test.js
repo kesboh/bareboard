@@ -319,6 +319,29 @@ test('IPC-2581 XML maps namespaces, dictionary pads, net names and profile',asyn
   assert.equal(copper.features[0].children[0].ap.features[0].ap.w,2);
   assert.equal(profile.kind,'Outline');
 });
+test('IPC-2581 step pad stacks expose named pins and do not duplicate drill guide holes',async()=>{
+  const xml=ipc.replace('<Step name="board">',`
+    <Layer name="Drill" layerFunction="DRILL"/>
+    <Step name="board">
+      <Component refDes="U1" part="TPS62160" layerRef="F.Cu"/>
+      <PadStack net="+5V">
+        <LayerPad layerRef="F.Cu"><Location x="2" y="3"/><StandardPrimitiveRef id="pad"/>
+          <PinRef componentRef="U1" pin="VOUT"/></LayerPad>
+        <LayerHole diameter=".3" platingStatus="VIA" x="2" y="3"/>
+      </PadStack>
+      <PadStack net="+5V">
+        <LayerHole diameter=".3" platingStatus="VIA" x="6" y="3"><Span fromLayer="F.Cu" toLayer="B.Cu"/></LayerHole>
+      </PadStack>
+      <LayerFeature layerRef="Drill"><Set><Hole diameter=".3" platingStatus="VIA" x="2" y="3"/></Set></LayerFeature>`);
+  const {boards:[{layers}]}=await importBoard([new File([xml],'rail.xml')]);
+  const pads=layers.find(l=>l.kind==='Copper').features;
+  const pad=pads.find(f=>f.net==='+5V');
+  assert.deepEqual([pad.x,pad.y,pad.component,pad.pin],[2,3,'U1','VOUT']);
+  assert.equal(layers.find(l=>l.kind==='Components').features[0].part,'TPS62160');
+  const drills=layers.filter(l=>l.kind==='Drill');
+  assert.equal(drills.flatMap(l=>l.features).length,2);
+  assert.equal(drills[1].to,'B.Cu');
+});
 test('IPC-2581 stackup dimensions and drill span follow the CAD definitions',async ()=>{
   const xml=ipc.replace('<Step name="board">',
     '<Layer name="B.Cu" layerFunction="CONDUCTOR" side="BOTTOM"/>'+

@@ -195,23 +195,32 @@ export function referenceLookup(copper,layers,profile,candidates) {
       for(const dir of [-1,1]) {
         const side=dir<0?'above':'below';
         for(let j=i+dir;j>=0&&j<stack.length;j+=dir) {
-          const half=s.w/2+dielectric(stack,i,j).gap;
+          // Prefer nearby copper under the complete footprint, even if a
+          // clearance clips the fringing field. Only search deeper for holes
+          // in the footprint itself. Keep the two sides independent.
+          const margin=dielectric(stack,i,j).gap;
+          const half=s.w/2+margin;
           const box=[Math.min(x,b[0])-half,Math.min(y,b[1])-half,Math.max(x,b[0])+half,Math.max(y,b[1])+half];
-          const spans=get(j)({x,y,u,v,length,half,box},name,mate);
-          if(!spans.length) continue;
-          const next=[];
-          for(const r of runs) {
-            if(r[side]!=null) {next.push(r);continue;}
-            let start=r.start;
-            for(const [lo,hi] of spans) {
-              if(hi<=start+eps||lo>=r.end-eps) continue;
-              if(lo>start+eps) next.push({...r,start,end:lo});
-              next.push({...r,start:Math.max(lo,start),end:Math.min(hi,r.end),[side]:j});
-              start=hi;
+          for(const partial of [false,true]) {
+            const spans=get(j)({x,y,u,v,length,half:partial?s.w/2:half,box},name,mate);
+            if(!spans.length) continue;
+            const next=[];
+            for(const r of runs) {
+              if(r[side]!=null) {next.push(r);continue;}
+              let start=r.start;
+              for(const [lo,hi] of spans) {
+                if(hi<=start+eps||lo>=r.end-eps) continue;
+                if(lo>start+eps) next.push({...r,start,end:lo});
+                const piece={...r,start:Math.max(lo,start),end:Math.min(hi,r.end),[side]:j};
+                if(partial) piece.partial=true;
+                next.push(piece);
+                start=hi;
+              }
+              if(start<r.end-eps) next.push({...r,start});
             }
-            if(start<r.end-eps) next.push({...r,start});
+            runs=next;
+            if(runs.every(r=>r[side]!=null)) break;
           }
-          runs=next;
           if(runs.every(r=>r[side]!=null)) break;
         }
       }
@@ -220,12 +229,12 @@ export function referenceLookup(copper,layers,profile,candidates) {
       if(cache.size>=16384) cache.clear();
       cache.set(key,runs);
     }
-    return runs.map(({start,end,above,below})=>{
+    return runs.map(({start,end,above,below,partial})=>{
       const status=above==null&&below==null?'missing':
         i>0&&i<stack.length-1&&(above==null||below==null)?'one-sided':
         above!=null&&above!==i-1||below!=null&&below!==i+1?'farther':'adjacent';
       return {...s,a:start===0?a:lerp(a,b,start/length),b:end===length?b:lerp(a,b,end/length),
-        refs:{above,below,status}};
+        refs:partial?{above,below,status,partial}:{above,below,status}};
     });
   }
   return stack=>{
