@@ -100,7 +100,9 @@ export function attachNets(boards) {
       const [code,...a]=line.trim().split(/\s+/);
       if(code==='LYR') layers=a.map(name=>byName.get(name.toLowerCase()));
       if(code==='NET'||code==='PKG') {
-        net=code==='NET'&&a[0]!=='$NONE$'?a[0]:undefined;
+        // ODB++ NET <name>;<attributes>;ID=<id> allows no space before the first semicolon.
+        const name=code==='NET'?line.slice(code.length).split(';',1)[0].trim():'';
+        net=name&&name!=='$NONE$'?name:undefined;
         component=pin=undefined;
       }
       if(code==='SNT') {

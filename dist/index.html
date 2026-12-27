@@ -27,7 +27,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Ebf9Tu9Alae1tF2CFR0/MU5u9MUk8BXBFZUvQkBn2wY=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/lAtwLyR3Nu1RDRheVOj8IUjsEVhkExZLMhrJ26CAhg=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
 <meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
@@ -5673,7 +5673,9 @@ function attachNets(boards) {
       const [code,...a]=line.trim().split(/\s+/);
       if(code==='LYR') layers=a.map(name=>byName.get(name.toLowerCase()));
       if(code==='NET'||code==='PKG') {
-        net=code==='NET'&&a[0]!=='$NONE$'?a[0]:undefined;
+        // ODB++ NET <name>;<attributes>;ID=<id> allows no space before the first semicolon.
+        const name=code==='NET'?line.slice(code.length).split(';',1)[0].trim():'';
+        net=name&&name!=='$NONE$'?name:undefined;
         component=pin=undefined;
       }
       if(code==='SNT') {
@@ -17177,7 +17179,9 @@ function attachNets(boards) {
       const [code,...a]=line.trim().split(/\s+/);
       if(code==='LYR') layers=a.map(name=>byName.get(name.toLowerCase()));
       if(code==='NET'||code==='PKG') {
-        net=code==='NET'&&a[0]!=='$NONE$'?a[0]:undefined;
+        // ODB++ NET <name>;<attributes>;ID=<id> allows no space before the first semicolon.
+        const name=code==='NET'?line.slice(code.length).split(';',1)[0].trim():'';
+        net=name&&name!=='$NONE$'?name:undefined;
         component=pin=undefined;
       }
       if(code==='SNT') {

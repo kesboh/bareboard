@@ -72,6 +72,18 @@ test('ODB++ EDA feature IDs survive skipped records and identify component pins'
   assert.equal(r.info.component,'U1');assert.equal(r.info.pin,'A1');
 });
 
+test('ODB++ NET names exclude attributes and IDs with or without whitespace',()=>{
+  const records=['GND','/USB_D_P;;ID=78','/USB_D_N ;;ID=79','DATA[0];0=1,2;ID=80',
+    'DATA[1] ; 0=1,2','DATA[2];0=1','$NONE$;;ID=81','$NONE$ ;0=1',';0=1;ID=82'];
+  const top=layer(records.map((_,i)=>pad(i,0)));
+  const eda=['LYR top',...records.map((r,i)=>'NET '+r+'\nFID C 0 '+i)].join('\n');
+  top.name='top';
+  attachNets([{layers:[top],eda:Buffer.from(eda)}]);
+  assert.deepEqual(top.features.map(f=>f.net),['GND','/USB_D_P','/USB_D_N','DATA[0]','DATA[1]','DATA[2]',
+    undefined,undefined,undefined]);
+  assert.equal(catalog([top]).nets.size,6);
+});
+
 test('component picks cover BGA gaps, prioritise direct hits and ignore remote labels',()=>{
   const pads=[[1,1],[1,9],[9,1],[9,9]].map(([x,y])=>({...pad(x,y,1),component:'U1'}));
   const label={type:'text',text:'U1',x:20,y:5,h:1,component:'U1'};
