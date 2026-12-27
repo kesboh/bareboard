@@ -46,6 +46,8 @@
   click('Cancel');
   const compact=()=>{
     const scale=document.querySelector('.signal-scale');
+    if(document.querySelector('.signal-panel').textContent.includes('Edit stackup'))
+      throw Error('Stackup editing belongs in the Stackup tab');
     if(document.querySelector('.signal-panel canvas,.signal-step,.signal-report,.signal-limits')||
       scale.querySelectorAll('.signal-bar span').length!==5||
       [...scale.querySelectorAll('.signal-ticks span')].map(t=>t.textContent).join(',')!=='40,45,55,60'||
@@ -88,7 +90,11 @@
   if(!document.querySelector('.signal-summary').textContent.includes('1 of 1 channel'))
     throw Error('Cancelled edits changed the skew group');
   click('Route');
-  click('Edit stackup');
+  const editStackup=()=>{
+    document.querySelector('[data-action="stackup-tab"]').click();
+    document.querySelector('#stackup-pane button').click();
+  };
+  editStackup();
   const bands=[...document.querySelectorAll('.signal-stack .stack-band')];
   const order=['mask','copper','dielectric','copper','mask'];
   if(bands.length!==order.length||order.some((kind,i)=>!bands[i].classList.contains('stack-'+kind)))
@@ -98,11 +104,14 @@
   click('Apply');
   const after=(await wait('.signal-metrics')).textContent;
   if(before===after) throw Error('Stackup edit did not update the delay');
-  click('Edit stackup');
+  editStackup();
   const saved=document.querySelector('.stack-dielectric input[aria-label*="Dk"]');
   if(saved.valueAsNumber!==3||!saved.parentElement.textContent.includes('Edited'))
     throw Error('Missing edited dielectric Dk');
   click('Cancel');
+  await wait('.signal-metrics');
+  if(document.querySelector('.signal-name').textContent!=='GPIO_01'||boardRect()!==initialRect)
+    throw Error('Stackup editor lost the inspected net or resized the board');
   // GPIO_25 has two disconnected runs. Both belong on the map, but only
   // the chosen run can contribute to path length and propagation delay.
   click('Browse nets');

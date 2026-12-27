@@ -52,7 +52,7 @@ function editStack(panel,settings,defaults,back) {
   const nav=element('div','signal-nav tool-body');
   const columns=element('div','stack-band stack-columns');
   columns.append(element('strong',null,'Layer'),element('span',null,'Thickness (µm)'),element('span',null,'Dk'));
-  nav.append(row(button('Apply',save,'primary'),link('Cancel',()=>back(false)),link('Reset',()=>{settings.stack=defaults();back();})),columns);
+  nav.append(row(button('Apply',save,'primary'),link('Cancel',back),link('Reset',()=>{settings.stack=defaults();back();})),columns);
   band('mask','Solder mask','Top',draft[0],'cover','maskDk');
   for(const [i,l] of draft.entries()) {
     band('copper',l.name,'L'+(i+1)+' · Copper',l,'thickness');
@@ -64,7 +64,7 @@ function editStack(panel,settings,defaults,back) {
     note('Set mask thickness to zero for bare copper. Edits last until the board, step or layer assignments change.'));
 }
 
-function assumptions(stack,step,out,edit,page) {
+function assumptions(stack,step,out,page) {
   const el=element('div','signal-assumptions');
   const fallback=out.sections?.filter(s=>s.method==='formula')||[];
   if(fallback.length) {
@@ -108,7 +108,7 @@ function assumptions(stack,step,out,edit,page) {
   if(out.assumed) el.append(note('Unspecified drill spans assumed through.'));
   if(out.mate) details.append(note('Inferred mate '+out.mate+'. Differential values require equal-width parallel runs within 1 mm.'));
   if(out.net) details.append(note('Entire net · '+mm(out.net.planar)+' planar + '+mm(out.net.vertical)+' vertical.'));
-  el.append(row(details,link('Edit stackup',edit)));
+  el.append(details);
   return el;
 }
 
@@ -179,14 +179,9 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
   function idle(hit) {
     reset();last=null;activeNet=null;settings.page='Route';
     panel.replaceChildren(title('NET'),note('Click a pad, via or trace to inspect its net.'),
-      link('Browse nets',browse),link('Edit stackup',edit));
+      link('Browse nets',browse));
     if(hit?.layer.kind==='Copper') panel.append(note('This copper has no net name. Signal analysis needs named trace strokes.'),
       link('Trace connected copper',()=>selection.trace(hit)));
-  }
-  function edit() {
-    reset();editing=true;
-    back=()=>last?render(last):idle();
-    editStack(panel,settings,defaults,save=>save===false||!last?back():analyse());
   }
   function browse() {
     reset();
@@ -341,7 +336,7 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
     nav.append(row(current,fitButton,link('Browse nets',browse)),element('strong','signal-name',name));
     if(out.group) nav.append(tabs);
     panel.replaceChildren(nav,target);
-    const model=assumptions(stack,state.step,out,edit,page);
+    const model=assumptions(stack,state.step,out,page);
     if(page==='Skew'&&out.group) {
       view=skewView({target,out,settings,highlight,focus,viewer,editGroup,inspect:(n,fit)=>select(n,fit),redraw});
       fitButton.disabled=!view.canFit;
@@ -371,8 +366,11 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
     viewer.resize();
     if(fitOnOpen) view?.fit();
   }
-  if(initial?.edit) edit();
-  else if(initial?.name) select(initial.name);
+  if(initial?.edit) {
+    editing=true;
+    back=()=>initial.name?select(initial.name):idle();
+    editStack(panel,settings,defaults,back);
+  } else if(initial?.name) select(initial.name);
   else idle();
   return {
     get net(){return activeNet;},

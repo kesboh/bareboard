@@ -51,7 +51,7 @@ export function signalStack(layers,stackup) {
     const mask=face.find(r=>/^solder[ _-]?mask$/i.test(r.kind));
     const cover=positive(mask?.thickness),maskDk=positive(mask?.dk);
     const origin=between.length>1?'Combined':'Imported';
-    const source={thickness:foil?.fromWeight?'Converted':thickness?'Imported':'Assumed',
+    const source={thickness:thickness?'Imported':'Assumed',
       gap:below?'Below foil':complete?origin:'Estimated',dk:dk>=1?origin:'Assumed'};
     if(outer) {
       source.cover=cover?'Imported':'Omitted';

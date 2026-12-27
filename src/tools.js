@@ -417,6 +417,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     get cutting(){return cutting;},
     get picking(){return !!first;},
     get active(){return current;},
+    get signalNet(){return signals?.net;},
     get inspectingSignals(){return !!signals;},
     updateUnits(){if(state.tab==='tools'&&current==='measure') redrawMeasures?.();}};
 }

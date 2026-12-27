@@ -239,7 +239,7 @@ function renderStackup(pane) {
   pane.replaceChildren(node('h3','section-title','BOARD PARAMETERS'),properties);
   if(copper.length) {
     const edit=node('button','button secondary','Edit stackup');
-    edit.onclick=()=>tools.open('signals',{edit:true});
+    edit.onclick=()=>tools.open('signals',{edit:true,name:state.stackupNet});
     pane.append(edit);
   }
   if(widths.length) {
@@ -759,6 +759,8 @@ function leaveTab() {
   else tools.stopTrace();
 }
 function switchTab(tab) {
+  // Remember the inspected net across stackup redraws, before leaving the tool.
+  if(tab==='stackup'&&state.tab!==tab) state.stackupNet=tools.signalNet;
   leaveTab();
   state.tab=tab;renderInspector();refreshTool();
 }
