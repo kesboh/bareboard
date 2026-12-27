@@ -1,5 +1,4 @@
 const paths={
-  signal:'<path d="M2 15h4V6h6v12h6V9h4"/>',
   download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
   nets:'<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v6h5l4 3M9 6h9v6"/>',
   holes:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',

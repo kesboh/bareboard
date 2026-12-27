@@ -27,7 +27,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2U/One3NQ/8ROusPanp2h2cdHA2vFbf17+ULyeVFxas=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-jhT7MV2omtHhQXFIRpJbHiblHtOEvCq3xsanahVhjNM=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
 <meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
@@ -309,12 +309,15 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 @media(max-width:490px){.view-controls{gap:5px}.segmented button{padding-inline:8px}}
 @media(max-height:500px){.minimap{display:none}.panel-heading{height:40px;min-height:40px}.tool-rail{gap:1px}.tool-rail .icon{height:26px;width:26px}}
 
-/* Signal inspector */
-@media(max-height:800px){.signal-mode .minimap{width:112px}}
-@media(max-width:1060px),(max-height:670px){.signal-mode .minimap{display:none}}
-.signal-mode .inspector-content{padding-top:4px;scrollbar-gutter:stable}
+/* Net inspector */
+.signal-tabs{position:sticky;top:-14px;z-index:2;background:var(--panel);border-bottom:1px solid var(--border);gap:0}
+.signal-tabs .button{flex:1 0 auto;min-height:32px;padding-inline:2px;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);font-size:11px}
+.signal-tabs .button:hover{background:var(--surface)}
+.signal-tabs [aria-pressed="true"]{color:var(--accent-text);border-bottom-color:var(--accent)}
 .signal-panel,.signal-panel .tool-body{font-size:12px;gap:10px}
-.signal-panel .signal-nav{position:sticky;top:-4px;z-index:2;gap:6px;padding:5px 0;background:var(--panel)}
+.signal-panel[inert]>.button{display:none}
+.signal-panel .signal-nav{position:sticky;top:19px;z-index:2;gap:6px;padding:5px 0;background:var(--panel)}
+#stackup-pane .signal-nav{top:-14px}
 .signal-nav .tools-row{gap:4px}
 .signal-panel>.section-title{margin:0}
 .signal-stack{border-radius:6px;overflow:hidden;margin-top:-10px}
@@ -328,13 +331,6 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 .stack-band .assignment-field{min-width:0;gap:1px;text-align:center}
 .stack-band .assignment-field input{min-height:27px;padding:3px;font:12px var(--mono);background:var(--canvas);scroll-margin-top:96px;appearance:textfield}
 .stack-band input::-webkit-inner-spin-button{appearance:none}
-.signal-panel .signal-back{padding:2px 0;color:var(--accent-text)}
-.signal-nav .signal-name{font-size:13px;line-height:1.25}
-.signal-panel .signal-back:hover{text-decoration:underline}
-.signal-panel .signal-tabs{border-bottom:1px solid var(--border)}
-.signal-tabs .button{flex:1;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);font-size:12px}
-.signal-tabs .button:hover{background:var(--surface)}
-.signal-tabs [aria-pressed="true"]{color:var(--accent-text);border-bottom-color:var(--accent)}
 .signal-panel .signal-modes button{flex:1;border:0;min-height:26px;padding-inline:4px}
 .signal-panel summary{cursor:pointer;color:var(--accent-text);font-size:11px}
 .signal-panel summary:hover,.signal-panel .link-button:hover{text-decoration:underline}
@@ -4170,7 +4166,6 @@ return {demo};
 
 const module_icons_js = (()=>{
 const paths={
-  signal:'<path d="M2 15h4V6h6v12h6V9h4"/>',
   download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
   nets:'<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v6h5l4 3M9 6h9v6"/>',
   holes:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
@@ -5569,69 +5564,6 @@ function inversePoint(p,f) {
 return {Viewer};
 })();
 
-const module_signal_map_js = (()=>{
-const {element,note,button} = module_controls_js;
-
-const palette=['#659dff','#5ad7ff','#70e7af','#ffc86a','#ff826c'];
-const neutral='#a7a7b6';
-const ohms=z=>Number.isFinite(z)?z.toFixed(1)+' Ω':'—';
-
-// Keep the same colours for the same impedance when switching nets.
-function impedanceScale(diff) {
-  const bounds=diff?[80,90,110,120]:[40,45,55,60];
-  function color(z) {
-    if(!Number.isFinite(z)) return neutral;
-    return palette[z<bounds[0]?0:z<bounds[1]?1:z<=bounds[2]?2:z<=bounds[3]?3:4];
-  }
-  return {color,bounds};
-}
-
-// Vias and unmatched sections in differential mode have no impedance.
-function impedanceRange(sections,value) {
-  let min=Infinity,max=-Infinity;
-  for(const s of sections) {
-    const z=value(s);
-    if(!Number.isFinite(z)) continue;
-    min=Math.min(min,z);max=Math.max(max,z);
-  }
-  if(!Number.isFinite(min)) return;
-  return ohms(min)===ohms(max)?ohms(min):min.toFixed(1)+'–'+ohms(max);
-}
-
-// Changing the impedance display never starts another analysis job.
-function impedanceMap(sections,settings,redraw) {
-  const paired=sections.some(s=>s.pair);
-  const diff=paired&&!!settings.differential;
-  const scale=impedanceScale(diff);
-  const value=s=>diff?s.pair?.differential:s.z;
-  const color=s=>scale.color(value(s));
-  const range=impedanceRange(sections,value);
-  const el=element('div','signal-scale');
-  if(paired) {
-    const modes=element('div','segmented signal-modes');
-    for(const [mode,text] of [[false,'Single-ended'],[true,'Differential']]) {
-      const b=button(text,()=>{if(mode!==diff){settings.differential=mode;redraw();}});
-      b.setAttribute('aria-pressed',String(mode===diff));modes.append(b);
-    }
-    el.append(modes);
-  }
-  el.append(element('strong','signal-range',range||'Unavailable'));
-  if(range) {
-    const bar=element('div','signal-bar'),ticks=element('div','signal-ticks');
-    for(const c of palette) {
-      const band=element('span');
-      band.style.background=c;
-      bar.append(band);
-    }
-    for(const b of scale.bounds) ticks.append(element('span',null,b));
-    el.append(bar,ticks);
-  } else el.append(note('Impedance needs a trace and an adjacent copper reference.'));
-  return {el,value,color,diff};
-}
-
-return {ohms,impedanceScale,impedanceRange,impedanceMap};
-})();
-
 const module_inspection_js = (()=>{
 const {featureBounds,localPoint,transformedBounds,emptyBounds,union} = module_model_js;
 const {holeDimensions,holeType,placedFlash} = module_board_details_js;
@@ -5993,6 +5925,69 @@ function snapPoint(viewer,state,point,mode) {
 return {distance,lerp,nearest,intersection,contours,segments,minimumPair,constrain,snapPoint};
 })();
 
+const module_signal_map_js = (()=>{
+const {element,note,button} = module_controls_js;
+
+const palette=['#659dff','#5ad7ff','#70e7af','#ffc86a','#ff826c'];
+const neutral='#a7a7b6';
+const ohms=z=>Number.isFinite(z)?z.toFixed(1)+' Ω':'—';
+
+// Keep the same colours for the same impedance when switching nets.
+function impedanceScale(diff) {
+  const bounds=diff?[80,90,110,120]:[40,45,55,60];
+  function color(z) {
+    if(!Number.isFinite(z)) return neutral;
+    return palette[z<bounds[0]?0:z<bounds[1]?1:z<=bounds[2]?2:z<=bounds[3]?3:4];
+  }
+  return {color,bounds};
+}
+
+// Vias and unmatched sections in differential mode have no impedance.
+function impedanceRange(sections,value) {
+  let min=Infinity,max=-Infinity;
+  for(const s of sections) {
+    const z=value(s);
+    if(!Number.isFinite(z)) continue;
+    min=Math.min(min,z);max=Math.max(max,z);
+  }
+  if(!Number.isFinite(min)) return;
+  return ohms(min)===ohms(max)?ohms(min):min.toFixed(1)+'–'+ohms(max);
+}
+
+// Changing the impedance display never starts another analysis job.
+function impedanceMap(sections,settings,redraw) {
+  const paired=sections.some(s=>s.pair);
+  const diff=paired&&!!settings.differential;
+  const scale=impedanceScale(diff);
+  const value=s=>diff?s.pair?.differential:s.z;
+  const color=s=>scale.color(value(s));
+  const range=impedanceRange(sections,value);
+  const el=element('div','signal-scale');
+  if(paired) {
+    const modes=element('div','segmented signal-modes');
+    for(const [mode,text] of [[false,'Single-ended'],[true,'Differential']]) {
+      const b=button(text,()=>{if(mode!==diff){settings.differential=mode;redraw();}});
+      b.setAttribute('aria-pressed',String(mode===diff));modes.append(b);
+    }
+    el.append(modes);
+  }
+  el.append(element('strong','signal-range',range||'Unavailable'));
+  if(range) {
+    const bar=element('div','signal-bar'),ticks=element('div','signal-ticks');
+    for(const c of palette) {
+      const band=element('span');
+      band.style.background=c;
+      bar.append(band);
+    }
+    for(const b of scale.bounds) ticks.append(element('span',null,b));
+    el.append(bar,ticks);
+  } else el.append(note('Impedance needs a trace and an adjacent copper reference.'));
+  return {el,value,color,diff};
+}
+
+return {ohms,impedanceScale,impedanceRange,impedanceMap};
+})();
+
 const module_signal_route_js = (()=>{
 const {impedanceMap,ohms} = module_signal_map_js;
 const {element,note,row} = module_controls_js;
@@ -6114,7 +6109,7 @@ function routePicker({sections,ends},viewer,settings,map) {
   return {section,point};
 }
 
-function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends,fitOnOpen}) {
+function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends}) {
   const {sections,pathCount}=out,{stack}=settings;
   const path=pathCount===sections.length?sections:sections.slice(0,pathCount);
   const partial=pathCount>0&&pathCount<sections.length;
@@ -6196,7 +6191,6 @@ function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends
   target.append(model);
   paint(-1);
   viewer.resize();
-  if(fitOnOpen) fit();
   const board=viewer.canvas;
   function togglePick() {
     picking=!picking;
@@ -6433,7 +6427,7 @@ function skewView({target,out,settings,editGroup,inspect,redraw,highlight,focus,
     const key=row(element('span',null,'← Earlier'),element('span',null,'Δ from reference'),element('span',null,'Later →'));
     key.firstChild.style.color=other;key.lastChild.style.color=trace;
     if(!lines.length) target.append(note('Group too large for board preview. Timing includes all resolved channels.'));
-    else target.append(note('White marks the reference. Hover to isolate a channel or click to inspect its route.'));
+    else target.append(note('White marks the reference. Hover to isolate a channel. Click a row to inspect impedance.'));
     target.append(key);
   }
   target.append(rows);
@@ -6468,7 +6462,7 @@ function skewView({target,out,settings,editGroup,inspect,redraw,highlight,focus,
     if(match) inspect(match.name);
     return !!match;
   }
-  return {fit,escape:fit,clicked,canFit:!!lines.length};
+  return {fit,clicked,canFit:!!lines.length};
 }
 
 return {skewView};
@@ -6478,7 +6472,7 @@ const module_signal_panel_js = (()=>{
 const {routeView} = module_signal_route_js;
 const {skewView} = module_signal_compare_js;
 const {layerMicrons} = module_materials_js;
-const {element,note,row,button,choice,field,number,result,list,toggle} = module_controls_js;
+const {element,note,row,button,choice,field,number,list,toggle} = module_controls_js;
 const {signalStack,usedStackInputs,pairName,channelKey} = module_signal_stack_js;
 const mm=v=>v.toFixed(3)+' mm';
 const ps=v=>v==null?'—':v.toFixed(1)+' ps';
@@ -6486,7 +6480,12 @@ const link=(text,fn)=>button(text,fn,'link-button');
 const title=text=>element('h3','section-title',text);
 const box=()=>element('div','tool-list');
 
-function editStack(panel,settings,defaults,back) {
+function editStack(pane,state,settings,back) {
+  const defaults=()=>signalStack(state.layers,state.step.stackup);
+  settings.stack??=defaults();
+  const panel=element('div','tool-body signal-panel');
+  pane.replaceChildren(panel);
+  pane.closest('.inspector-content').scrollTop=0;
   const draft=structuredClone(settings.stack);
   const inputs=[];
   function input(layer,key,caption) {
@@ -6635,65 +6634,49 @@ function endpoints(out,settings,analyse) {
   return {controls,names,clear,pick,prompt,update};
 }
 
-function signalPanel({body,state,settings,initial,viewer,selection,run,focus,highlight,clearOverlay}) {
-  const panel=element('div','tool-body signal-panel');
-  body.append(panel);
-  const defaults=()=>signalStack(state.layers,state.step.stackup);
-  settings.stack??=defaults();
+// Mounted only when analysis is requested for a named net. Both views
+// share the same result, including when returning from Overview.
+function signalPanel({panel,name,state,settings,viewer,groupPreview,preview,run,focus,highlight,clearOverlay,fitButton,inspect,show}) {
+  settings.stack??=signalStack(state.layers,state.step.stackup);
   settings.paths??=new Map();
-  settings.page='Route';
-  const scroll=()=>{body.closest('.inspector-content').scrollTop=0;};
-  if(!settings.stack.length) {panel.append(note('Assign copper layers to inspect signals.'));return;}
-  const workspace=panel.closest('.workspace');
-  workspace.classList.add('signal-mode');
-  let names,available,view,last,back,editing=false,activeNet=initial?.name;
-  panel.onkeydown=e=>{
-    if(e.key==='Escape'&&back) {e.preventDefault();e.stopPropagation();back();}
-  };
+  const scroll=()=>{panel.closest('.inspector-content').scrollTop=0;};
+  let view,last,back;
   function reset() {
-    view?.dispose?.();view=null;back=null;editing=false;clearOverlay();scroll();
+    view?.dispose?.();view=null;back=null;clearOverlay();
+    panel.onkeydown=null;
   }
-  function idle(hit) {
-    reset();last=null;activeNet=null;settings.page='Route';
-    panel.replaceChildren(title('NET'),note('Click a pad, via or trace to inspect its net.'),
-      link('Browse nets',browse));
-    if(hit?.layer.kind==='Copper') panel.append(note('This copper has no net name. Signal analysis needs named trace strokes.'),
-      link('Trace connected copper',()=>selection.trace(hit)));
-  }
-  function browse() {
-    reset();
-    back=()=>last?render(last):idle();
-    panel.replaceChildren(row(title('NETS'),link('Cancel',back)));
-    selection.browser(panel,'nets',name=>select(name,true));
-  }
-  function select(name,fit=false) {
-    if(!names) {
-      panel.replaceChildren(button('Index signal routes',()=>select(name,fit)));
+  function load() {
+    if(last) return render(last);
+    if(!settings.stack.length) return render({error:'Assign copper layers to inspect signals.'});
+    if(!settings.names) {
+      panel.replaceChildren(button('Retry analysis',load));
       run('signal',{query:{}},out=>{
-        names=out.names.sort(new Intl.Collator(undefined,{numeric:true}).compare);
-        available=new Set(names);
-        select(name,fit);
+        settings.names=out.names.sort(new Intl.Collator(undefined,{numeric:true}).compare);
+        settings.available=new Set(settings.names);
+        load();
       });
       return;
     }
-    if(!available.has(name)) {
-      settings.name=name;settings.page='Route';
-      render({error:'No named trace strokes on this net.'},fit);
-      return;
-    }
+    const {names,available}=settings;
+    if(!available.has(name)) return render({error:'No named trace strokes on this net.'});
     let group=settings.group;
-    if(!group?.includes(name)) {
+    if(!group?.includes(name)&&settings.name!==name) {
       const key=channelKey(name);
       const matches=names.filter(n=>channelKey(n)===key);
       group=matches.length<=128?matches:[name];
       const mate=pairName(name);
       if(available.has(mate)&&!group.includes(mate)&&group.length<128) group.push(mate);
     }
-    analyse(fit,{name,group,page:settings.page==='Skew'?'Route':settings.page});
+    analyse(false,{name,group});
   }
   function editGroup() {
     reset();
-    const preview=selection.groupPreview(),inputs=new Map();
+    scroll();fitButton.disabled=true;
+    const {names,available}=settings;
+    const preview=groupPreview(),inputs=new Map();
+    panel.onkeydown=e=>{
+      if(e.key==='Escape') {e.preventDefault();e.stopPropagation();back();}
+    };
     const search=element('input','tool-search'),rows=box();
     search.type='search';search.placeholder='Find a signal…';search.setAttribute('aria-label','Find a signal');
     const chosen=new Set(settings.group),apply=button('',()=>{
@@ -6780,12 +6763,11 @@ function signalPanel({body,state,settings,initial,viewer,selection,run,focus,hig
     panel.replaceChildren(nav,rows);filter();preview(chosen);search.focus();
   }
   function analyse(fit=false,changes={}) {
-    const {name,stack,group,paths}={...settings,...changes};
-    if(!available.has(name)) return render(last);
-    // Keep the current result visible until the next net is ready.
+    const {stack,group,paths}={...settings,...changes};
+    // Preserve the current view while recalculating a path or group.
     if(!view) {
       reset();
-      panel.replaceChildren(button('Analyse '+name,()=>analyse(fit,changes)));
+      panel.replaceChildren(button('Retry analysis',load));
     }
     run('signal',{query:{name,stack,group,paths:Object.fromEntries(paths)}},out=>{
       // A cancelled request must leave the current route and its controls in sync.
@@ -6794,33 +6776,23 @@ function signalPanel({body,state,settings,initial,viewer,selection,run,focus,hig
     });
   }
   function render(out,fitOnOpen=false) {
-    reset();last=out;
-    const {stack,name,page}=settings;
-    activeNet=name;
+    reset();scroll();last=out;
+    const {stack,page}=settings;
     const redraw=()=>render(out);
-    const show=tab=>{settings.page=tab;render(out,true);};
     const target=element('div','tool-body');
-    const nav=element('div','signal-nav tool-body');
-    const tabs=row(...['Route','Skew'].map(tab=>{
-      const b=button(tab,()=>show(tab),'signal-tab');
-      b.setAttribute('aria-pressed',String(page===tab));return b;
-    }));
-    tabs.classList.add('signal-tabs');
-    const current=button('‹ Back to net',()=>selection.choose('net',name),'signal-back');
-    current.title='Back to net '+name;current.setAttribute('aria-label',current.title);
     const whole=out.pathCount>0&&out.pathCount===out.sections.length;
-    const fitButton=link(page==='Skew'?'Fit group':whole?'Fit route':'Fit net',()=>view?.fit());
-    nav.append(row(current,fitButton,link('Browse nets',browse)),element('strong','signal-name',name));
-    if(out.group) nav.append(tabs);
-    panel.replaceChildren(nav,target);
+    fitButton.disabled=false;
+    fitButton.textContent=page==='Skew'&&out.group?'Fit group':whole?'Fit route':'Fit net';
+    fitButton.onclick=()=>view?.fit();
+    panel.replaceChildren(target);
     const model=assumptions(stack,state.step,out,page);
     if(page==='Skew'&&out.group) {
-      view=skewView({target,out,settings,highlight,focus,viewer,editGroup,inspect:(n,fit)=>select(n,fit),redraw});
+      view=skewView({target,out,settings,highlight,focus,viewer,editGroup,inspect,redraw});
       fitButton.disabled=!view.canFit;
       target.append(model);
     } else if(out.error) {
-      view={fit:()=>selection.previewNet(name,true)};
-      if(!fitOnOpen) selection.previewNet(name,false);
+      view={fit:()=>preview(true)};
+      preview(false);
       target.append(note(out.error));
       target.append(model);
     } else {
@@ -6835,41 +6807,31 @@ function signalPanel({body,state,settings,initial,viewer,selection,run,focus,hig
       if(ends.clear) target.append(row(element('strong',null,out.pathCount?'Selected path':'Entire net'),ends.clear));
       target.append(ends.controls,metrics);
       const mate=out.group.find(g=>g.name===out.mate&&g.delay!=null);
-      if(out.mate) target.append(row(link('↔ '+out.mate,()=>select(out.mate,true)),
+      if(out.mate) target.append(row(link('↔ '+out.mate,()=>inspect(out.mate,true)),
         link(mate&&out.delay!=null?'Pair skew '+ps(Math.abs(out.delay-mate.delay)):'Compare skew',()=>show('Skew'))));
-      view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends,fitOnOpen});
+      view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends});
       return;
     }
     viewer.resize();
     if(fitOnOpen) view?.fit();
   }
-  if(initial?.edit) {
-    editing=true;
-    back=()=>initial.name?select(initial.name):idle();
-    editStack(panel,settings,defaults,back);
-  } else if(initial?.name) select(initial.name);
-  else idle();
   return {
-    get net(){return activeNet;},
+    load,reset,
+    get loading(){return panel.inert&&!last;},
     clicked(hit,p) {
-      if(editing) return;
-      if(view?.picking) return view.pick(hit,p);
-      const name=hit?.info.net;
-      // A nearby selected route must not intercept a different net pick.
-      if((!name||name===settings.name)&&view?.clicked?.(p)) return;
-      if(!name) return idle(hit);
-      if(settings.page!=='Skew'&&name===settings.name&&view) return;
-      select(name);
+      if(view?.picking) {view.pick(hit,p);return true;}
+      const net=hit?.info.net;
+      if((!net||net===name)&&view?.clicked?.(p)) return true;
+      return net===name;
     },
     escape() {
-      if(back) return back();
-      if(!view?.escape?.()) idle();
-    },
-    dispose(){view?.dispose?.();workspace.classList.remove('signal-mode');}
+      if(back) {back();return true;}
+      return !!view?.escape?.();
+    }
   };
 }
 
-return {signalPanel};
+return {editStack,signalPanel};
 })();
 
 const module_selection_js = (()=>{
@@ -6877,6 +6839,7 @@ const {element,note,row,button,result,list} = module_controls_js;
 const {artworkOf,boundsOf,componentPicker,placementKey} = module_inspection_js;
 const {featureBounds,emptyBounds,union} = module_model_js;
 const {svg} = module_icons_js;
+const {signalPanel,editStack} = module_signal_panel_js;
 
 const selectionModes=[
   {id:'feature',name:'Inspect feature',icon:'cursor',key:'V'},
@@ -6910,13 +6873,16 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
   changeSide,open,run,cancel,showToast}) {
   const panel=document.getElementById('selection-details');
   const filters={parts:'',nets:''};
+  let net,settings={page:'Overview'};
   let pickComponent,islands,islandList,pending,lastPick,traced=false,selected=false;
   function reset() {
+    net?.dispose();net=null;settings={page:'Overview'};
     pickComponent=islands=islandList=pending=lastPick=null;
     filters.parts=filters.nets='';
     traced=selected=false;panel.replaceChildren();
   }
   function clear() {
+    net?.dispose();net=null;
     cancel();pending=lastPick=null;state.selection=null;selected=false;
     clearOverlay();panel.replaceChildren();
   }
@@ -6937,6 +6903,7 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
   function activate(mode=state.selectionMode) {
     if(mode!==state.selectionMode) clear();
     enter(mode);
+    net?.resume();
     refreshSelection();
   }
   function heading(name,subtitle,icon) {
@@ -6975,11 +6942,11 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
     }
     return line;
   }
-  function appendPins(pins,component) {
-    if(!pins.length) {panel.append(note('No pin references in this export.'));return;}
+  function appendPins(target,pins,component) {
+    if(!pins.length) {target.append(note('No pin references in this export.'));return;}
     const rows=element('div','tool-list');
     const title=element('h3','section-title');
-    panel.append(title);
+    target.append(title);
     function renderPins(term='') {
       const matches=term?pins.filter(([label,r])=>
         [label,r.info.net,r.info.component].join(' ').toLowerCase().includes(term)):pins;
@@ -6991,9 +6958,9 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
       search.placeholder=component?'Filter pins or nets…':'Filter components or pins…';
       search.setAttribute('aria-label',search.placeholder);
       search.oninput=()=>renderPins(search.value.trim().toLowerCase());
-      panel.append(search);
+      target.append(search);
     }
-    panel.append(rows);renderPins();
+    target.append(rows);renderPins();
   }
   function netGroups(members) {
     // Keep pours translucent and follow layer visibility while navigating.
@@ -7006,34 +6973,90 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
     const groups=(map,alpha)=>[...map].map(([layer,features])=>[accent,features,alpha,layer]);
     return [...groups(fills,.38),...groups(lines,1)];
   }
+  function overview(target,members,component) {
+    target.append(element('h3','section-title','LAYERS'),
+      note([...new Set(members.map(r=>r.layer.name))].join(', ')));
+    appendPins(target,connectionsFor(members,component),component);
+  }
+  function netView(name,members) {
+    heading(name,'Net · '+members.length+' features','nets');
+    const fitButton=link('Fit net');
+    const target=element('div','tool-body');
+    const pages=['Overview','Impedance','Skew'];
+    const buttons=pages.map(page=>button(page,()=>show(page),'signal-tab'));
+    const tabs=row(...buttons);
+    tabs.className+=' signal-tabs';
+    panel.append(row(fitButton,browseButton(false)),tabs,target);
+    let analysis,groups,bounds,suspended=false;
+    function preview(fit) {
+      groups??=netGroups(members);
+      if(fit) bounds??=boundsOf(members);
+      displayNet(groups,bounds,fit);
+    }
+    function inspect(next,impedance=false) {
+      if(impedance) settings.page='Impedance';
+      if(next===name) show(settings.page);
+      else choose('net',next);
+    }
+    function show(page) {
+      settings.page=page;
+      buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(pages[i]===page)));
+      // Both analysis tabs use the same request. Let it finish when switching
+      // between them, but cancel immediately on the way back to Overview.
+      if(page!=='Overview'&&analysis?.loading) return;
+      cancel();analysis?.reset();
+      target.replaceChildren();
+      fitButton.textContent='Fit net';fitButton.onclick=()=>preview(true);fitButton.disabled=false;
+      if(page==='Overview') {
+        target.className='tool-body';
+        overview(target,members,false);
+        preview(false);
+      } else {
+        target.className='tool-body signal-panel';
+        analysis??=signalPanel({panel:target,name,state,settings,viewer,groupPreview,preview,run,focus,
+          highlight,clearOverlay,fitButton,inspect,show});
+        analysis.load();
+      }
+    }
+    show(settings.page);
+    return {
+      name,
+      clicked:(hit,p)=>!suspended&&settings.page!=='Overview'&&analysis?.clicked(hit,p),
+      escape:()=>!suspended&&analysis?.escape(),
+      suspend() {cancel();analysis?.reset();suspended=true;},
+      resume() {if(suspended) {suspended=false;show(settings.page);}},
+      dispose:()=>analysis?.reset()
+    };
+  }
   function choose(mode,name,{pick,source,zoom=false}={}) {
     const component=mode==='component';
     let members=pick?.members||(component?data().parts:data(true).nets).get(name);
     if(!members?.length) return showToast('No matching '+mode,name,'warning');
-    if(component&&source) {
+    clear();enter(mode);
+    if(!component) {
+      net=netView(name,members);
+      refreshSelection();
+      return;
+    }
+    if(source) {
       const key=placementKey(source.parents);
       members=members.filter(r=>placementKey(r.parents)===key);
     }
-    clear();enter(mode);
     const bounds=pick?.bounds?.every(Number.isFinite)?pick.bounds:boundsOf(members);
-    const part=component?(members.find(r=>r.layer.kind==='Components')||members.find(r=>r.layer.kind==='Silkscreen')||members[0]):null;
-    const artwork=component?members.filter(r=>r.layer.kind!=='Components'&&r.f.type!=='text'):members;
-    const groups=component?[[accent,(artwork.length?artwork:members).map(artworkOf)]]:netGroups(members);
+    const part=members.find(r=>r.layer.kind==='Components')||members.find(r=>r.layer.kind==='Silkscreen')||members[0];
+    const artwork=members.filter(r=>r.layer.kind!=='Components'&&r.f.type!=='text');
+    const groups=[[accent,(artwork.length?artwork:members).map(artworkOf)]];
     function show(fit) {
-      if(!component) return displayNet(groups,bounds,fit);
       if(fit&&['Top','Bottom'].includes(part.layer.side)&&state.viewSide!==part.layer.side) changeSide(part.layer.side);
       if(fit) focus(bounds,4);
       highlight(groups,.45,bounds);
     }
-    const pins=connectionsFor(members,component);
-    heading(name,component?['Component',part.layer.side].filter(Boolean).join(' · '):'Net · '+members.length+' features',component?'chip':'nets');
-    if(part?.f.part) panel.append(note(part.f.part));
-    panel.append(row(link(component?'Fit component':'Fit net',()=>show(true)),browseButton(component)),
-      element('h3','section-title','LAYERS'),note([...new Set(members.map(r=>r.layer.name))].join(', ')));
-    if(!component) panel.append(link('Analyse signal · impedance map',()=>open('signals',{name})));
-    appendPins(pins,component);
+    heading(name,['Component',part.layer.side].filter(Boolean).join(' · '),'chip');
+    if(part.f.part) panel.append(note(part.f.part));
+    panel.append(row(link('Fit component',()=>show(true)),browseButton(true)));
+    overview(panel,members,true);
     // Follow a link to a distant part without disturbing a nearby inspection.
-    if(component&&source&&!zoom) {
+    if(source&&!zoom) {
       const [x,y]=viewer.screen(...source.centre);
       zoom=x<0||x>viewer.width||y<0||y>viewer.height;
     }
@@ -7068,7 +7091,7 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
       else if(zoom) showToast('No copper found','Pick inside a filled area on the copper layer.','warning');
     });
   }
-  function pick(p,inspectNet) {
+  function pick(p) {
     viewer.canvas.focus({preventScroll:true});
     const mode=state.selectionMode;
     if(mode==='component') {
@@ -7077,7 +7100,7 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
       if(target) return choose(mode,target.name,{pick:target});
     } else if(mode==='net') {
       const hit=viewer.hit(...p,'net');
-      if(inspectNet) return inspectNet(hit,p);
+      if(net?.clicked(hit,p)) return;
       if(hit?.info?.net&&data(true).nets.has(hit.info.net)) return choose(mode,hit.info.net);
       if(hit?.layer.kind==='Copper') return trace(hit);
     }
@@ -7093,10 +7116,6 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
     focus(bounds,2);
     highlight(groups.map(([color,features,alpha])=>[color,features,alpha]),.74);
   }
-  function previewNet(name,fit) {
-    const members=data(true).nets.get(name);
-    if(members) displayNet(netGroups(members),boundsOf(members),fit);
-  }
   // Reuse the net picker's layer visibility and artwork. Only build new
   // highlights when a net enters the draft group.
   function groupPreview() {
@@ -7108,7 +7127,7 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
       else clearOverlay();
     };
   }
-  function browser(body,id,inspectNet) {
+  function browser(body,id) {
     const component=id==='parts',mode=component?'component':'net';
     const all=sorted(component?data().parts:data(true).nets);
     const search=element('input','tool-search');search.type='search';
@@ -7123,9 +7142,9 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
         component&&records.some(r=>r.f.part?.toLowerCase().includes(term)));
       count.textContent=filtered.length+(component?' component':' named net')+(filtered.length===1?'':'s')+' · All layers';
       list(rows,filtered,([name,members])=>result(name,component?
-        members.find(r=>r.f.part)?.f.part||members[0].layer.side:members.length+' features',()=>inspectNet?inspectNet(name):choose(mode,name,{zoom:true})),
+        members.find(r=>r.f.part)?.f.part||members[0].layer.side:members.length+' features',()=>choose(mode,name,{zoom:component})),
         all.length?'No matches':component?'No reference designators in this step.':'No named nets. Click visible copper to trace an island.');
-      if(!component&&!inspectNet&&islands) {
+      if(!component&&islands) {
         const matches=islands.filter(g=>[g.name,...g.nets].join(' ').toLowerCase().includes(term));
         const browse=element('div','tool-list');
         list(browse,matches,g=>result(g.name+' · '+(g.nets.join(' / ')||'Unnamed'),g.layers.join(', '),()=>{
@@ -7138,11 +7157,14 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
       if(islands) renderList();
       else run('connectivity',{query:{list:true}},res=>{islands=res;renderList();});
     }
-    if(!component&&!inspectNet) {
+    if(!component) {
       islandList=groups;
       body.insertBefore(button('Trace copper islands',browseIslands,'primary'),search);
     }
     search.onkeydown=e=>{
+      if(e.key==='Escape'&&!component&&net) {
+        e.preventDefault();e.stopPropagation();activate('net');return;
+      }
       if(e.key==='Enter') rows.querySelector('.tool-result')?.click();
       if(e.key==='ArrowDown') {e.preventDefault();rows.querySelector('button')?.focus();}
     };
@@ -7154,13 +7176,18 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
       else current.nextElementSibling?.focus();
     };
     search.oninput=renderList;renderList();search.focus();
-    if(!component&&!inspectNet&&traced&&!islands) browseIslands();
+    if(!component&&traced&&!islands) browseIslands();
   }
   function cancelTrace() {
     traced=false;pending=islands=lastPick=null;
     islandList?.replaceChildren();
   }
-  return {activate,clear,reset,render,pick,choose,trace,browser,previewNet,groupPreview,cancelTrace};
+  return {activate,clear,reset,render,pick,choose,browser,cancelTrace,
+    get net(){return net?.name;},
+    suspend(){net?.suspend();},
+    escape(){return net?.escape();},
+    editStackup(pane,back){editStack(pane,state,settings,back);}
+  };
 }
 
 return {selectionModes,connectionsFor,selectionController};
@@ -7502,7 +7529,6 @@ return {revisionPanel,sectionView};
 })();
 
 const module_tools_js = (()=>{
-const {signalPanel} = module_signal_panel_js;
 const {element,note,row,button,choice,field,number,toggle,result,list} = module_controls_js;
 const {catalog,artworkOf,drillCsv,attachNets,electricalLayer} = module_inspection_js;
 const {snapPoint,constrain,distance} = module_measure_js;
@@ -7511,7 +7537,7 @@ const {saveBlob,exportCamera,exportPng} = module_export_js;
 const {svg} = module_icons_js;
 const {revisionPanel,sectionView} = module_review_js;
 
-const entries=[['parts','Components','chip'],['nets','Nets','nets'],['signals','Signal integrity','signal'],['drills','Drill table','holes'],
+const entries=[['parts','Components','chip'],['nets','Nets','nets'],['drills','Drill table','holes'],
   ['checks','Manufacturing checks','check'],['section','Cross-section','section'],['revision','Compare revisions','revisions'],
   ['measure','Measurements','ruler'],['export','Export image','download']];
 const accent='#73efcf',palette=['#6ce0cc','#ffbe75','#92b7ff','#ed93de','#f8df76','#a7e883','#ff967d'];
@@ -7522,7 +7548,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
   const pane=document.getElementById('tools-pane'),dialog=document.getElementById('dialog');
   const content=element('div','tool-content');
   let current='',index,netIndex,worker,tracer,overlay,first,mode='Auto',sectionStart,cutting=false;
-  let signalWorker,signals,queuedPick,signalState={};
+  let signalWorker,queuedPick,busyPanel;
   let findings=null,revision={},dispose,sectionResult;
   const format=v=>state.units==='in'?(v/25.4).toFixed(4)+' in':size(v);
   const isGerber=()=>(state.step.format||state.board.format)==='Gerber';
@@ -7542,7 +7568,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
   const selection=selectionController({state,viewer,data,enter,refreshSelection,highlight,clearOverlay,focus,
     changeSide,open,run,cancel,showToast});
   function enter(mode) {
-    if(state.tab==='tools') {leave();state.selection=null;}
+    if(state.tab==='tools') {leave(mode==='net');state.selection=null;}
     state.selectionMode=mode;state.tab='selection';state.tool='select';
   }
   state.dimensions=[];
@@ -7591,7 +7617,8 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
     if(worker&&worker===tracer) {tracer=null;selection.cancelTrace();}
     if(worker===signalWorker) {signalWorker=null;queuedPick=null;}
     worker?.terminate();worker=null;
-    status.hidden=true;body.inert=false;
+    if(busyPanel) busyPanel.inert=false;
+    busyPanel=null;status.hidden=true;
   }
   function makeWorker(source) {
     const bundled=document.getElementById(source)?.textContent;
@@ -7614,7 +7641,9 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
     cancel();
     const tracing=task==='connectivity',signal=task==='signal',reuse=tracing?tracer:signal&&signalWorker;
     (state.tab==='selection'?document.getElementById('selection-pane'):content).prepend(status);
-    status.hidden=false;body.inert=true;
+    // The shared net tabs stay available while a signal calculation runs.
+    busyPanel=signal?document.querySelector('#selection-details .signal-panel'):body;
+    busyPanel.inert=true;status.hidden=false;
     const label=element('span',null,tracing?'Tracing copper…':'Working…');
     status.replaceChildren(label,link('Cancel',cancel));
     const fail=message=>{cancel();showToast('Could not finish',message,'warning',0);};
@@ -7657,15 +7686,14 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
     leave();
     body.replaceChildren();redrawMeasures=null;
     tracer?.terminate();tracer=null;
-    signalState={};
     selection.reset();index=netIndex=findings=sectionResult=null;
     revision.output?.bitmaps?.forEach(b=>b.close());revision={};
     if(!keepDimensions) state.dimensions=[];
     current='';state.tool='select';
   }
-  function leave() {
-    signals?.dispose();signals=queuedPick=null;
-    signalWorker?.terminate();signalWorker=null;
+  function leave(keepSignals=false) {
+    queuedPick=null;
+    if(!keepSignals) {signalWorker?.terminate();signalWorker=null;}
     cancel();dispose?.();dispose=null;clearOverlay();
     if(first) state.selection=null;
     state.snap=null;state.measure=[];first=sectionStart=null;cutting=false;
@@ -7673,8 +7701,11 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
   }
   function open(id='',initial) {
     if(id==='export') return exportDialog();
-    leave();selection.clear();current=id;
-    if(id==='parts'||id==='nets'||id==='signals') state.selectionMode=id==='parts'?'component':'net';
+    leave(id==='nets');
+    if(id==='nets'&&selection.net) selection.suspend();
+    else selection.clear();
+    current=id;
+    if(id==='parts'||id==='nets') state.selectionMode=id==='parts'?'component':'net';
     state.tab='tools';state.tool=id==='measure'?'measure':'select';
     const workspace=document.querySelector('.workspace');
     workspace.classList.remove('inspector-hidden');
@@ -7687,7 +7718,6 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
     if(id==='measure') measurePanel();
     if(id==='parts'||id==='nets') selection.browser(body,id);
     if(id==='drills') drillPanel();
-    if(id==='signals') signals=signalPanel({body,state,viewer,selection,run,highlight,clearOverlay,focus,initial,settings:signalState});
     if(id==='checks') checkPanel();
     if(id==='section') sectionPanel(initial);
     if(id==='revision') dispose=revisionPanel({body,state,viewer,run,revision,highlight,clearOverlay,focus,showToast});
@@ -7769,12 +7799,10 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
     viewer.schedule();
   }
   function clicked(p,alt) {
-    if(signals&&!alt) {
-      prepareNets();
-      selection.pick(p,(hit,point)=>{
-        if(worker) queuedPick=()=>signals.clicked(hit,point);
-        else signals.clicked(hit,point);
-      });
+    if(worker&&worker===signalWorker) {
+      // Coalesce rapid picks without restarting the board index.
+      const point=viewer.world(...p);
+      queuedPick=()=>selection.pick(viewer.screen(...point));
       return true;
     }
     if(state.tool!=='measure'&&!cutting) return false;
@@ -7914,15 +7942,18 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
   }
   content.append(status,body);pane.append(content);
   return {open,reset,leave,pointer,clicked,featureActions,exportDialog,selection,
-    showSelection(){if(signals?.net) selection.choose('net',signals.net);else selection.activate();},
+    showSelection(){selection.activate();},
     stopTrace(){if(worker&&worker===tracer) cancel();},
     pick(p){prepareNets();selection.pick(p);},
-    cancelPoint(){if(signals&&!worker) return signals.escape();state.snap=null;first=sectionStart=null;cutting=false;if(state.tab==='tools') {cancel();clearOverlay();}else selection.clear();},
+    cancelPoint(){
+      if(state.tab==='selection'&&!worker&&selection.escape()) return;
+      if(state.tab==='tools'&&current==='nets'&&selection.net&&!worker) return selection.activate('net');
+      state.snap=null;first=sectionStart=null;cutting=false;
+      if(state.tab==='tools') {cancel();clearOverlay();}else selection.clear();
+    },
     get cutting(){return cutting;},
     get picking(){return !!first;},
     get active(){return current;},
-    get signalNet(){return signals?.net;},
-    get inspectingSignals(){return !!signals;},
     updateUnits(){if(state.tab==='tools'&&current==='measure') redrawMeasures?.();}};
 }
 
@@ -7965,8 +7996,7 @@ function toggleModes(show) {
 }
 function selectMode(mode) {
   toggleModes(false);
-  if(mode==='net'&&tools.inspectingSignals) {state.tool='select';refreshTool();}
-  else tools.selection.activate(mode);
+  tools.selection.activate(mode);
   canvas.focus({preventScroll:true});
 }
 for(const {id,name,icon,key} of selectionModes) {
@@ -8155,6 +8185,7 @@ function inspectionList(rows,ordered=false) {
   }
   return list;
 }
+let closeStackEditor;
 function renderStackup(pane) {
   const {stackup}=state.step;
   const summary=state.summary??=summarizeBoard(state.layers);
@@ -8171,7 +8202,17 @@ function renderStackup(pane) {
   pane.replaceChildren(node('h3','section-title','BOARD PARAMETERS'),properties);
   if(copper.length) {
     const edit=node('button','button secondary','Edit stackup');
-    edit.onclick=()=>tools.open('signals',{edit:true,name:state.stackupNet});
+    edit.onclick=()=>{
+      closeStackEditor=()=>{
+        closeStackEditor=null;
+        const name=tools.selection.net;
+        if(name) {
+          pane.replaceChildren();
+          tools.selection.choose('net',name);
+        } else renderStackup(pane);
+      };
+      tools.selection.editStackup(pane,closeStackEditor);
+    };
     pane.append(edit);
   }
   if(widths.length) {
@@ -8249,10 +8290,14 @@ function renderInspector() {
   const pane=$('feature-pane');
   $('selection-pane').hidden=state.tab!=='selection';
   $('stackup-pane').hidden=state.tab!=='stackup';
+  if(closeStackEditor&&state.tab!=='stackup') {
+    closeStackEditor=null;
+    $('stackup-pane').replaceChildren();
+  }
   $('tools-pane').hidden=state.tab!=='tools';
   for(const tab of ['board','stackup','selection','tools']) press(tab+'-tab',state.tab===tab);
   if(state.tab==='tools') return;
-  if(state.tab==='stackup') {renderStackup($('stackup-pane'));return;}
+  if(state.tab==='stackup') {if(!closeStackEditor) renderStackup($('stackup-pane'));return;}
   const l=state.active,b=viewer.bounds;
   const copper=state.layers.filter(l=>l.kind==='Copper').length;
   const drills=state.layers.filter(l=>l.kind==='Drill').reduce((sum,l)=>sum+count(l),0);
@@ -8402,6 +8447,7 @@ function openDialog(title,type,content) {
 
 function updateLayerAssignment(original,index,override) {
   if(state.tab==='tools') state.tab='board';
+  closeStackEditor=null;
   tools.reset(true);
   if(override) state.assignments.set(original,override);
   else state.assignments.delete(original);
@@ -8577,6 +8623,7 @@ function help() {
     node('h3',null,'Board appearance'),
     node('p',null,'Realistic uses green mask, copper, gray paste and an FR-4-style laminate preview. Hide the solder mask or lower its opacity to inspect the copper underneath. Hide paste to inspect the pads it covers. All overlays both sides. A closed board profile is needed to shade the full laminate area.'),
     node('h3',null,'Selection'),node('p',null,'Use the arrow beside the selection button to choose Feature, Net or Component. Click a footprint or connection to inspect it. In Selection, follow a net or component name to switch modes, or use the target button to zoom to a pin.'),
+    node('p',null,'Press N and click a named net, or search Tools → Nets. In Selection, choose Overview for connections, Impedance for trace colours and path measurements, or Skew to compare channels.'),
     folder,demoButton,node('h3',null,'Keyboard shortcuts'),...keyboard,
     node('h3',null,'Inspection tools'),node('p',null,'Open Tools to find components and nets, inspect drills, check manufacturing limits, cut a cross-section or compare two board revisions. Press M to measure. Hold Alt for a free point. Escape cancels the current pick or clears a highlight. Export saves a PNG locally.')
   ]);
@@ -8688,11 +8735,12 @@ const run={
 };
 function leaveTab() {
   if(state.tab==='tools') tools.leave();
-  else tools.stopTrace();
+  else {
+    tools.stopTrace();
+    if(state.tab==='selection') tools.selection.suspend();
+  }
 }
 function switchTab(tab) {
-  // Remember the inspected net across stackup redraws, before leaving the tool.
-  if(tab==='stackup'&&state.tab!==tab) state.stackupNet=tools.signalNet;
   leaveTab();
   state.tab=tab;renderInspector();refreshTool();
 }
@@ -8706,6 +8754,7 @@ document.addEventListener('keydown',event=>{
   if($('dialog').open) return;
   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='o') {event.preventDefault();run.open();return;}
   if(event.ctrlKey||event.metaKey||event.altKey) return;
+  if(event.key==='Escape'&&closeStackEditor) return closeStackEditor();
   if(event.key==='Escape'&&event.target.closest('#selection-details input[type=search]')&&!event.target.value) canvas.focus();
   else if(/^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
   if(event.key==='Escape'&&!modeMenu.hidden) {toggleModes(false);options.focus();return;}
@@ -8753,6 +8802,7 @@ canvas.addEventListener('pointermove',e=>{
   if(state.tool==='measure'||tools.cutting) tools.pointer(state.cursor,e.altKey);
 });
 function clickBoard(p,alt) {
+  if(closeStackEditor) return;
   if(!tools.clicked(p,alt)) tools.pick(p);
   viewer.schedule();
 }

@@ -118,7 +118,7 @@ export function routePicker({sections,ends},viewer,settings,map) {
   return {section,point};
 }
 
-export function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends,fitOnOpen}) {
+export function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends}) {
   const {sections,pathCount}=out,{stack}=settings;
   const path=pathCount===sections.length?sections:sections.slice(0,pathCount);
   const partial=pathCount>0&&pathCount<sections.length;
@@ -200,7 +200,6 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
   target.append(model);
   paint(-1);
   viewer.resize();
-  if(fitOnOpen) fit();
   const board=viewer.canvas;
   function togglePick() {
     picking=!picking;

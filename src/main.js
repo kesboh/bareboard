@@ -33,8 +33,7 @@ function toggleModes(show) {
 }
 function selectMode(mode) {
   toggleModes(false);
-  if(mode==='net'&&tools.inspectingSignals) {state.tool='select';refreshTool();}
-  else tools.selection.activate(mode);
+  tools.selection.activate(mode);
   canvas.focus({preventScroll:true});
 }
 for(const {id,name,icon,key} of selectionModes) {
@@ -223,6 +222,7 @@ function inspectionList(rows,ordered=false) {
   }
   return list;
 }
+let closeStackEditor;
 function renderStackup(pane) {
   const {stackup}=state.step;
   const summary=state.summary??=summarizeBoard(state.layers);
@@ -239,7 +239,17 @@ function renderStackup(pane) {
   pane.replaceChildren(node('h3','section-title','BOARD PARAMETERS'),properties);
   if(copper.length) {
     const edit=node('button','button secondary','Edit stackup');
-    edit.onclick=()=>tools.open('signals',{edit:true,name:state.stackupNet});
+    edit.onclick=()=>{
+      closeStackEditor=()=>{
+        closeStackEditor=null;
+        const name=tools.selection.net;
+        if(name) {
+          pane.replaceChildren();
+          tools.selection.choose('net',name);
+        } else renderStackup(pane);
+      };
+      tools.selection.editStackup(pane,closeStackEditor);
+    };
     pane.append(edit);
   }
   if(widths.length) {
@@ -317,10 +327,14 @@ function renderInspector() {
   const pane=$('feature-pane');
   $('selection-pane').hidden=state.tab!=='selection';
   $('stackup-pane').hidden=state.tab!=='stackup';
+  if(closeStackEditor&&state.tab!=='stackup') {
+    closeStackEditor=null;
+    $('stackup-pane').replaceChildren();
+  }
   $('tools-pane').hidden=state.tab!=='tools';
   for(const tab of ['board','stackup','selection','tools']) press(tab+'-tab',state.tab===tab);
   if(state.tab==='tools') return;
-  if(state.tab==='stackup') {renderStackup($('stackup-pane'));return;}
+  if(state.tab==='stackup') {if(!closeStackEditor) renderStackup($('stackup-pane'));return;}
   const l=state.active,b=viewer.bounds;
   const copper=state.layers.filter(l=>l.kind==='Copper').length;
   const drills=state.layers.filter(l=>l.kind==='Drill').reduce((sum,l)=>sum+count(l),0);
@@ -470,6 +484,7 @@ function openDialog(title,type,content) {
 
 function updateLayerAssignment(original,index,override) {
   if(state.tab==='tools') state.tab='board';
+  closeStackEditor=null;
   tools.reset(true);
   if(override) state.assignments.set(original,override);
   else state.assignments.delete(original);
@@ -645,6 +660,7 @@ function help() {
     node('h3',null,'Board appearance'),
     node('p',null,'Realistic uses green mask, copper, gray paste and an FR-4-style laminate preview. Hide the solder mask or lower its opacity to inspect the copper underneath. Hide paste to inspect the pads it covers. All overlays both sides. A closed board profile is needed to shade the full laminate area.'),
     node('h3',null,'Selection'),node('p',null,'Use the arrow beside the selection button to choose Feature, Net or Component. Click a footprint or connection to inspect it. In Selection, follow a net or component name to switch modes, or use the target button to zoom to a pin.'),
+    node('p',null,'Press N and click a named net, or search Tools → Nets. In Selection, choose Overview for connections, Impedance for trace colours and path measurements, or Skew to compare channels.'),
     folder,demoButton,node('h3',null,'Keyboard shortcuts'),...keyboard,
     node('h3',null,'Inspection tools'),node('p',null,'Open Tools to find components and nets, inspect drills, check manufacturing limits, cut a cross-section or compare two board revisions. Press M to measure. Hold Alt for a free point. Escape cancels the current pick or clears a highlight. Export saves a PNG locally.')
   ]);
@@ -756,11 +772,12 @@ const run={
 };
 function leaveTab() {
   if(state.tab==='tools') tools.leave();
-  else tools.stopTrace();
+  else {
+    tools.stopTrace();
+    if(state.tab==='selection') tools.selection.suspend();
+  }
 }
 function switchTab(tab) {
-  // Remember the inspected net across stackup redraws, before leaving the tool.
-  if(tab==='stackup'&&state.tab!==tab) state.stackupNet=tools.signalNet;
   leaveTab();
   state.tab=tab;renderInspector();refreshTool();
 }
@@ -774,6 +791,7 @@ document.addEventListener('keydown',event=>{
   if($('dialog').open) return;
   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='o') {event.preventDefault();run.open();return;}
   if(event.ctrlKey||event.metaKey||event.altKey) return;
+  if(event.key==='Escape'&&closeStackEditor) return closeStackEditor();
   if(event.key==='Escape'&&event.target.closest('#selection-details input[type=search]')&&!event.target.value) canvas.focus();
   else if(/^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
   if(event.key==='Escape'&&!modeMenu.hidden) {toggleModes(false);options.focus();return;}
@@ -821,6 +839,7 @@ canvas.addEventListener('pointermove',e=>{
   if(state.tool==='measure'||tools.cutting) tools.pointer(state.cursor,e.altKey);
 });
 function clickBoard(p,alt) {
+  if(closeStackEditor) return;
   if(!tools.clicked(p,alt)) tools.pick(p);
   viewer.schedule();
 }

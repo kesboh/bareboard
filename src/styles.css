@@ -276,12 +276,15 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 @media(max-width:490px){.view-controls{gap:5px}.segmented button{padding-inline:8px}}
 @media(max-height:500px){.minimap{display:none}.panel-heading{height:40px;min-height:40px}.tool-rail{gap:1px}.tool-rail .icon{height:26px;width:26px}}
 
-/* Signal inspector */
-@media(max-height:800px){.signal-mode .minimap{width:112px}}
-@media(max-width:1060px),(max-height:670px){.signal-mode .minimap{display:none}}
-.signal-mode .inspector-content{padding-top:4px;scrollbar-gutter:stable}
+/* Net inspector */
+.signal-tabs{position:sticky;top:-14px;z-index:2;background:var(--panel);border-bottom:1px solid var(--border);gap:0}
+.signal-tabs .button{flex:1 0 auto;min-height:32px;padding-inline:2px;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);font-size:11px}
+.signal-tabs .button:hover{background:var(--surface)}
+.signal-tabs [aria-pressed="true"]{color:var(--accent-text);border-bottom-color:var(--accent)}
 .signal-panel,.signal-panel .tool-body{font-size:12px;gap:10px}
-.signal-panel .signal-nav{position:sticky;top:-4px;z-index:2;gap:6px;padding:5px 0;background:var(--panel)}
+.signal-panel[inert]>.button{display:none}
+.signal-panel .signal-nav{position:sticky;top:19px;z-index:2;gap:6px;padding:5px 0;background:var(--panel)}
+#stackup-pane .signal-nav{top:-14px}
 .signal-nav .tools-row{gap:4px}
 .signal-panel>.section-title{margin:0}
 .signal-stack{border-radius:6px;overflow:hidden;margin-top:-10px}
@@ -295,13 +298,6 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 .stack-band .assignment-field{min-width:0;gap:1px;text-align:center}
 .stack-band .assignment-field input{min-height:27px;padding:3px;font:12px var(--mono);background:var(--canvas);scroll-margin-top:96px;appearance:textfield}
 .stack-band input::-webkit-inner-spin-button{appearance:none}
-.signal-panel .signal-back{padding:2px 0;color:var(--accent-text)}
-.signal-nav .signal-name{font-size:13px;line-height:1.25}
-.signal-panel .signal-back:hover{text-decoration:underline}
-.signal-panel .signal-tabs{border-bottom:1px solid var(--border)}
-.signal-tabs .button{flex:1;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);font-size:12px}
-.signal-tabs .button:hover{background:var(--surface)}
-.signal-tabs [aria-pressed="true"]{color:var(--accent-text);border-bottom-color:var(--accent)}
 .signal-panel .signal-modes button{flex:1;border:0;min-height:26px;padding-inline:4px}
 .signal-panel summary{cursor:pointer;color:var(--accent-text);font-size:11px}
 .signal-panel summary:hover,.signal-panel .link-button:hover{text-decoration:underline}

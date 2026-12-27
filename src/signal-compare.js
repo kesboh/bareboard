@@ -59,7 +59,7 @@ export function skewView({target,out,settings,editGroup,inspect,redraw,highlight
     const key=row(element('span',null,'← Earlier'),element('span',null,'Δ from reference'),element('span',null,'Later →'));
     key.firstChild.style.color=other;key.lastChild.style.color=trace;
     if(!lines.length) target.append(note('Group too large for board preview. Timing includes all resolved channels.'));
-    else target.append(note('White marks the reference. Hover to isolate a channel or click to inspect its route.'));
+    else target.append(note('White marks the reference. Hover to isolate a channel. Click a row to inspect impedance.'));
     target.append(key);
   }
   target.append(rows);
@@ -94,5 +94,5 @@ export function skewView({target,out,settings,editGroup,inspect,redraw,highlight
     if(match) inspect(match.name);
     return !!match;
   }
-  return {fit,escape:fit,clicked,canFit:!!lines.length};
+  return {fit,clicked,canFit:!!lines.length};
 }

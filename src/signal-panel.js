@@ -1,7 +1,7 @@
 import {routeView} from './signal-route.js';
 import {skewView} from './signal-compare.js';
 import {layerMicrons} from './materials.js';
-import {element,note,row,button,choice,field,number,result,list,toggle} from './controls.js';
+import {element,note,row,button,choice,field,number,list,toggle} from './controls.js';
 import {signalStack,usedStackInputs,pairName,channelKey} from './signal-stack.js';
 const mm=v=>v.toFixed(3)+' mm';
 const ps=v=>v==null?'—':v.toFixed(1)+' ps';
@@ -9,7 +9,12 @@ const link=(text,fn)=>button(text,fn,'link-button');
 const title=text=>element('h3','section-title',text);
 const box=()=>element('div','tool-list');
 
-function editStack(panel,settings,defaults,back) {
+export function editStack(pane,state,settings,back) {
+  const defaults=()=>signalStack(state.layers,state.step.stackup);
+  settings.stack??=defaults();
+  const panel=element('div','tool-body signal-panel');
+  pane.replaceChildren(panel);
+  pane.closest('.inspector-content').scrollTop=0;
   const draft=structuredClone(settings.stack);
   const inputs=[];
   function input(layer,key,caption) {
@@ -158,65 +163,49 @@ function endpoints(out,settings,analyse) {
   return {controls,names,clear,pick,prompt,update};
 }
 
-export function signalPanel({body,state,settings,initial,viewer,selection,run,focus,highlight,clearOverlay}) {
-  const panel=element('div','tool-body signal-panel');
-  body.append(panel);
-  const defaults=()=>signalStack(state.layers,state.step.stackup);
-  settings.stack??=defaults();
+// Mounted only when analysis is requested for a named net. Both views
+// share the same result, including when returning from Overview.
+export function signalPanel({panel,name,state,settings,viewer,groupPreview,preview,run,focus,highlight,clearOverlay,fitButton,inspect,show}) {
+  settings.stack??=signalStack(state.layers,state.step.stackup);
   settings.paths??=new Map();
-  settings.page='Route';
-  const scroll=()=>{body.closest('.inspector-content').scrollTop=0;};
-  if(!settings.stack.length) {panel.append(note('Assign copper layers to inspect signals.'));return;}
-  const workspace=panel.closest('.workspace');
-  workspace.classList.add('signal-mode');
-  let names,available,view,last,back,editing=false,activeNet=initial?.name;
-  panel.onkeydown=e=>{
-    if(e.key==='Escape'&&back) {e.preventDefault();e.stopPropagation();back();}
-  };
+  const scroll=()=>{panel.closest('.inspector-content').scrollTop=0;};
+  let view,last,back;
   function reset() {
-    view?.dispose?.();view=null;back=null;editing=false;clearOverlay();scroll();
+    view?.dispose?.();view=null;back=null;clearOverlay();
+    panel.onkeydown=null;
   }
-  function idle(hit) {
-    reset();last=null;activeNet=null;settings.page='Route';
-    panel.replaceChildren(title('NET'),note('Click a pad, via or trace to inspect its net.'),
-      link('Browse nets',browse));
-    if(hit?.layer.kind==='Copper') panel.append(note('This copper has no net name. Signal analysis needs named trace strokes.'),
-      link('Trace connected copper',()=>selection.trace(hit)));
-  }
-  function browse() {
-    reset();
-    back=()=>last?render(last):idle();
-    panel.replaceChildren(row(title('NETS'),link('Cancel',back)));
-    selection.browser(panel,'nets',name=>select(name,true));
-  }
-  function select(name,fit=false) {
-    if(!names) {
-      panel.replaceChildren(button('Index signal routes',()=>select(name,fit)));
+  function load() {
+    if(last) return render(last);
+    if(!settings.stack.length) return render({error:'Assign copper layers to inspect signals.'});
+    if(!settings.names) {
+      panel.replaceChildren(button('Retry analysis',load));
       run('signal',{query:{}},out=>{
-        names=out.names.sort(new Intl.Collator(undefined,{numeric:true}).compare);
-        available=new Set(names);
-        select(name,fit);
+        settings.names=out.names.sort(new Intl.Collator(undefined,{numeric:true}).compare);
+        settings.available=new Set(settings.names);
+        load();
       });
       return;
     }
-    if(!available.has(name)) {
-      settings.name=name;settings.page='Route';
-      render({error:'No named trace strokes on this net.'},fit);
-      return;
-    }
+    const {names,available}=settings;
+    if(!available.has(name)) return render({error:'No named trace strokes on this net.'});
     let group=settings.group;
-    if(!group?.includes(name)) {
+    if(!group?.includes(name)&&settings.name!==name) {
       const key=channelKey(name);
       const matches=names.filter(n=>channelKey(n)===key);
       group=matches.length<=128?matches:[name];
       const mate=pairName(name);
       if(available.has(mate)&&!group.includes(mate)&&group.length<128) group.push(mate);
     }
-    analyse(fit,{name,group,page:settings.page==='Skew'?'Route':settings.page});
+    analyse(false,{name,group});
   }
   function editGroup() {
     reset();
-    const preview=selection.groupPreview(),inputs=new Map();
+    scroll();fitButton.disabled=true;
+    const {names,available}=settings;
+    const preview=groupPreview(),inputs=new Map();
+    panel.onkeydown=e=>{
+      if(e.key==='Escape') {e.preventDefault();e.stopPropagation();back();}
+    };
     const search=element('input','tool-search'),rows=box();
     search.type='search';search.placeholder='Find a signal…';search.setAttribute('aria-label','Find a signal');
     const chosen=new Set(settings.group),apply=button('',()=>{
@@ -303,12 +292,11 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
     panel.replaceChildren(nav,rows);filter();preview(chosen);search.focus();
   }
   function analyse(fit=false,changes={}) {
-    const {name,stack,group,paths}={...settings,...changes};
-    if(!available.has(name)) return render(last);
-    // Keep the current result visible until the next net is ready.
+    const {stack,group,paths}={...settings,...changes};
+    // Preserve the current view while recalculating a path or group.
     if(!view) {
       reset();
-      panel.replaceChildren(button('Analyse '+name,()=>analyse(fit,changes)));
+      panel.replaceChildren(button('Retry analysis',load));
     }
     run('signal',{query:{name,stack,group,paths:Object.fromEntries(paths)}},out=>{
       // A cancelled request must leave the current route and its controls in sync.
@@ -317,33 +305,23 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
     });
   }
   function render(out,fitOnOpen=false) {
-    reset();last=out;
-    const {stack,name,page}=settings;
-    activeNet=name;
+    reset();scroll();last=out;
+    const {stack,page}=settings;
     const redraw=()=>render(out);
-    const show=tab=>{settings.page=tab;render(out,true);};
     const target=element('div','tool-body');
-    const nav=element('div','signal-nav tool-body');
-    const tabs=row(...['Route','Skew'].map(tab=>{
-      const b=button(tab,()=>show(tab),'signal-tab');
-      b.setAttribute('aria-pressed',String(page===tab));return b;
-    }));
-    tabs.classList.add('signal-tabs');
-    const current=button('‹ Back to net',()=>selection.choose('net',name),'signal-back');
-    current.title='Back to net '+name;current.setAttribute('aria-label',current.title);
     const whole=out.pathCount>0&&out.pathCount===out.sections.length;
-    const fitButton=link(page==='Skew'?'Fit group':whole?'Fit route':'Fit net',()=>view?.fit());
-    nav.append(row(current,fitButton,link('Browse nets',browse)),element('strong','signal-name',name));
-    if(out.group) nav.append(tabs);
-    panel.replaceChildren(nav,target);
+    fitButton.disabled=false;
+    fitButton.textContent=page==='Skew'&&out.group?'Fit group':whole?'Fit route':'Fit net';
+    fitButton.onclick=()=>view?.fit();
+    panel.replaceChildren(target);
     const model=assumptions(stack,state.step,out,page);
     if(page==='Skew'&&out.group) {
-      view=skewView({target,out,settings,highlight,focus,viewer,editGroup,inspect:(n,fit)=>select(n,fit),redraw});
+      view=skewView({target,out,settings,highlight,focus,viewer,editGroup,inspect,redraw});
       fitButton.disabled=!view.canFit;
       target.append(model);
     } else if(out.error) {
-      view={fit:()=>selection.previewNet(name,true)};
-      if(!fitOnOpen) selection.previewNet(name,false);
+      view={fit:()=>preview(true)};
+      preview(false);
       target.append(note(out.error));
       target.append(model);
     } else {
@@ -358,36 +336,26 @@ export function signalPanel({body,state,settings,initial,viewer,selection,run,fo
       if(ends.clear) target.append(row(element('strong',null,out.pathCount?'Selected path':'Entire net'),ends.clear));
       target.append(ends.controls,metrics);
       const mate=out.group.find(g=>g.name===out.mate&&g.delay!=null);
-      if(out.mate) target.append(row(link('↔ '+out.mate,()=>select(out.mate,true)),
+      if(out.mate) target.append(row(link('↔ '+out.mate,()=>inspect(out.mate,true)),
         link(mate&&out.delay!=null?'Pair skew '+ps(Math.abs(out.delay-mate.delay)):'Compare skew',()=>show('Skew'))));
-      view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends,fitOnOpen});
+      view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends});
       return;
     }
     viewer.resize();
     if(fitOnOpen) view?.fit();
   }
-  if(initial?.edit) {
-    editing=true;
-    back=()=>initial.name?select(initial.name):idle();
-    editStack(panel,settings,defaults,back);
-  } else if(initial?.name) select(initial.name);
-  else idle();
   return {
-    get net(){return activeNet;},
+    load,reset,
+    get loading(){return panel.inert&&!last;},
     clicked(hit,p) {
-      if(editing) return;
-      if(view?.picking) return view.pick(hit,p);
-      const name=hit?.info.net;
-      // A nearby selected route must not intercept a different net pick.
-      if((!name||name===settings.name)&&view?.clicked?.(p)) return;
-      if(!name) return idle(hit);
-      if(settings.page!=='Skew'&&name===settings.name&&view) return;
-      select(name);
+      if(view?.picking) {view.pick(hit,p);return true;}
+      const net=hit?.info.net;
+      if((!net||net===name)&&view?.clicked?.(p)) return true;
+      return net===name;
     },
     escape() {
-      if(back) return back();
-      if(!view?.escape?.()) idle();
-    },
-    dispose(){view?.dispose?.();workspace.classList.remove('signal-mode');}
+      if(back) {back();return true;}
+      return !!view?.escape?.();
+    }
   };
 }

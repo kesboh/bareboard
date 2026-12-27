@@ -22,7 +22,7 @@ test('pin links collapse duplicate artwork but keep repeated placements distinct
 // Exercise the same event handlers as the inspector without a browser dependency.
 function fixture(t,features,overrides={}) {
   function element(tag) {
-    return {tag,children:[],style:{},setAttribute(){},insertAdjacentHTML(){},
+    return {tag,children:[],style:{},closest:()=>({scrollTop:0}),setAttribute(){},insertAdjacentHTML(){},
       append(...nodes){this.children.push(...nodes);},
       replaceChildren(...nodes){this.children=nodes;},
       get childElementCount(){return this.children.length;},
@@ -121,13 +121,25 @@ test('filtering a long net list preserves links to the right component and board
   assert.equal(name(),'U1');assert.deepEqual(highlights.at(-1),[39.5,.5,40.5,1.5]);
 });
 
-test('signal picks use the net hit test without opening or fitting an ordinary selection',t=>{
-  const {selection,viewer,focused,state}=fixture(t,[pad('C8','1','DATA_N',5)]);
-  state.selectionMode='net';state.tab='tools';
-  const hit={info:{net:'DATA_N'},layer:state.layers[0]};
-  viewer.hit=(x,y,mode)=>{assert.deepEqual([x,y,mode],[41,17,'net']);return hit;};
-  let picked;
-  selection.pick([41,17],(target,p)=>{picked={target,p};});
-  assert.deepEqual(picked,{target:hit,p:[41,17]});
-  assert.equal(state.tab,'tools');assert.equal(focused.length,0);
+test('net picks start in Overview, analyse on demand and keep the tab and camera',t=>{
+  const jobs=[];
+  const {selection,viewer,focused,state,find,name}=fixture(t,[pad('C8','1','DATA_N',5),pad('C9','1','DATA_P',6)],{
+    run:(task,{query},done)=>jobs.push({task,query,done})
+  });
+  state.step={};
+  selection.activate('net');
+  viewer.hit=x=>({info:{net:x===5?'DATA_N':'DATA_P'},layer:state.layers[0]});
+  const tab=page=>find(n=>n.tag==='button'&&n.textContent===page).onclick();
+  selection.pick([5,1]);selection.pick([6,1]);
+  assert.equal(name(),'DATA_P');assert.equal(jobs.length,0);
+  tab('Impedance');
+  assert.equal(jobs[0].task,'signal');
+  jobs[0].done({names:['DATA_N','DATA_P']});
+  assert.equal(jobs[1].query.name,'DATA_P');
+  selection.pick([5,1]);
+  assert.equal(name(),'DATA_N');assert.equal(jobs[2].query.name,'DATA_N');
+  tab('Overview');
+  selection.pick([6,1]);
+  assert.equal(jobs.length,3);
+  assert.equal(focused.length,0);
 });

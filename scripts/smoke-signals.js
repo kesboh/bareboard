@@ -10,7 +10,7 @@
     return document.querySelector(selector);
   };
   const click=text=>{
-    const button=[...document.querySelectorAll('#tools-pane button:not([hidden] *)')].find(b=>b.textContent===text);
+    const button=[...document.querySelectorAll('.inspector-content button:not([hidden] *):not([hidden])')].find(b=>b.textContent===text);
     if(!button) throw Error('Missing '+text);
     button.click();
   };
@@ -21,18 +21,21 @@
     return [x,y,width,height,document.querySelector('.inspector').offsetWidth].join(',');
   };
   const initialRect=boardRect();
-  click('Signal integrity');
-  await wait('.signal-panel');
-  if(boardRect()!==initialRect) throw Error('Signal integrity resized the inspector or board');
-  if(document.querySelector('.signal-name')||document.querySelector('#select-current').dataset.mode!=='net')
-    throw Error('Signal analysis should start in net selection mode without a route');
-  click('Browse nets');
-  const search=await wait('.signal-panel input[type=search]');
+  if(document.querySelector('#tools-pane').textContent.includes('Signal integrity')) throw Error('Duplicate signal tool');
+  click('Nets');
+  const search=await wait('#tools-pane input[type=search]');
+  const selectedNet=()=>document.querySelector('#selection-details .board-card h3')?.textContent;
   if(search.placeholder!=='Filter net names…') throw Error('Expected the net browser');
   search.value='GPIO_01';search.dispatchEvent(new Event('input'));
   search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
+  if(selectedNet()!=='GPIO_01'||document.querySelector('.signal-panel')||
+    document.querySelector('.signal-tab[aria-pressed=true]')?.textContent!=='Overview'||
+    !document.querySelector('#selection-details .pin-row')) throw Error('Missing default net overview');
+  // Change tabs while the worker is still building the board index.
+  click('Skew');
+  click('Impedance');
   const before=(await wait('.signal-metrics')).textContent;
-  if(document.querySelector('.signal-name').textContent!=='GPIO_01') throw Error('Wrong search result');
+  if(selectedNet()!=='GPIO_01') throw Error('Wrong search result');
   if(!document.querySelector('.inspector .signal-scale')||boardRect()!==initialRect)
     throw Error('Impedance summary must stay inside the inspector without resizing the board');
   click('Pick on board');
@@ -42,8 +45,12 @@
     throw Error('Cancelling board picking should restore the route in place');
   click('Browse nets');
   if(boardRect()!==initialRect) throw Error('Closing the route moved the board');
-  if(document.querySelector('.signal-panel .tool-search').value!=='GPIO_01') throw Error('Lost net filter');
-  click('Cancel');
+  const previous=document.querySelector('#tools-pane .tool-search');
+  if(previous.value!=='GPIO_01') throw Error('Lost net filter');
+  previous.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  await wait('.signal-metrics');
+  if(document.querySelector('#selection-pane').hidden||selectedNet()!=='GPIO_01')
+    throw Error('Cancelling the net browser lost the impedance view');
   const compact=()=>{
     const scale=document.querySelector('.signal-scale');
     if(document.querySelector('.signal-panel').textContent.includes('Edit stackup'))
@@ -67,8 +74,8 @@
   if(document.querySelector('.signal-panel option[value="formula"]')) throw Error('Unexpected solver selector');
   if(document.querySelector('.signal-fallback')||!document.querySelector('.signal-assumptions details').textContent.includes('2D field solver'))
     throw Error('Expected field solver on the demo route');
-  if([...document.querySelectorAll('.signal-tab')].map(b=>b.textContent).join(',')!=='Route,Skew')
-    throw Error('Expected only Route and Skew tabs');
+  if([...document.querySelectorAll('.signal-tab')].map(b=>b.textContent).join(',')!=='Overview,Impedance,Skew')
+    throw Error('Expected three net tabs');
   click('Skew');
   if(document.querySelector('.signal-scale')||!document.querySelector('.signal-channel .signal-delta')) throw Error('Missing timing comparison');
   click('Edit group');
@@ -83,13 +90,13 @@
   click('Show all');
   if(groupFilter.value!=='GPIO_02') throw Error('Lost skew net filter');
   click('Compare 1');
-  await wait('.signal-tabs');
+  await wait('.signal-summary');
   click('Edit group');
   click('Clear');
   click('Cancel');
   if(!document.querySelector('.signal-summary').textContent.includes('1 of 1 channel'))
     throw Error('Cancelled edits changed the skew group');
-  click('Route');
+  click('Impedance');
   const editStackup=()=>{
     document.querySelector('[data-action="stackup-tab"]').click();
     document.querySelector('#stackup-pane button').click();
@@ -110,12 +117,12 @@
     throw Error('Missing edited dielectric Dk');
   click('Cancel');
   await wait('.signal-metrics');
-  if(document.querySelector('.signal-name').textContent!=='GPIO_01'||boardRect()!==initialRect)
+  if(selectedNet()!=='GPIO_01'||boardRect()!==initialRect)
     throw Error('Stackup editor lost the inspected net or resized the board');
   // GPIO_25 has two disconnected runs. Both belong on the map, but only
   // the chosen run can contribute to path length and propagation delay.
   click('Browse nets');
-  const filter=await wait('.signal-panel input[type=search]');
+  const filter=await wait('#tools-pane input[type=search]');
   filter.value='GPIO_25';filter.dispatchEvent(new Event('input'));
   filter.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
   const overview=(await wait('.signal-metrics')).textContent;
@@ -141,24 +148,18 @@
       throw Error('Expected path measurements and the whole-net impedance map');
   };
   await checkPath();
-  const checkNet=()=>{
-    if(document.querySelector('#selection-pane').hidden||document.querySelector('.signal-mode')||
-      document.querySelector('#selection-details .board-card h3')?.textContent!=='GPIO_25')
-      throw Error('Expected to return to the active net selection');
-    const analyse=[...document.querySelectorAll('#selection-details button')].find(b=>b.textContent.startsWith('Analyse signal'));
-    analyse.click();
-  };
-  document.querySelector('.signal-back').click();
-  checkNet();
+  click('Overview');
+  if(selectedNet()!=='GPIO_25'||document.querySelector('.signal-scale')||boardRect()!==initialRect)
+    throw Error('Overview lost the selected net or changed the board');
+  click('Impedance');
   await checkPath();
   document.querySelector('[data-action="selection-tab"]').click();
-  checkNet();
   await checkPath();
   click('Clear path');
   await wait('.signal-endpoints:first-child');
   if(document.querySelector('.signal-metrics').textContent!==overview)
     throw Error('Clearing a path did not restore the whole net');
   document.querySelector('[data-action="tools-tab"]').click();
-  if(document.querySelector('.signal-mode')) throw Error('Signal overlay still active');
+  if(document.querySelector('.signal-panel')) throw Error('Signal overlay still active');
   return {before,after,impedance,net};
 })()

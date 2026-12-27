@@ -2,6 +2,7 @@ import {element,note,row,button,result,list} from './controls.js';
 import {artworkOf,boundsOf,componentPicker,placementKey} from './inspection.js';
 import {featureBounds,emptyBounds,union} from './model.js';
 import {svg} from './icons.js';
+import {signalPanel,editStack} from './signal-panel.js';
 
 export const selectionModes=[
   {id:'feature',name:'Inspect feature',icon:'cursor',key:'V'},
@@ -35,13 +36,16 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
   changeSide,open,run,cancel,showToast}) {
   const panel=document.getElementById('selection-details');
   const filters={parts:'',nets:''};
+  let net,settings={page:'Overview'};
   let pickComponent,islands,islandList,pending,lastPick,traced=false,selected=false;
   function reset() {
+    net?.dispose();net=null;settings={page:'Overview'};
     pickComponent=islands=islandList=pending=lastPick=null;
     filters.parts=filters.nets='';
     traced=selected=false;panel.replaceChildren();
   }
   function clear() {
+    net?.dispose();net=null;
     cancel();pending=lastPick=null;state.selection=null;selected=false;
     clearOverlay();panel.replaceChildren();
   }
@@ -62,6 +66,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
   function activate(mode=state.selectionMode) {
     if(mode!==state.selectionMode) clear();
     enter(mode);
+    net?.resume();
     refreshSelection();
   }
   function heading(name,subtitle,icon) {
@@ -100,11 +105,11 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     }
     return line;
   }
-  function appendPins(pins,component) {
-    if(!pins.length) {panel.append(note('No pin references in this export.'));return;}
+  function appendPins(target,pins,component) {
+    if(!pins.length) {target.append(note('No pin references in this export.'));return;}
     const rows=element('div','tool-list');
     const title=element('h3','section-title');
-    panel.append(title);
+    target.append(title);
     function renderPins(term='') {
       const matches=term?pins.filter(([label,r])=>
         [label,r.info.net,r.info.component].join(' ').toLowerCase().includes(term)):pins;
@@ -116,9 +121,9 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
       search.placeholder=component?'Filter pins or nets…':'Filter components or pins…';
       search.setAttribute('aria-label',search.placeholder);
       search.oninput=()=>renderPins(search.value.trim().toLowerCase());
-      panel.append(search);
+      target.append(search);
     }
-    panel.append(rows);renderPins();
+    target.append(rows);renderPins();
   }
   function netGroups(members) {
     // Keep pours translucent and follow layer visibility while navigating.
@@ -131,34 +136,90 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     const groups=(map,alpha)=>[...map].map(([layer,features])=>[accent,features,alpha,layer]);
     return [...groups(fills,.38),...groups(lines,1)];
   }
+  function overview(target,members,component) {
+    target.append(element('h3','section-title','LAYERS'),
+      note([...new Set(members.map(r=>r.layer.name))].join(', ')));
+    appendPins(target,connectionsFor(members,component),component);
+  }
+  function netView(name,members) {
+    heading(name,'Net · '+members.length+' features','nets');
+    const fitButton=link('Fit net');
+    const target=element('div','tool-body');
+    const pages=['Overview','Impedance','Skew'];
+    const buttons=pages.map(page=>button(page,()=>show(page),'signal-tab'));
+    const tabs=row(...buttons);
+    tabs.className+=' signal-tabs';
+    panel.append(row(fitButton,browseButton(false)),tabs,target);
+    let analysis,groups,bounds,suspended=false;
+    function preview(fit) {
+      groups??=netGroups(members);
+      if(fit) bounds??=boundsOf(members);
+      displayNet(groups,bounds,fit);
+    }
+    function inspect(next,impedance=false) {
+      if(impedance) settings.page='Impedance';
+      if(next===name) show(settings.page);
+      else choose('net',next);
+    }
+    function show(page) {
+      settings.page=page;
+      buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(pages[i]===page)));
+      // Both analysis tabs use the same request. Let it finish when switching
+      // between them, but cancel immediately on the way back to Overview.
+      if(page!=='Overview'&&analysis?.loading) return;
+      cancel();analysis?.reset();
+      target.replaceChildren();
+      fitButton.textContent='Fit net';fitButton.onclick=()=>preview(true);fitButton.disabled=false;
+      if(page==='Overview') {
+        target.className='tool-body';
+        overview(target,members,false);
+        preview(false);
+      } else {
+        target.className='tool-body signal-panel';
+        analysis??=signalPanel({panel:target,name,state,settings,viewer,groupPreview,preview,run,focus,
+          highlight,clearOverlay,fitButton,inspect,show});
+        analysis.load();
+      }
+    }
+    show(settings.page);
+    return {
+      name,
+      clicked:(hit,p)=>!suspended&&settings.page!=='Overview'&&analysis?.clicked(hit,p),
+      escape:()=>!suspended&&analysis?.escape(),
+      suspend() {cancel();analysis?.reset();suspended=true;},
+      resume() {if(suspended) {suspended=false;show(settings.page);}},
+      dispose:()=>analysis?.reset()
+    };
+  }
   function choose(mode,name,{pick,source,zoom=false}={}) {
     const component=mode==='component';
     let members=pick?.members||(component?data().parts:data(true).nets).get(name);
     if(!members?.length) return showToast('No matching '+mode,name,'warning');
-    if(component&&source) {
+    clear();enter(mode);
+    if(!component) {
+      net=netView(name,members);
+      refreshSelection();
+      return;
+    }
+    if(source) {
       const key=placementKey(source.parents);
       members=members.filter(r=>placementKey(r.parents)===key);
     }
-    clear();enter(mode);
     const bounds=pick?.bounds?.every(Number.isFinite)?pick.bounds:boundsOf(members);
-    const part=component?(members.find(r=>r.layer.kind==='Components')||members.find(r=>r.layer.kind==='Silkscreen')||members[0]):null;
-    const artwork=component?members.filter(r=>r.layer.kind!=='Components'&&r.f.type!=='text'):members;
-    const groups=component?[[accent,(artwork.length?artwork:members).map(artworkOf)]]:netGroups(members);
+    const part=members.find(r=>r.layer.kind==='Components')||members.find(r=>r.layer.kind==='Silkscreen')||members[0];
+    const artwork=members.filter(r=>r.layer.kind!=='Components'&&r.f.type!=='text');
+    const groups=[[accent,(artwork.length?artwork:members).map(artworkOf)]];
     function show(fit) {
-      if(!component) return displayNet(groups,bounds,fit);
       if(fit&&['Top','Bottom'].includes(part.layer.side)&&state.viewSide!==part.layer.side) changeSide(part.layer.side);
       if(fit) focus(bounds,4);
       highlight(groups,.45,bounds);
     }
-    const pins=connectionsFor(members,component);
-    heading(name,component?['Component',part.layer.side].filter(Boolean).join(' · '):'Net · '+members.length+' features',component?'chip':'nets');
-    if(part?.f.part) panel.append(note(part.f.part));
-    panel.append(row(link(component?'Fit component':'Fit net',()=>show(true)),browseButton(component)),
-      element('h3','section-title','LAYERS'),note([...new Set(members.map(r=>r.layer.name))].join(', ')));
-    if(!component) panel.append(link('Analyse signal · impedance map',()=>open('signals',{name})));
-    appendPins(pins,component);
+    heading(name,['Component',part.layer.side].filter(Boolean).join(' · '),'chip');
+    if(part.f.part) panel.append(note(part.f.part));
+    panel.append(row(link('Fit component',()=>show(true)),browseButton(true)));
+    overview(panel,members,true);
     // Follow a link to a distant part without disturbing a nearby inspection.
-    if(component&&source&&!zoom) {
+    if(source&&!zoom) {
       const [x,y]=viewer.screen(...source.centre);
       zoom=x<0||x>viewer.width||y<0||y>viewer.height;
     }
@@ -193,7 +254,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
       else if(zoom) showToast('No copper found','Pick inside a filled area on the copper layer.','warning');
     });
   }
-  function pick(p,inspectNet) {
+  function pick(p) {
     viewer.canvas.focus({preventScroll:true});
     const mode=state.selectionMode;
     if(mode==='component') {
@@ -202,7 +263,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
       if(target) return choose(mode,target.name,{pick:target});
     } else if(mode==='net') {
       const hit=viewer.hit(...p,'net');
-      if(inspectNet) return inspectNet(hit,p);
+      if(net?.clicked(hit,p)) return;
       if(hit?.info?.net&&data(true).nets.has(hit.info.net)) return choose(mode,hit.info.net);
       if(hit?.layer.kind==='Copper') return trace(hit);
     }
@@ -218,10 +279,6 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     focus(bounds,2);
     highlight(groups.map(([color,features,alpha])=>[color,features,alpha]),.74);
   }
-  function previewNet(name,fit) {
-    const members=data(true).nets.get(name);
-    if(members) displayNet(netGroups(members),boundsOf(members),fit);
-  }
   // Reuse the net picker's layer visibility and artwork. Only build new
   // highlights when a net enters the draft group.
   function groupPreview() {
@@ -233,7 +290,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
       else clearOverlay();
     };
   }
-  function browser(body,id,inspectNet) {
+  function browser(body,id) {
     const component=id==='parts',mode=component?'component':'net';
     const all=sorted(component?data().parts:data(true).nets);
     const search=element('input','tool-search');search.type='search';
@@ -248,9 +305,9 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
         component&&records.some(r=>r.f.part?.toLowerCase().includes(term)));
       count.textContent=filtered.length+(component?' component':' named net')+(filtered.length===1?'':'s')+' · All layers';
       list(rows,filtered,([name,members])=>result(name,component?
-        members.find(r=>r.f.part)?.f.part||members[0].layer.side:members.length+' features',()=>inspectNet?inspectNet(name):choose(mode,name,{zoom:true})),
+        members.find(r=>r.f.part)?.f.part||members[0].layer.side:members.length+' features',()=>choose(mode,name,{zoom:component})),
         all.length?'No matches':component?'No reference designators in this step.':'No named nets. Click visible copper to trace an island.');
-      if(!component&&!inspectNet&&islands) {
+      if(!component&&islands) {
         const matches=islands.filter(g=>[g.name,...g.nets].join(' ').toLowerCase().includes(term));
         const browse=element('div','tool-list');
         list(browse,matches,g=>result(g.name+' · '+(g.nets.join(' / ')||'Unnamed'),g.layers.join(', '),()=>{
@@ -263,11 +320,14 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
       if(islands) renderList();
       else run('connectivity',{query:{list:true}},res=>{islands=res;renderList();});
     }
-    if(!component&&!inspectNet) {
+    if(!component) {
       islandList=groups;
       body.insertBefore(button('Trace copper islands',browseIslands,'primary'),search);
     }
     search.onkeydown=e=>{
+      if(e.key==='Escape'&&!component&&net) {
+        e.preventDefault();e.stopPropagation();activate('net');return;
+      }
       if(e.key==='Enter') rows.querySelector('.tool-result')?.click();
       if(e.key==='ArrowDown') {e.preventDefault();rows.querySelector('button')?.focus();}
     };
@@ -279,11 +339,16 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
       else current.nextElementSibling?.focus();
     };
     search.oninput=renderList;renderList();search.focus();
-    if(!component&&!inspectNet&&traced&&!islands) browseIslands();
+    if(!component&&traced&&!islands) browseIslands();
   }
   function cancelTrace() {
     traced=false;pending=islands=lastPick=null;
     islandList?.replaceChildren();
   }
-  return {activate,clear,reset,render,pick,choose,trace,browser,previewNet,groupPreview,cancelTrace};
+  return {activate,clear,reset,render,pick,choose,browser,cancelTrace,
+    get net(){return net?.name;},
+    suspend(){net?.suspend();},
+    escape(){return net?.escape();},
+    editStackup(pane,back){editStack(pane,state,settings,back);}
+  };
 }

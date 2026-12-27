@@ -34,17 +34,27 @@
   run['show-all']();check('show',state.layers.every(l=>l.visible));
   run.help();check('help',$('dialog').open);run.close();
   audit.signals=await __SIGNAL_PROBE__;
-  const button=text=>[...$('tools-pane').querySelectorAll('button')].find(b=>b.textContent===text);
-  tools.open('signals',{name:'GPIO_01'});
-  await until(()=>button('Skew'));
+  const button=text=>[...document.querySelectorAll('.inspector-content button:not([hidden] *)')].find(b=>b.textContent===text);
+  tools.selection.choose('net','GPIO_01');
+  await until(()=>button('Fit route'));
   const pick=(x,y)=>clickBoard(viewer.screen(x,y),false);
   button('Fit route').click();
   pick(32.6,32);
   check('inspect impedance on board',document.querySelector('.signal-readout .signal-extra')?.textContent.includes('Effective Dk'));
   button('Fit route').click();
   check('clear section',!document.querySelector('.signal-readout').childElementCount);
-  button('Skew').click();button('Edit group').click();button('Clear').click();
   const camera=JSON.stringify(viewer.view);
+  button('Pick on board').click();
+  pick(24,35.1);pick(27,35.1);
+  check('measure board picks',await until(()=>document.querySelector('.signal-metrics')?.textContent.includes('3.000 mm')));
+  button('Clear path').click();
+  await until(()=>!button('Clear path'));
+  button('Overview').click();button('Skew').click();
+  pick(33.4,32);
+  await until(()=>button('Edit group'));
+  check('retain skew tab and camera',document.querySelector('.signal-tab[aria-pressed=true]').textContent==='Skew'&&
+    document.querySelector('#selection-details h3').textContent==='GPIO_02'&&camera===JSON.stringify(viewer.view));
+  button('Edit group').click();button('Clear').click();
   const selected=()=>[...document.querySelectorAll('.signal-panel input:checked')].map(e=>e.parentElement.textContent);
   pick(32.6,30.85); // U1.1
   pick(33.4,32); // GPIO_02
@@ -56,6 +66,11 @@
   pick(32.6,30.85);
   button('Compare 2').click();
   check('compare picked nets',await until(()=>document.querySelectorAll('.signal-channel').length===2));
+  const groupCamera=JSON.stringify(viewer.view);
+  document.querySelector('.signal-channel').click();
+  check('inspect skew channel',await until(()=>button('Fit route'))&&groupCamera===JSON.stringify(viewer.view));
+  button('Skew').click();
+  check('restore selected skew group',document.querySelectorAll('.signal-channel').length===2);
   let revision;
   for(const [name,b64] of __FILES__){
     const old=state.board, file=new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],name);
