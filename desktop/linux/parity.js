@@ -71,6 +71,26 @@
   check('measure board picks',await until(()=>document.querySelector('.signal-metrics')?.textContent.includes('3.000 mm')));
   button('Clear path').click();
   await until(()=>!button('Clear path'));
+  button('Pick partner').click();
+  pick(0,0);pick(32.6,32);
+  check('reject invalid partner',document.querySelector('.signal-panel').textContent.includes('Choose a different net.'));
+  key('Escape');
+  check('cancel partner pick',!!button('Pick partner')&&!button('Differential'));
+  button('Pick partner').click();
+  pick(33.4,32);
+  check('manual differential partner',await until(()=>button('↔ GPIO_02'))&&
+    button('Differential')?.getAttribute('aria-pressed')==='true'&&camera===JSON.stringify(viewer.view));
+  button('Skew').click();
+  check('manual pair skew',document.querySelector('.signal-panel').textContent.includes('pair skew'));
+  button('Impedance').click();
+  button('↔ GPIO_02').click();
+  check('reciprocal manual partner',await until(()=>button('↔ GPIO_01')));
+  button('↔ GPIO_01').click();
+  await until(()=>button('↔ GPIO_02'));
+  button('Change partner').click();pick(34.2,32);
+  check('replace manual partner',await until(()=>button('↔ GPIO_03'))&&!button('Differential'));
+  button('Reset').click();
+  check('restore automatic partner',await until(()=>button('Pick partner'))&&!button('↔ GPIO_03')&&camera===JSON.stringify(viewer.view));
   button('Overview').click();
   check('overview dimming',netDim>0&&dim()===netDim);
   button('Skew').click();

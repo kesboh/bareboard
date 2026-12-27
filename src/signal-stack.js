@@ -111,3 +111,18 @@ export function pairName(name) {
 export function channelKey(name) {
   return name.replace(/([_./-]|D|TX|RX|CLK)[PN](?=\d*$)|[+-]$/i,'$1±').replace(/\d+(?=\]?(_?±)?$)/,'#');
 }
+
+// A manual choice replaces both ends of any previous override. Keep the old
+// map intact until the worker finishes, so Cancel leaves the inspector intact.
+export function setPartner(previous,name,mate) {
+  const next=new Map(previous);
+  for(const n of [name,mate]) {
+    next.delete(next.get(n));
+    next.delete(n);
+  }
+  if(mate&&mate!==name) {
+    next.set(name,mate);
+    next.set(mate,name);
+  }
+  return next;
+}

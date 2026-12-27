@@ -4,7 +4,8 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import Clip from 'clipper-lib';
 import {circle,flash,sheet,stroke} from '../src/model.js';
-import {signalStack,pairName,channelKey,transmission} from '../src/signal-stack.js';
+import {signalStack,pairName,channelKey,transmission,setPartner} from '../src/signal-stack.js';
+import {attachNets} from '../src/inspection.js';
 import {parallelRuns} from '../src/signal-screen.js';
 import {odbFeatures} from '../src/odb.js';
 import {parseIPC} from '../src/ipc.js';
@@ -53,6 +54,84 @@ test('pair and bus suggestions preserve lane numbers and polarity',()=>{
   assert.equal(channelKey('CLK_P1'),channelKey('CLK_N15'));
   assert.equal(channelKey('DQ[7]'),channelKey('DQ[14]'));
   assert.equal(pairName('OPEN'),undefined);
+});
+
+test('ODB++ pair attributes take priority over conventional names and reach skew',()=>{
+  const layers=[copper([0,.3,.6].map(y=>line([0,y],[10,y],null))),plane()];
+  const step={layers,eda:Buffer.from('LYR Top\n #@7 .diff_pair\n#&0 Pair 1\n'+
+    'NET CLK_P1;2,7=0;ID=1\nFID C 0 0\nNET RETURN ; 7 = 0,2;ID=2\nFID C 0 1\nNET CLK_N1\nFID C 0 2')};
+  attachNets([step]);
+  const run=signalIndex(step),stack=signalStack(layers);
+  const out=run({name:'CLK_P1',stack,group:['CLK_P1'],includeMates:true});
+  assert.equal(out.pairSource,'declared');assert.equal(out.mate,'RETURN');
+  assert.ok(out.sections[0].pair);
+  assert.deepEqual(out.group.map(g=>[g.name,g.mate]),[['CLK_P1','RETURN'],['RETURN','CLK_P1']]);
+  assert.equal(run({name:'RETURN',stack}).mate,'CLK_P1');
+  assert.equal(run({name:'CLK_N1',stack}).mate,null);
+});
+
+test('IPC-2581 partner declarations work on logical nets and individual sets',()=>{
+  const xml='<IPC-2581><Ecad><CadHeader units="MM"/><CadData>'+
+    '<Layer name="Top" layerFunction="CONDUCTOR" side="TOP"/><Step><LogicalNet name="A" netPair="B"/>'+
+    '<LayerFeature layerRef="Top">'+['A','B','C','D'].map((n,i)=>
+      '<Set net="'+n+'"'+(n==='C'?' netPair="D"':'')+'><Line startX="0" startY="'+i+'" endX="3" endY="'+i+
+      '"><LineDesc lineWidth=".1"/></Line></Set>').join('')+'</LayerFeature></Step></CadData></Ecad></IPC-2581>';
+  const [step]=parseIPC(xml).boards,stack=signalStack(step.layers),run=signalIndex(step);
+  assert.equal(run({name:'B',stack}).mate,'A');
+  assert.equal(run({name:'C',stack}).mate,'D');
+});
+
+test('ambiguous declarations do not force arbitrary partners',()=>{
+  const layers=[copper(['A','B','C'].map((n,i)=>line([0,i],[10,i],n))),plane()];
+  const step={layers,eda:Buffer.from('@3 .diff_pair\nNET A;3=4\nNET B;3=4\nNET C;3=4')};
+  attachNets([step]);assert.deepEqual(step.netPairs,[]);
+  const run=signalIndex({layers,netPairs:[['A','B'],['B','A'],['A','C']]});
+  for(const name of ['A','B','C']) assert.equal(run({name,stack:signalStack(layers)}).mate,null);
+});
+
+test('suggested buses include declared partners while custom groups stay unchanged',()=>{
+  const layers=[copper(['TIP1','TIP2','RING1','RING2'].map((n,i)=>line([0,i],[10,i],n))),plane()];
+  const run=signalIndex({layers,netPairs:[['TIP1','RING1'],['TIP2','RING2']]});
+  const args={name:'TIP1',stack:signalStack(layers),group:['TIP1','TIP2']};
+  assert.deepEqual(run({...args,includeMates:true}).group.map(g=>g.name),['TIP1','TIP2','RING1','RING2']);
+  assert.deepEqual(run(args).group.map(g=>g.name),['TIP1','TIP2']);
+  assert.equal(run({...args,group:[]}).group.length,0);
+});
+
+test('extended polarity matches need substantial equal-width routing on the same layer',()=>{
+  for(const [a,b] of [['PHY_MDI3P','PHY_MDI3N'],['CLKREF_P_CLOCK','CLKREF_N_CLOCK'],['SIG_POS','SIG_NEG'],['LRDTIP8','LRDTIN8']]) {
+    const trace=line([0,0],[12,0],a),other=line([2,.4],[8,.4],b);
+    const layers=[copper([trace,other]),plane()];
+    const out=query(layers,{name:a});
+    assert.equal(out.mate,b);assert.equal(out.pairSource,'geometry');
+    assert.equal(query(layers,{name:b}).mate,a);
+    assert.equal(query([copper([trace]),plane([other])],{name:a}).mate,null);
+    for(const bad of [line([0,.4],[2,.4],b),line([0,.4],[12,.4],b,.15),line([0,2],[12,2],b)]) {
+      assert.equal(query([copper([trace,bad]),plane()],{name:a}).mate,null);
+    }
+  }
+});
+
+test('manual partners are reciprocal, displace automatic pairs and reset without mutating prior state',()=>{
+  const layers=[copper(['A_P','A_N','B','C'].map((n,i)=>line([0,i*.3],[10,i*.3],n))),plane()];
+  const run=signalIndex({layers,netPairs:[['B','C']]}),stack=signalStack(layers);
+  const get=(name,partners)=>run({name,partners,stack,group:['A_P','A_N','B','C']});
+  const first=setPartner(null,'A_P','B');
+  assert.equal(get('A_P',first).pairSource,'manual');assert.equal(get('B',first).mate,'A_P');
+  assert.equal(get('C',first).mate,null);assert.equal(get('A_N',first).mate,null);
+  assert.deepEqual(get('A_P',first).group.map(g=>g.mate),['B',undefined,'A_P',undefined]);
+  const second=setPartner(first,'B','A_N');
+  assert.equal(first.get('B'),'A_P');assert.equal(get('A_P',second).mate,null);
+  const reset=setPartner(second,'A_N');
+  assert.equal(get('A_P',reset).mate,'A_N');assert.equal(get('B',reset).mate,'C');
+});
+
+test('a loose match cannot displace an established pair or match a short pad escape',()=>{
+  const layers=[copper(['BUS_P_N','BUS_P_P','BUS_N_N'].map((n,i)=>line([0,i*.3],[10,i*.3],n))),plane()];
+  assert.equal(query(layers,{name:'BUS_P_N'}).mate,'BUS_P_P');
+  assert.equal(query(layers,{name:'BUS_N_N'}).mate,null);
+  const pads=[copper([line([0,0],[.9,0],'MDI1P'),line([0,.4],[.9,.4],'MDI1N')]),plane()];
+  assert.equal(query(pads,{name:'MDI1P'}).mate,null);
 });
 
 test('the full net includes stubs once while timing and skew follow only the chosen path',()=>{

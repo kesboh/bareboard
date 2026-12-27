@@ -138,6 +138,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
       const request={...params,task};
       if(signal&&!reuse) {
         prepareNets();
+        request.netPairs=state.step.netPairs;
         request.layers=state.layers.filter(electricalLayer);
       }
       if(tracing&&!reuse) startTrace(request,()=>{

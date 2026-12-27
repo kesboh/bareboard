@@ -1,5 +1,4 @@
 import {element,note,row,button,choice,field,result,list} from './controls.js';
-import {pairName} from './signal-stack.js';
 import {boardBounds,stroke} from './model.js';
 import {nearest,distance} from './measure.js';
 import {netDim} from './inspection.js';
@@ -18,7 +17,7 @@ export function skewView({target,out,settings,editGroup,clearGroup,toggleGroupNe
   const group=new Map(valid.map(g=>[g.name,g]));
   const pairs=[];
   for(const g of valid) {
-    const mate=group.get(pairName(g.name));
+    const mate=group.get(g.mate);
     if(mate&&g.name<mate.name) pairs.push((g.delay+mate.delay)/2);
   }
   const stats=element('div','signal-summary');
@@ -76,7 +75,7 @@ export function skewView({target,out,settings,editGroup,clearGroup,toggleGroupNe
   function channelRow(g) {
     const go=()=>inspect(g.name);
     if(g.delay==null) return result(g.name,g.error||'Delay unavailable',go,alert);
-    const mate=group.get(pairName(g.name)),d=delta(g);
+    const mate=group.get(g.mate),d=delta(g);
     const item=button('',go,'tool-result signal-channel');
     item.onpointerenter=item.onfocus=()=>paint(g);
     item.onpointerleave=item.onblur=()=>paint();

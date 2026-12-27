@@ -94,15 +94,28 @@ export function attachNets(boards) {
     for(const l of step.layers) if(l.kind==='Components') {
       for(const f of l.features) if(f.type==='flash') parts[l.side==='Bottom'?'B':'T'].push(f);
     }
-    let layers=[],net,component,pin;
+    const pairs=new Map();
+    let layers=[],net,component,pin,pairAttribute;
     for(const line of new TextDecoder().decode(step.eda).split(/\r?\n/)) {
+      // The index of .diff_pair in the net attribute table varies by export.
+      if(line.includes('.diff_pair')) {
+        const header=/^\s*#?@(\d+)\s+\.diff_pair\s*$/.exec(line);
+        if(header) pairAttribute=header[1];
+      }
       if(!/^(LYR|NET|SNT|FID|PKG)\s/.test(line)) continue;
       const [code,...a]=line.trim().split(/\s+/);
       if(code==='LYR') layers=a.map(name=>byName.get(name.toLowerCase()));
       if(code==='NET'||code==='PKG') {
         // ODB++ NET <name>;<attributes>;ID=<id> allows no space before the first semicolon.
-        const name=code==='NET'?line.slice(code.length).split(';',1)[0].trim():'';
+        const [field,attributes]=code==='NET'?line.slice(code.length).split(';',2):[''];
+        const name=field.trim();
         net=name&&name!=='$NONE$'?name:undefined;
+        if(net&&attributes&&pairAttribute!==undefined) for(const token of attributes.split(',')) {
+          const [key,id]=token.trim().split(/\s*=\s*/);
+          if(key!==pairAttribute||!/^\d+$/.test(id)) continue;
+          if(!pairs.has(id)) pairs.set(id,new Set());
+          pairs.get(id).add(net);
+        }
         component=pin=undefined;
       }
       if(code==='SNT') {
@@ -118,6 +131,8 @@ export function attachNets(boards) {
       if(net) f.net=net;
       if(component) {f.component=component;f.pin=pin;}
     }
+    // A shared attribute value identifies a pair only within this step.
+    step.netPairs=[...pairs.values()].filter(group=>group.size===2).map(group=>[...group]);
     delete step.eda;
   }
 }

@@ -2,12 +2,13 @@ import {items} from './inspection.js';
 import {contours,segments,distance} from './measure.js';
 import {materialInverted} from './materials.js';
 import {fieldSolver,pairedSections} from './signal-field.js';
-import {signalLayers,pairName} from './signal-stack.js';
+import {signalLayers} from './signal-stack.js';
+import {pairIndex} from './signal-pairs.js';
 import {position,endpointId,pathGraph,measureSections,dimensions,pathTiming} from './signal-path.js';
 import {parallelRuns} from './signal-screen.js';
 
 // Worker-local index. No graph, spatial index or polygon conversion on import.
-export function signalIndex({layers},progress=()=>{}) {
+export function signalIndex({layers,netPairs},progress=()=>{}) {
   const copper=signalLayers(layers),nets=new Map(),holes=new Map();
   function net(name) {
     if(!nets.has(name)) nets.set(name,{segments:[],pads:[]});
@@ -37,6 +38,7 @@ export function signalIndex({layers},progress=()=>{}) {
     holes.get(k).push(r);
   }
   const names=[...nets.keys()].filter(name=>nets.get(name).segments.length);
+  const resolve=pairIndex(names,nets,netPairs);
   const graphs=new Map(),calculate=fieldSolver();
   function graph(name,pair) {
     const picks=pair?.filter(e=>typeof e!=='string');
@@ -49,13 +51,23 @@ export function signalIndex({layers},progress=()=>{}) {
     }
     return graphs.get(name);
   }
-  return ({name,stack,group=[],paths={}})=>{
+  return ({name,stack,group=[],paths={},partners,includeMates=false})=>{
     if(!name) return {names};
     const pair=n=>Object.hasOwn(paths,n)?paths[n]:undefined;
     const selected=graph(name,pair(name));
     if(!selected) return {error:'No named trace strokes on this net.'};
     const {solve,stats}=calculate();
-    const mate=pairName(name),partner=nets.get(mate);
+    const {mate,source}=resolve(name,partners)||{},partner=nets.get(mate);
+    // Include both halves of every suggested lane even when the naming
+    // patterns differ. Never re-add a channel to a user-edited group.
+    if(includeMates) {
+      const suggested=new Set(group);
+      for(const n of group) {
+        const other=resolve(n,partners)?.mate;
+        if(other) suggested.add(other);
+      }
+      group=suggested.size<=128?[...suggested]:mate?[name,mate]:[name];
+    }
     const ids=pair(name)?.map(endpointId);
     const chosen=selected.route(ids);
     // Solve in board order so changing endpoints cannot change which cross-
@@ -65,7 +77,7 @@ export function signalIndex({layers},progress=()=>{}) {
     const measured=measureSections(spans,stack,solve);
     const path=chosen.path?.map(s=>measured[s.edge]);
     const timing=path?pathTiming(path):{delay:null};
-    const out={ends:selected.ends,ids,assumed:selected.assumed,stats,mate:partner?mate:null,group:[],
+    const out={ends:selected.ends,ids,assumed:selected.assumed,stats,mate:mate??null,pairSource:source,group:[],
       net:dimensions(measured),pathError:chosen.error,pathCount:0,...timing};
     // Only paired impedance needs a neighbourhood search. Index the inferred
     // mate on demand, and leave unrelated nets out of the WebAssembly batches.
@@ -95,6 +107,8 @@ export function signalIndex({layers},progress=()=>{}) {
       const channel=n===name?path:measureSections(r.path,stack,solve);
       const {length,delay,vias}=n===name?timing:pathTiming(channel);
       const item={name:n,length,delay,vias,fallback:channel.some(s=>s.method==='formula')};
+      const other=resolve(n,partners)?.mate;
+      if(other&&group.includes(other)) item.mate=other;
       if(delay!=null) {
         points+=channel.length+1;
         if(points<=8192) item.path=[channel[0].a,...channel.map(s=>s.b)];

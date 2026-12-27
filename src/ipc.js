@@ -187,7 +187,12 @@ export function parseIPC(source,name) {
     .filter(([,l])=>l.kind==='Copper');
   const top=copper.find(([,l])=>l.side==='Top')?.[0],bottom=copper.find(([,l])=>l.side==='Bottom')?.[0];
   for(const step of children(cad,'Step')) {
-    const layers=[];
+    const layers=[],netPairs=[];
+    function recordPair(node,key) {
+      const partner=a(node,'netPair'),net=a(node,key);
+      if(net&&partner) netPairs.push([net,partner]);
+    }
+    for(const net of children(step,'LogicalNet')) recordPair(net,'name');
     for(const entry of children(step,'LayerFeature')) {
       const ref=a(entry,'layerRef'), def=definitions.get(ref);
       const description=a(def,'layerFunction')+','+a(def,'side');
@@ -199,7 +204,10 @@ export function parseIPC(source,name) {
       if(kind==='Other') kind=guess.kind;
       const assignmentSource=declaredKind||kind==='Other'&&def?'IPC-2581 layer definition':kind!=='Other'?'Layer name':'';
       const assignmentSideSource=layerType('',description).side?'IPC-2581 layer definition':'Layer name';
-      const fs=children(entry,'Set').flatMap(e=>convert(e));
+      const fs=children(entry,'Set').flatMap(e=>{
+        recordPair(e,'net');
+        return convert(e);
+      });
       const spanNode=first(def,'Span'), from=a(spanNode,'fromLayer'),to=a(spanNode,'toLayer');
       let span='';
       if(kind==='Drill'&&from&&to&&top&&bottom) {
@@ -232,7 +240,7 @@ export function parseIPC(source,name) {
         const copperNumbers=new Map(rows.map((row,index)=>[row.name,index+1]));
         for(const layer of layers) if(layer.kind==='Copper') layer.copperNumber=copperNumbers.get(layer.name);
       }
-      boards.push({name:a(step,'name','PCB'),layers,stackup});
+      boards.push({name:a(step,'name','PCB'),layers,stackup,netPairs});
     }
   }
   if(!boards.length) throw Error('No supported IPC-2581 layer geometry found');

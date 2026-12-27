@@ -88,13 +88,25 @@ Press **N** and click a named pad, via or trace, or search **Tools → Nets**. T
 - **Overview** highlights the net on visible layers and lists its layers and connections. Opening **Impedance** or **Skew** starts analysis on demand. Both tabs share results across all copper layers, including hidden ones.
 - **Impedance** colours every supported trace on the net, including stubs, loops and disconnected draws. **Fit net** frames all branches. The impedance range always covers the entire net. Hover over a trace on the board to preview a section. Click to pin its details in the sidebar. Press **Esc** to unpin.
 - A single unambiguous two-endpoint route shows its length, delay and via count automatically. To measure a path, choose **Pick on board** and click the start and end pads or points along the highlighted traces. Press **Esc** to cancel. You can also expand **Endpoints** or the current endpoint names, choose **From** and **To**, then click **Trace selected path**. A **Trace end** has no matching named pin. Other branches stay coloured at reduced brightness. **Clear path** restores the full-net overview. Try `CLK_RSTB` in `examples/ODB++/allegro-pc069c.tgz`.
-- **Skew** suggests groups from names such as `CLK_P1` and `CLK_N1`. Click a trace, pad or via on the board to add its net to the comparison. Click it again to remove it. Timing updates immediately and the board stays in place. Choose **Clear group** to remove all channels and start picking from scratch. The board shows earlier channels in lavender and later channels in mint against a white timing reference. Hover over a row to isolate that channel with the reference. Click a row to open that channel in **Impedance**. For bulk changes, choose **Edit group**. Click nets on the board, filter the list, choose **Add matches** to select a bus or **Show selected** to review the group. Choose **Compare** to apply up to 128 nets or press **Esc** to discard edits. For groups exceeding 8,192 centreline points, the tool skips the board preview and keeps the timing results. Spread is the maximum minus minimum estimated delay among resolved routes. Pair skew is the absolute difference within an inferred pair. Pair-to-pair spread uses the mean delay of each pair. Check inferred names and unresolved routes before interpreting the results.
+- **Skew** suggests groups from names such as `CLK_P1` and `CLK_N1`. Click a trace, pad or via on the board to add its net to the comparison. Click it again to remove it. Timing updates immediately and the board stays in place. Choose **Clear group** to remove all channels and start picking from scratch. The board shows earlier channels in lavender and later channels in mint against a white timing reference. Hover over a row to isolate that channel with the reference. Click a row to open that channel in **Impedance**. For bulk changes, choose **Edit group**. Click nets on the board, filter the list, choose **Add matches** to select a bus or **Show selected** to review the group. Choose **Compare** to apply up to 128 nets or press **Esc** to discard edits. For groups exceeding 8,192 centreline points, the tool skips the board preview and keeps the timing results. Spread is the maximum minus minimum estimated delay among resolved routes. Pair skew is the absolute difference within a pair. Pair-to-pair spread uses the mean delay of each pair. Check inferred names and unresolved routes before interpreting the results.
+
+### Differential pairs
+
+In **Impedance**, choose **Pick partner** or **Change partner**, then click a pad, via or trace on the other net. Both nets need named trace strokes. **Esc** cancels the pick. A manual choice applies in both directions for the current board step, including in **Skew**. **Reset** restores automatic detection. Picking a partner leaves any custom skew group intact.
+
+Bareboard tries these sources in order.
+
+1. **Board data** uses unambiguous ODB++ `.diff_pair` assignments or IPC-2581 `netPair` references.
+2. **Net names** recognises conventional pairs such as `CLK_P1` and `CLK_N1`, or `D+` and `D-`.
+3. **Names + routing** checks additional candidates such as `PHY_MDI0P` and `PHY_MDI0N`, or `CLKREF_P_CLOCK` and `CLKREF_N_CLOCK`. The traces must run together for at least 1 mm and at least 25% of the longer trace. Treat these suggestions as estimates of design intent.
+
+A pair can be known even if its geometry does not support differential impedance. Try `RTIP1` and `RRING1` in `examples/ODB++/case-6.zip` to see a pair declared by the board.
 
 ### Read the impedance map
 
 The colour scale stays fixed as you switch nets. Blue marks the lowest impedance band and red the highest. The numbers below the bar show the boundaries in ohms. Grey marks vias and sections without a calculated impedance. The overlay keeps thin routes at least four device pixels wide for visibility.
 
-Bareboard automatically uses the **2D field solver** to estimate local characteristic impedance. When an inferred pair has equal-width parallel runs on the same layer within 1 mm, choose **Differential** in the impedance map. Both conductors are coloured over the matched length. Sections outside that length are grey. Gaps are rounded to 1 µm for caching. Select a paired section to see odd- and even-mode impedances and capacitive coupling. Differential impedance is twice the odd-mode value. Skew and delay continue to use isolated-trace propagation.
+Bareboard automatically uses the **2D field solver** to estimate local characteristic impedance. When a pair has equal-width parallel runs on the same layer within 1 mm, choose **Differential** in the impedance map. Both conductors are coloured over the matched length. Sections outside that length are grey. Gaps are rounded to 1 µm for caching. Select a paired section to see odd- and even-mode impedances and capacitive coupling. Differential impedance is twice the odd-mode value. Skew and delay continue to use isolated-trace propagation.
 
 ### Check the physical assumptions
 
@@ -131,7 +143,7 @@ Open the rebuilt `dist/index.html` in a browser, or run `npm start` to serve it 
 
 ### Signal screening kernel
 
-The offline worker embeds Rust/WebAssembly for field calculations and differential pair matching. It caches up to 256 cross-sections and limits each request to 96 distinct modes. The panel shows a **Formula fallback** count. Hover over an affected section on the board to see the reason. Skew flags affected channels. Unsolved pairs have no differential estimate. Both desktop apps and the standalone viewer use the same generated [module](src/signals-wasm.js). Ordinary builds need only Node.js and the existing dependencies. If WebAssembly is disabled, the panel falls back to formulas and skips differential pair matching.
+The offline worker embeds Rust/WebAssembly for field calculations and differential pair matching. It caches up to 256 cross-sections and limits each request to 96 distinct modes. The panel shows a **Formula fallback** count. Hover over an affected section on the board to see the reason. Skew flags affected channels. Unsolved pairs have no differential estimate. Both desktop apps and the standalone viewer use the same generated [module](src/signals-wasm.js). Ordinary builds need only Node.js and the existing dependencies. If WebAssembly is disabled, the panel falls back to formulas and skips routing-based pair detection and differential impedance.
 
 After changing [rust/signals.rs](rust/signals.rs) or [rust/field.rs](rust/field.rs), regenerate the module from the repository root. The checked-in version was built with Rust 1.90.0. Commit the generated module and rebuilt HTML together.
 
@@ -170,6 +182,8 @@ For a distributable bundle, follow the [Flatpak build instructions](desktop/flat
 ## Tests and benchmarks
 
 Run `npm ci` once to install the polygon library and test-only Canvas implementation, then `npm test` to build and test the viewer. Commit the regenerated `dist/index.html` with source changes that affect the build. CI rebuilds it and checks that it matches the committed file.
+
+Run `node scripts/check-pairs.mjs` with the example files installed to check reciprocal partners and differential coverage on each initial step. It prints one JSON record per sample. Pass a path prefix such as `ODB++/` to limit the run.
 
 Run `node scripts/bench-signals.mjs` on the demo, or pass a board and a signal name, for example `node scripts/bench-signals.mjs examples/ODB++/allegro-parallella-meta-carrier.zip CLK_P1`. It times indexing, the first route and group analysis, and the median of seven repeated checks, excluding import, worker messaging and rendering. The desktop parity harness and Windows smoke test share [the same signal controls probe](scripts/smoke-signals.js).
 

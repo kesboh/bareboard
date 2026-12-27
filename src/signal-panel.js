@@ -2,7 +2,7 @@ import {routeView} from './signal-route.js';
 import {skewView} from './signal-compare.js';
 import {layerMicrons} from './materials.js';
 import {element,note,row,button,choice,field,number,list,toggle} from './controls.js';
-import {signalStack,usedStackInputs,pairName,channelKey} from './signal-stack.js';
+import {signalStack,usedStackInputs,setPartner,channelKey} from './signal-stack.js';
 const mm=v=>v.toFixed(3)+' mm';
 const ps=v=>v==null?'—':v.toFixed(1)+' ps';
 const link=(text,fn)=>button(text,fn,'link-button');
@@ -111,7 +111,7 @@ function assumptions(stack,step,out,page) {
   details.append(note('The 2D field solver uses air or a uniform mask above outer traces and the specified gaps on inner layers. Only matched parallel pairs include coupling.'));
   if(fallback.length) details.append(note('Sections marked “Formula fallback” assume centred stripline for inner traces and omit solder mask and coupling.'));
   if(out.assumed) el.append(note('Unspecified drill spans assumed through.'));
-  if(out.mate) details.append(note('Inferred mate '+out.mate+'. Differential values require equal-width parallel runs within 1 mm.'));
+  if(out.mate) details.append(note('Differential impedance requires equal-width parallel traces on the same layer within 1 mm.'));
   if(out.net) details.append(note('Entire net · '+mm(out.net.planar)+' planar + '+mm(out.net.vertical)+' vertical.'));
   el.append(details);
   return el;
@@ -188,17 +188,16 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
       });
       return;
     }
-    const {names,available}=settings;
-    if(!available.has(name)) return render({error:'No named trace strokes on this net.'});
-    let group=settings.group;
-    if(!group?.includes(name)&&settings.name!==name) {
-      const key=channelKey(name);
-      const matches=names.filter(n=>channelKey(n)===key);
-      group=matches.length<=128?matches:[name];
-      const mate=pairName(name);
-      if(available.has(mate)&&!group.includes(mate)&&group.length<128) group.push(mate);
+    if(!settings.available.has(name)) return render({error:'No named trace strokes on this net.'});
+    if(!settings.group?.includes(name)&&settings.name!==name) {
+      return analyse(false,{name,group:suggestGroup(),suggested:true});
     }
-    analyse(false,{name,group});
+    analyse(false,{name});
+  }
+  function suggestGroup() {
+    const key=channelKey(name);
+    const matches=settings.names.filter(n=>channelKey(n)===key);
+    return matches.length<=128?matches:[name];
   }
   function toggleChannel(chosen,n) {
     if(!settings.available.has(n)) return n?'No named trace strokes on '+n+'.':'Click a named pad, via or trace.';
@@ -211,11 +210,12 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
     const error=toggleChannel(chosen,n);
     if(error) return error;
     if(!chosen.size) return clearGroup();
-    analyse(false,{group:[...chosen]});
+    analyse(false,{group:[...chosen],suggested:false});
   }
   function clearGroup() {
     // The selected route is independent of the comparison. Keep its solved sections.
     settings.group=[];
+    settings.suggested=false;
     settings.reference=null;
     render({...last,group:[]});
   }
@@ -230,7 +230,7 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
     const search=element('input','tool-search'),rows=box();
     search.type='search';search.placeholder='Find a signal…';search.setAttribute('aria-label','Find a signal');
     const chosen=new Set(settings.group),apply=button('',()=>{
-      analyse(true,{group:[...chosen]});
+      analyse(true,{group:[...chosen],suggested:false});
     },'primary');
     const instruction='Click nets on the board to add or remove them.';
     const hint=note(instruction);
@@ -310,13 +310,70 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
     };
     panel.replaceChildren(nav,rows);filter();preview(chosen);search.focus();
   }
-  function analyse(fit=false,changes={}) {
-    const {stack,group,paths}={...settings,...changes};
-    run('signal',{query:{name,stack,group,paths:Object.fromEntries(paths)}},out=>{
+  function analyse(fit=false,changes={},onDone) {
+    const {stack,group,paths,partners,suggested}={...settings,...changes};
+    run('signal',{query:{name,stack,group,partners,includeMates:suggested,paths:Object.fromEntries(paths)}},out=>{
       // A cancelled request must leave the current route and its controls in sync.
       Object.assign(settings,changes);
+      if(out.group) settings.group=out.group.map(g=>g.name);
+      if(onDone) {last=out;return onDone();}
       render(out,fit);
     });
+  }
+  function changePartner(mate) {
+    const partners=setPartner(settings.partners,name,mate);
+    const changes={partners};
+    if(settings.suggested) changes.group=suggestGroup();
+    if(mate) changes.differential=true;
+    analyse(false,changes);
+  }
+  function pickPartner() {
+    reset();scroll();preview(false);
+    back=()=>render(last);
+    fitButton.disabled=true;
+    const hint=note('Click a pad, via or trace on the other net.');
+    hint.setAttribute('role','status');
+    panel.replaceChildren(row(element('strong',null,'Pick partner'),link('Cancel',back)),hint);
+    function problem(n) {
+      if(n===name) return 'Choose a different net.';
+      if(!settings.available.has(n)) return 'Choose a net with named trace strokes.';
+    }
+    view={picking:true,
+      pick(hit) {
+        const n=hit?.info?.net,error=problem(n);
+        if(error) hint.textContent=error;
+        else changePartner(n);
+      },
+      tooltip(hit) {
+        const n=hit?.info?.net;
+        if(n) return {title:n,detail:problem(n)||'Pair with '+name};
+      }
+    };
+  }
+  function partnerControls(out) {
+    const {mate,pairSource}=out;
+    if(!mate) return row(note('Differential pair'),link('Pick partner',pickPartner));
+    const source={declared:'Board data',name:'Net names',geometry:'Names + routing',manual:'Manual'};
+    const box=element('div','signal-partner');
+    const actions=row(note(source[pairSource]),link('Change partner',pickPartner));
+    if(pairSource==='manual') {
+      const reset=link('Reset',()=>changePartner());
+      reset.title='Restore automatic partner detection';
+      actions.append(reset);
+    }
+    const channel=out.group.find(g=>g.name===mate);
+    const group=[...new Set([...settings.group,name,mate])];
+    function compare() {
+      if(channel&&settings.group.includes(name)) return show('Skew');
+      analyse(false,{group,suggested:false},()=>show('Skew'));
+    }
+    const skew=link(channel?.delay!=null&&out.delay!=null?'Pair skew '+ps(Math.abs(out.delay-channel.delay)):'Compare skew',compare);
+    if(group.length>128) {
+      skew.disabled=true;skew.title='Remove a net from the skew group first';
+    }
+    box.append(actions,row(link('↔ '+mate,()=>inspect(mate)),skew));
+    if(!out.sections.some(s=>s.pair)) box.append(note('No differential estimate for this pair.'));
+    return box;
   }
   function render(out,fitOnOpen=false) {
     reset();scroll();last=out;
@@ -348,10 +405,7 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
         const el=element('div',null,key);el.append(element('strong',null,value));metrics.append(el);
       }
       if(ends.clear) target.append(row(element('strong',null,out.pathCount?'Selected path':'Entire net'),ends.clear));
-      target.append(ends.controls,metrics);
-      const mate=out.group.find(g=>g.name===out.mate&&g.delay!=null);
-      if(out.mate) target.append(row(link('↔ '+out.mate,()=>inspect(out.mate)),
-        link(mate&&out.delay!=null?'Pair skew '+ps(Math.abs(out.delay-mate.delay)):'Compare skew',()=>show('Skew'))));
+      target.append(ends.controls,metrics,partnerControls(out));
       view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends});
       return;
     }
