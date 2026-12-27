@@ -156,8 +156,8 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
       if(fit) bounds??=boundsOf(members);
       displayNet(groups,bounds,fit);
     }
-    function inspect(next,impedance=false) {
-      if(impedance) settings.page='Impedance';
+    function inspect(next) {
+      settings.page='Impedance';
       if(next===name) show(settings.page);
       else choose('net',next);
     }
@@ -286,7 +286,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     return chosen=>{
       for(const n of groups.keys()) if(!chosen.has(n)) groups.delete(n);
       for(const n of chosen) if(!groups.has(n)) groups.set(n,netGroups(nets.get(n)||[]));
-      if(groups.size) highlight([...groups.values()].flat(),.4);
+      if(groups.size) highlight([...groups.values()].flat(),netDim);
       else clearOverlay();
     };
   }
@@ -347,6 +347,7 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
   }
   return {activate,clear,reset,render,pick,choose,browser,cancelTrace,
     get net(){return net?.name;},
+    get comparing(){return !!net&&settings.page==='Skew';},
     suspend(){net?.suspend();},
     escape(){return net?.escape();},
     editStackup(pane,back){editStack(pane,state,settings,back);}

@@ -2,13 +2,14 @@ import {element,note,row,button,choice,field,result,list} from './controls.js';
 import {pairName} from './signal-stack.js';
 import {boardBounds,stroke} from './model.js';
 import {nearest,distance} from './measure.js';
+import {netDim} from './inspection.js';
 
 const trace='#70e7cd',alert='#ff956f',other='#a9bbff';
 const mm=v=>v.toFixed(3)+' mm';
 const ps=v=>v==null?'—':v.toFixed(1)+' ps';
 const link=(text,fn)=>button(text,fn,'link-button');
 
-export function skewView({target,out,settings,editGroup,inspect,redraw,highlight,focus,viewer}) {
+export function skewView({target,out,settings,editGroup,toggleGroupNet,inspect,redraw,highlight,focus,viewer}) {
   const valid=out.group.filter(g=>Number.isFinite(g.delay));
   const ref=valid.find(g=>g.name===settings.reference)||valid.find(g=>g.name===settings.name)||valid[0];
   if(ref) settings.reference=ref.name;
@@ -21,8 +22,9 @@ export function skewView({target,out,settings,editGroup,inspect,redraw,highlight
     if(mate&&g.name<mate.name) pairs.push((g.delay+mate.delay)/2);
   }
   const stats=element('div','signal-summary');
+  const count=out.group.length;
   stats.append(row(element('strong','signal-range',spread),link('Edit group',editGroup)),
-    note('Delay spread · '+valid.length+' of '+out.group.length+(out.group.length===1?' channel':' channels')+' resolved'));
+    note(count?'Delay spread · '+valid.length+' of '+count+(count===1?' channel':' channels')+' resolved':'No nets selected.'));
   if(pairs.length>1) stats.append(note('Pair-to-pair spread '+ps(Math.max(...pairs)-Math.min(...pairs))+' by mean delay'));
   target.append(stats);
   if(ref) {
@@ -38,7 +40,6 @@ export function skewView({target,out,settings,editGroup,inspect,redraw,highlight
     return settings.order==='delta'?Math.abs(delta(b))-Math.abs(delta(a)):a.delay-b.delay;
   });
   const extent=Math.max(.001,...valid.map(g=>Math.abs(delta(g))));
-  const rows=element('div','tool-list');
   const lines=valid.filter(g=>g.path).map(g=>({
     g,color:g===ref?'#fff':delta(g)<0?other:delta(g)>0?trace:'#bcbab5',
     feature:stroke(g.path,.00001,{minPixels:3})
@@ -51,20 +52,26 @@ export function skewView({target,out,settings,editGroup,inspect,redraw,highlight
       if(g===ref||g===active) front.push([color,[feature]]);
       else groups.push([color,[feature],active ? .12 : 1]);
     }
-    highlight(groups.concat(front),.74);
+    highlight(groups.concat(front),netDim);
   }
   function fit() {if(lines.length) focus(bounds,2,true);}
   paint();
+  const hint=note(count?'Click a trace to add or remove its net. Click a row to inspect impedance.':'Click a trace to start a group.');
+  hint.setAttribute('role','status');
+  target.append(hint);
   if(ref) {
-    const key=row(element('span',null,'← Earlier'),element('span',null,'Δ from reference'),element('span',null,'Later →'));
+    const key=row(element('span',null,'← Earlier'),element('span',null,'Reference'),element('span',null,'Later →'));
     key.firstChild.style.color=other;key.lastChild.style.color=trace;
     if(!lines.length) target.append(note('Group too large for board preview. Timing includes all resolved channels.'));
-    else target.append(note('White marks the reference. Hover to isolate a channel. Click a row to inspect impedance.'));
     target.append(key);
   }
-  target.append(rows);
-  list(rows,ordered,g=>{
-    const go=()=>inspect(g.name,true);
+  if(count) {
+    const rows=element('div','tool-list');
+    target.append(rows);
+    list(rows,ordered,channelRow);
+  }
+  function channelRow(g) {
+    const go=()=>inspect(g.name);
     if(g.delay==null) return result(g.name,g.error||'Delay unavailable',go,alert);
     const mate=group.get(pairName(g.name)),d=delta(g);
     const item=button('',go,'tool-result signal-channel');
@@ -81,18 +88,22 @@ export function skewView({target,out,settings,editGroup,inspect,redraw,highlight
     if(mate) item.append(element('small',null,'↔ '+mate.name+' · '+ps(Math.abs(g.delay-mate.delay))+' pair skew'));
     if(g.fallback) item.append(element('span','signal-fallback','Formula fallback'));
     return item;
-  });
-  // The comparison can show hidden or inner copper. Pick the displayed
-  // centrelines first, independently of physical layer visibility.
-  function clicked(p) {
+  }
+  // The comparison can show hidden or inner copper over a plane or empty space.
+  function channelAt(p) {
     const point=viewer.world(...p);
     let best=5/viewer.view.s,match;
     for(const {g} of lines) for(let i=1;i<g.path.length;i++) {
       const d=distance(point,nearest(point,g.path[i-1],g.path[i]));
       if(d<best) {best=d;match=g;}
     }
-    if(match) inspect(match.name);
-    return !!match;
+    return match?.name;
   }
-  return {fit,clicked,canFit:!!lines.length};
+  function pick(hit,p) {
+    const net=hit?.info?.net;
+    const direct=net&&(hit.f.type==='stroke'||hit.f.type==='flash');
+    const error=toggleGroupNet(direct?net:channelAt(p)??net);
+    if(error) hint.textContent=error;
+  }
+  return {fit,pick,picking:true,canFit:!!lines.length};
 }

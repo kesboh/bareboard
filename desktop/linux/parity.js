@@ -38,7 +38,16 @@
   tools.selection.choose('net','GPIO_01');
   await until(()=>button('Fit route'));
   const pick=(x,y)=>clickBoard(viewer.screen(x,y),false);
+  // Sample the background of the overlay independently of the board artwork.
+  function dim() {
+    const sample=document.createElement('canvas');
+    sample.width=viewer.canvas.width;sample.height=viewer.canvas.height;
+    const ctx=sample.getContext('2d');
+    state.decorate({...viewer,canvas:sample,ctx,screen:viewer.screen.bind(viewer)});
+    return ctx.getImageData(0,0,1,1).data[3];
+  }
   button('Fit route').click();
+  const netDim=dim();
   pick(32.6,32);
   check('inspect impedance on board',document.querySelector('.signal-readout .signal-extra')?.textContent.includes('Effective Dk'));
   button('Fit route').click();
@@ -49,16 +58,18 @@
   check('measure board picks',await until(()=>document.querySelector('.signal-metrics')?.textContent.includes('3.000 mm')));
   button('Clear path').click();
   await until(()=>!button('Clear path'));
-  button('Overview').click();button('Skew').click();
-  pick(33.4,32);
+  button('Overview').click();
+  check('overview dimming',netDim>0&&dim()===netDim);
+  button('Skew').click();
   await until(()=>button('Edit group'));
   check('retain skew tab and camera',document.querySelector('.signal-tab[aria-pressed=true]').textContent==='Skew'&&
-    document.querySelector('#selection-details h3').textContent==='GPIO_02'&&camera===JSON.stringify(viewer.view));
+    document.querySelector('#selection-details h3').textContent==='GPIO_01'&&camera===JSON.stringify(viewer.view));
   button('Edit group').click();button('Clear').click();
   const selected=()=>[...document.querySelectorAll('.signal-panel input:checked')].map(e=>e.parentElement.textContent);
   pick(32.6,30.85); // U1.1
   pick(33.4,32); // GPIO_02
   check('add skew nets',!!button('Compare 2')&&selected().join(',')==='GPIO_01,GPIO_02'&&!!state.decorate);
+  check('skew draft dimming',dim()===netDim);
   pick(32.6,32); // Deselect U1.1 via a trace on its net.
   check('remove skew net',!!button('Compare 1')&&selected().join(',')==='GPIO_02');
   pick(0,0);
@@ -67,6 +78,23 @@
   button('Compare 2').click();
   check('compare picked nets',await until(()=>document.querySelectorAll('.signal-channel').length===2));
   const groupCamera=JSON.stringify(viewer.view);
+  check('skew dimming',dim()===netDim);
+  const channels=()=>[...document.querySelectorAll('.signal-channel strong')].map(e=>e.textContent).sort().join(',');
+  pick(33.4,32);
+  check('remove trace in comparison',await until(()=>channels()==='GPIO_01'));
+  pick(32.6,32);
+  check('remove final trace',await until(()=>button('Edit group')&&!channels()&&button('Fit group')?.disabled));
+  pick(0,0);
+  pick(32.6,32);pick(33.4,32);pick(34.2,32);
+  check('add traces rapidly',await until(()=>channels()==='GPIO_01,GPIO_02,GPIO_03'));
+  // Inner traces stay pickable through the overlay when their copper is hidden.
+  const visible=state.layers.filter(l=>l.visible);
+  for(const layer of visible) layer.visible=false;
+  pick(34.2,32);
+  for(const layer of visible) layer.visible=true;
+  check('remove highlighted trace on hidden layer',await until(()=>channels()==='GPIO_01,GPIO_02'));
+  check('toggle without navigating',document.querySelector('#selection-details h3').textContent==='GPIO_01'&&
+    groupCamera===JSON.stringify(viewer.view));
   document.querySelector('.signal-channel').click();
   check('inspect skew channel',await until(()=>button('Fit route'))&&groupCamera===JSON.stringify(viewer.view));
   button('Skew').click();

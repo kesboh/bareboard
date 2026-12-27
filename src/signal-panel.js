@@ -200,10 +200,22 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
     }
     analyse(false,{name,group});
   }
+  function toggleChannel(chosen,n) {
+    if(!settings.available.has(n)) return n?'No named trace strokes on '+n+'.':'Click a named pad, via or trace.';
+    if(chosen.delete(n)) return;
+    if(chosen.size>=128) return '128 nets selected. Remove a net to add another.';
+    chosen.add(n);
+  }
+  function toggleGroupNet(n) {
+    const chosen=new Set(settings.group);
+    const error=toggleChannel(chosen,n);
+    if(error) return error;
+    analyse(false,{group:[...chosen]});
+  }
   function editGroup() {
     reset();
     scroll();fitButton.disabled=true;
-    const {names,available}=settings;
+    const {names}=settings;
     const preview=groupPreview(),inputs=new Map();
     panel.onkeydown=e=>{
       if(e.key==='Escape') {e.preventDefault();e.stopPropagation();back();}
@@ -246,20 +258,15 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
       count();
     }
     function toggleNet(name) {
-      if(!available.has(name)) {
-        hint.textContent=name?'No named trace strokes on '+name+'.':'Click a named pad, via or trace.';
+      const error=toggleChannel(chosen,name);
+      if(error) {
+        hint.textContent=error;
+        if(inputs.has(name)) inputs.get(name).checked=chosen.has(name);
         return;
       }
-      if(chosen.delete(name)) return changed('Removed '+name,name);
-      if(chosen.size>=128) {
-        hint.textContent='128 nets selected. Remove a net to add another.';
-        if(inputs.has(name)) inputs.get(name).checked=false;
-        return;
-      }
-      chosen.add(name);
-      changed('Added '+name,name);
+      changed((chosen.has(name)?'Added ':'Removed ')+name,name);
     }
-    view={picking:true,pick:hit=>toggleNet(hit?.info.net)};
+    view={picking:true,pick:hit=>toggleNet(hit?.info?.net)};
     function filter(resetScroll=true) {
       const term=search.value.trim().toLowerCase();
       matches=selectedOnly?[...chosen]:names.filter(n=>n.toLowerCase().includes(term));
@@ -313,7 +320,7 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
     panel.replaceChildren(target);
     const model=assumptions(stack,state.step,out,page);
     if(page==='Skew'&&out.group) {
-      view=skewView({target,out,settings,highlight,focus,viewer,editGroup,inspect,redraw});
+      view=skewView({target,out,settings,highlight,focus,viewer,editGroup,toggleGroupNet,inspect,redraw});
       fitButton.disabled=!view.canFit;
       target.append(model);
     } else if(out.error) {
@@ -333,7 +340,7 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
       if(ends.clear) target.append(row(element('strong',null,out.pathCount?'Selected path':'Entire net'),ends.clear));
       target.append(ends.controls,metrics);
       const mate=out.group.find(g=>g.name===out.mate&&g.delay!=null);
-      if(out.mate) target.append(row(link('↔ '+out.mate,()=>inspect(out.mate,true)),
+      if(out.mate) target.append(row(link('↔ '+out.mate,()=>inspect(out.mate)),
         link(mate&&out.delay!=null?'Pair skew '+ps(Math.abs(out.delay-mate.delay)):'Compare skew',()=>show('Skew'))));
       view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends});
       return;
@@ -346,7 +353,7 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
     get loading(){return panel.inert&&!last;},
     clicked(hit,p) {
       if(view?.picking) {view.pick(hit,p);return true;}
-      const net=hit?.info.net;
+      const net=hit?.info?.net;
       if((!net||net===name)&&view?.clicked?.(p)) return true;
       return net===name;
     },

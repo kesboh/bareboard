@@ -27,7 +27,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-HDUDBnKq9C35p5e8G7mubuwH+bO7GehnwgU3+PxAN94=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-dIT6DBqoCH5EpANb30X9QVkoNVaPCGS8Tjb+GbnsAaM=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
 <meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
@@ -5568,7 +5568,7 @@ const module_inspection_js = (()=>{
 const {featureBounds,localPoint,transformedBounds,emptyBounds,union} = module_model_js;
 const {holeDimensions,holeType,placedFlash} = module_board_details_js;
 
-// Keep single-net highlights at the same brightness across inspection modes.
+// Keep the board at the same brightness across net inspection modes.
 const netDim=.45;
 
 function placedItem(f,layer,parents=[],inherited={},clear=false) {
@@ -6374,13 +6374,14 @@ const {element,note,row,button,choice,field,result,list} = module_controls_js;
 const {pairName} = module_signal_stack_js;
 const {boardBounds,stroke} = module_model_js;
 const {nearest,distance} = module_measure_js;
+const {netDim} = module_inspection_js;
 
 const trace='#70e7cd',alert='#ff956f',other='#a9bbff';
 const mm=v=>v.toFixed(3)+' mm';
 const ps=v=>v==null?'—':v.toFixed(1)+' ps';
 const link=(text,fn)=>button(text,fn,'link-button');
 
-function skewView({target,out,settings,editGroup,inspect,redraw,highlight,focus,viewer}) {
+function skewView({target,out,settings,editGroup,toggleGroupNet,inspect,redraw,highlight,focus,viewer}) {
   const valid=out.group.filter(g=>Number.isFinite(g.delay));
   const ref=valid.find(g=>g.name===settings.reference)||valid.find(g=>g.name===settings.name)||valid[0];
   if(ref) settings.reference=ref.name;
@@ -6393,8 +6394,9 @@ function skewView({target,out,settings,editGroup,inspect,redraw,highlight,focus,
     if(mate&&g.name<mate.name) pairs.push((g.delay+mate.delay)/2);
   }
   const stats=element('div','signal-summary');
+  const count=out.group.length;
   stats.append(row(element('strong','signal-range',spread),link('Edit group',editGroup)),
-    note('Delay spread · '+valid.length+' of '+out.group.length+(out.group.length===1?' channel':' channels')+' resolved'));
+    note(count?'Delay spread · '+valid.length+' of '+count+(count===1?' channel':' channels')+' resolved':'No nets selected.'));
   if(pairs.length>1) stats.append(note('Pair-to-pair spread '+ps(Math.max(...pairs)-Math.min(...pairs))+' by mean delay'));
   target.append(stats);
   if(ref) {
@@ -6410,7 +6412,6 @@ function skewView({target,out,settings,editGroup,inspect,redraw,highlight,focus,
     return settings.order==='delta'?Math.abs(delta(b))-Math.abs(delta(a)):a.delay-b.delay;
   });
   const extent=Math.max(.001,...valid.map(g=>Math.abs(delta(g))));
-  const rows=element('div','tool-list');
   const lines=valid.filter(g=>g.path).map(g=>({
     g,color:g===ref?'#fff':delta(g)<0?other:delta(g)>0?trace:'#bcbab5',
     feature:stroke(g.path,.00001,{minPixels:3})
@@ -6423,20 +6424,26 @@ function skewView({target,out,settings,editGroup,inspect,redraw,highlight,focus,
       if(g===ref||g===active) front.push([color,[feature]]);
       else groups.push([color,[feature],active ? .12 : 1]);
     }
-    highlight(groups.concat(front),.74);
+    highlight(groups.concat(front),netDim);
   }
   function fit() {if(lines.length) focus(bounds,2,true);}
   paint();
+  const hint=note(count?'Click a trace to add or remove its net. Click a row to inspect impedance.':'Click a trace to start a group.');
+  hint.setAttribute('role','status');
+  target.append(hint);
   if(ref) {
-    const key=row(element('span',null,'← Earlier'),element('span',null,'Δ from reference'),element('span',null,'Later →'));
+    const key=row(element('span',null,'← Earlier'),element('span',null,'Reference'),element('span',null,'Later →'));
     key.firstChild.style.color=other;key.lastChild.style.color=trace;
     if(!lines.length) target.append(note('Group too large for board preview. Timing includes all resolved channels.'));
-    else target.append(note('White marks the reference. Hover to isolate a channel. Click a row to inspect impedance.'));
     target.append(key);
   }
-  target.append(rows);
-  list(rows,ordered,g=>{
-    const go=()=>inspect(g.name,true);
+  if(count) {
+    const rows=element('div','tool-list');
+    target.append(rows);
+    list(rows,ordered,channelRow);
+  }
+  function channelRow(g) {
+    const go=()=>inspect(g.name);
     if(g.delay==null) return result(g.name,g.error||'Delay unavailable',go,alert);
     const mate=group.get(pairName(g.name)),d=delta(g);
     const item=button('',go,'tool-result signal-channel');
@@ -6453,20 +6460,24 @@ function skewView({target,out,settings,editGroup,inspect,redraw,highlight,focus,
     if(mate) item.append(element('small',null,'↔ '+mate.name+' · '+ps(Math.abs(g.delay-mate.delay))+' pair skew'));
     if(g.fallback) item.append(element('span','signal-fallback','Formula fallback'));
     return item;
-  });
-  // The comparison can show hidden or inner copper. Pick the displayed
-  // centrelines first, independently of physical layer visibility.
-  function clicked(p) {
+  }
+  // The comparison can show hidden or inner copper over a plane or empty space.
+  function channelAt(p) {
     const point=viewer.world(...p);
     let best=5/viewer.view.s,match;
     for(const {g} of lines) for(let i=1;i<g.path.length;i++) {
       const d=distance(point,nearest(point,g.path[i-1],g.path[i]));
       if(d<best) {best=d;match=g;}
     }
-    if(match) inspect(match.name);
-    return !!match;
+    return match?.name;
   }
-  return {fit,clicked,canFit:!!lines.length};
+  function pick(hit,p) {
+    const net=hit?.info?.net;
+    const direct=net&&(hit.f.type==='stroke'||hit.f.type==='flash');
+    const error=toggleGroupNet(direct?net:channelAt(p)??net);
+    if(error) hint.textContent=error;
+  }
+  return {fit,pick,picking:true,canFit:!!lines.length};
 }
 
 return {skewView};
@@ -6675,10 +6686,22 @@ function signalPanel({panel,name,state,settings,viewer,groupPreview,preview,run,
     }
     analyse(false,{name,group});
   }
+  function toggleChannel(chosen,n) {
+    if(!settings.available.has(n)) return n?'No named trace strokes on '+n+'.':'Click a named pad, via or trace.';
+    if(chosen.delete(n)) return;
+    if(chosen.size>=128) return '128 nets selected. Remove a net to add another.';
+    chosen.add(n);
+  }
+  function toggleGroupNet(n) {
+    const chosen=new Set(settings.group);
+    const error=toggleChannel(chosen,n);
+    if(error) return error;
+    analyse(false,{group:[...chosen]});
+  }
   function editGroup() {
     reset();
     scroll();fitButton.disabled=true;
-    const {names,available}=settings;
+    const {names}=settings;
     const preview=groupPreview(),inputs=new Map();
     panel.onkeydown=e=>{
       if(e.key==='Escape') {e.preventDefault();e.stopPropagation();back();}
@@ -6721,20 +6744,15 @@ function signalPanel({panel,name,state,settings,viewer,groupPreview,preview,run,
       count();
     }
     function toggleNet(name) {
-      if(!available.has(name)) {
-        hint.textContent=name?'No named trace strokes on '+name+'.':'Click a named pad, via or trace.';
+      const error=toggleChannel(chosen,name);
+      if(error) {
+        hint.textContent=error;
+        if(inputs.has(name)) inputs.get(name).checked=chosen.has(name);
         return;
       }
-      if(chosen.delete(name)) return changed('Removed '+name,name);
-      if(chosen.size>=128) {
-        hint.textContent='128 nets selected. Remove a net to add another.';
-        if(inputs.has(name)) inputs.get(name).checked=false;
-        return;
-      }
-      chosen.add(name);
-      changed('Added '+name,name);
+      changed((chosen.has(name)?'Added ':'Removed ')+name,name);
     }
-    view={picking:true,pick:hit=>toggleNet(hit?.info.net)};
+    view={picking:true,pick:hit=>toggleNet(hit?.info?.net)};
     function filter(resetScroll=true) {
       const term=search.value.trim().toLowerCase();
       matches=selectedOnly?[...chosen]:names.filter(n=>n.toLowerCase().includes(term));
@@ -6788,7 +6806,7 @@ function signalPanel({panel,name,state,settings,viewer,groupPreview,preview,run,
     panel.replaceChildren(target);
     const model=assumptions(stack,state.step,out,page);
     if(page==='Skew'&&out.group) {
-      view=skewView({target,out,settings,highlight,focus,viewer,editGroup,inspect,redraw});
+      view=skewView({target,out,settings,highlight,focus,viewer,editGroup,toggleGroupNet,inspect,redraw});
       fitButton.disabled=!view.canFit;
       target.append(model);
     } else if(out.error) {
@@ -6808,7 +6826,7 @@ function signalPanel({panel,name,state,settings,viewer,groupPreview,preview,run,
       if(ends.clear) target.append(row(element('strong',null,out.pathCount?'Selected path':'Entire net'),ends.clear));
       target.append(ends.controls,metrics);
       const mate=out.group.find(g=>g.name===out.mate&&g.delay!=null);
-      if(out.mate) target.append(row(link('↔ '+out.mate,()=>inspect(out.mate,true)),
+      if(out.mate) target.append(row(link('↔ '+out.mate,()=>inspect(out.mate)),
         link(mate&&out.delay!=null?'Pair skew '+ps(Math.abs(out.delay-mate.delay)):'Compare skew',()=>show('Skew'))));
       view=routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends});
       return;
@@ -6821,7 +6839,7 @@ function signalPanel({panel,name,state,settings,viewer,groupPreview,preview,run,
     get loading(){return panel.inert&&!last;},
     clicked(hit,p) {
       if(view?.picking) {view.pick(hit,p);return true;}
-      const net=hit?.info.net;
+      const net=hit?.info?.net;
       if((!net||net===name)&&view?.clicked?.(p)) return true;
       return net===name;
     },
@@ -6994,8 +7012,8 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
       if(fit) bounds??=boundsOf(members);
       displayNet(groups,bounds,fit);
     }
-    function inspect(next,impedance=false) {
-      if(impedance) settings.page='Impedance';
+    function inspect(next) {
+      settings.page='Impedance';
       if(next===name) show(settings.page);
       else choose('net',next);
     }
@@ -7124,7 +7142,7 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
     return chosen=>{
       for(const n of groups.keys()) if(!chosen.has(n)) groups.delete(n);
       for(const n of chosen) if(!groups.has(n)) groups.set(n,netGroups(nets.get(n)||[]));
-      if(groups.size) highlight([...groups.values()].flat(),.4);
+      if(groups.size) highlight([...groups.values()].flat(),netDim);
       else clearOverlay();
     };
   }
@@ -7185,6 +7203,7 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
   }
   return {activate,clear,reset,render,pick,choose,browser,cancelTrace,
     get net(){return net?.name;},
+    get comparing(){return !!net&&settings.page==='Skew';},
     suspend(){net?.suspend();},
     escape(){return net?.escape();},
     editStackup(pane,back){editStack(pane,state,settings,back);}
@@ -7549,7 +7568,8 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
   const pane=document.getElementById('tools-pane'),dialog=document.getElementById('dialog');
   const content=element('div','tool-content');
   let current='',index,netIndex,worker,tracer,overlay,first,mode='Auto',sectionStart,cutting=false;
-  let signalWorker,queuedPick,busyPanel;
+  let signalWorker,busyPanel;
+  const queuedPicks=[];
   let findings=null,revision={},dispose,sectionResult;
   const format=v=>state.units==='in'?(v/25.4).toFixed(4)+' in':size(v);
   const isGerber=()=>(state.step.format||state.board.format)==='Gerber';
@@ -7616,7 +7636,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
   function cancel() {
     viewer.queue.releaseTrace();
     if(worker&&worker===tracer) {tracer=null;selection.cancelTrace();}
-    if(worker===signalWorker) {signalWorker=null;queuedPick=null;}
+    if(worker===signalWorker) {signalWorker=null;queuedPicks.length=0;}
     worker?.terminate();worker=null;
     if(busyPanel) busyPanel.inert=false;
     busyPanel=null;status.hidden=true;
@@ -7663,9 +7683,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
           worker=null;
         }
         cancel();done(data.board??data.result);
-        if(signal&&!worker&&queuedPick) {
-          const pick=queuedPick;queuedPick=null;pick();
-        }
+        while(signal&&!worker&&queuedPicks.length) selection.pick(viewer.screen(...queuedPicks.shift()));
       };
       worker.onerror=e=>{if(pending===worker) fail(e.message||'Analysis worker stopped.');};
       const request={...params,task};
@@ -7693,7 +7711,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
     current='';state.tool='select';
   }
   function leave(keepSignals=false) {
-    queuedPick=null;
+    queuedPicks.length=0;
     if(!keepSignals) {signalWorker?.terminate();signalWorker=null;}
     cancel();dispose?.();dispose=null;clearOverlay();
     if(first) state.selection=null;
@@ -7801,9 +7819,9 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
   }
   function clicked(p,alt) {
     if(worker&&worker===signalWorker) {
-      // Coalesce rapid picks without restarting the board index.
-      const point=viewer.world(...p);
-      queuedPick=()=>selection.pick(viewer.screen(...point));
+      // Only the latest net selection matters, but every Skew click is a toggle.
+      if(!selection.comparing) queuedPicks.length=0;
+      queuedPicks.push(viewer.world(...p));
       return true;
     }
     if(state.tool!=='measure'&&!cutting) return false;
@@ -16925,7 +16943,7 @@ const module_inspection_js = (()=>{
 const {featureBounds,localPoint,transformedBounds,emptyBounds,union} = module_model_js;
 const {holeDimensions,holeType,placedFlash} = module_board_details_js;
 
-// Keep single-net highlights at the same brightness across inspection modes.
+// Keep the board at the same brightness across net inspection modes.
 const netDim=.45;
 
 function placedItem(f,layer,parents=[],inherited={},clear=false) {

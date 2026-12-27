@@ -17,7 +17,8 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   const pane=document.getElementById('tools-pane'),dialog=document.getElementById('dialog');
   const content=element('div','tool-content');
   let current='',index,netIndex,worker,tracer,overlay,first,mode='Auto',sectionStart,cutting=false;
-  let signalWorker,queuedPick,busyPanel;
+  let signalWorker,busyPanel;
+  const queuedPicks=[];
   let findings=null,revision={},dispose,sectionResult;
   const format=v=>state.units==='in'?(v/25.4).toFixed(4)+' in':size(v);
   const isGerber=()=>(state.step.format||state.board.format)==='Gerber';
@@ -84,7 +85,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   function cancel() {
     viewer.queue.releaseTrace();
     if(worker&&worker===tracer) {tracer=null;selection.cancelTrace();}
-    if(worker===signalWorker) {signalWorker=null;queuedPick=null;}
+    if(worker===signalWorker) {signalWorker=null;queuedPicks.length=0;}
     worker?.terminate();worker=null;
     if(busyPanel) busyPanel.inert=false;
     busyPanel=null;status.hidden=true;
@@ -131,9 +132,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
           worker=null;
         }
         cancel();done(data.board??data.result);
-        if(signal&&!worker&&queuedPick) {
-          const pick=queuedPick;queuedPick=null;pick();
-        }
+        while(signal&&!worker&&queuedPicks.length) selection.pick(viewer.screen(...queuedPicks.shift()));
       };
       worker.onerror=e=>{if(pending===worker) fail(e.message||'Analysis worker stopped.');};
       const request={...params,task};
@@ -161,7 +160,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     current='';state.tool='select';
   }
   function leave(keepSignals=false) {
-    queuedPick=null;
+    queuedPicks.length=0;
     if(!keepSignals) {signalWorker?.terminate();signalWorker=null;}
     cancel();dispose?.();dispose=null;clearOverlay();
     if(first) state.selection=null;
@@ -269,9 +268,9 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   }
   function clicked(p,alt) {
     if(worker&&worker===signalWorker) {
-      // Coalesce rapid picks without restarting the board index.
-      const point=viewer.world(...p);
-      queuedPick=()=>selection.pick(viewer.screen(...point));
+      // Only the latest net selection matters, but every Skew click is a toggle.
+      if(!selection.comparing) queuedPicks.length=0;
+      queuedPicks.push(viewer.world(...p));
       return true;
     }
     if(state.tool!=='measure'&&!cutting) return false;
