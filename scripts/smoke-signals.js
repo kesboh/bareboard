@@ -45,9 +45,12 @@
   if(document.querySelector('.signal-panel .tool-search').value!=='GPIO_01') throw Error('Lost net filter');
   click('Cancel');
   const compact=()=>{
-    if(document.querySelector('.signal-panel canvas,.signal-step')||
-      !document.querySelector('.signal-scale .signal-bar')||!document.querySelector('.signal-scale .signal-report'))
-      throw Error('Expected the colour scale and tolerance summary without a distance graph');
+    const scale=document.querySelector('.signal-scale');
+    if(document.querySelector('.signal-panel canvas,.signal-step,.signal-report,.signal-limits')||
+      scale.querySelectorAll('.signal-bar span').length!==5||
+      [...scale.querySelectorAll('.signal-ticks span')].map(t=>t.textContent).join(',')!=='40,45,55,60'||
+      /target|tolerance|show worst/i.test(scale.textContent))
+      throw Error('Expected only the impedance range and fixed colour legend');
     if(document.querySelector('.signal-panel .tool-list,.signal-sections,.signal-section')||
       [...document.querySelectorAll('.signal-panel button')].some(b=>/parallel runs?|reference gaps?/i.test(b.textContent)))
       throw Error('Route should not include a section list or risk counters');
@@ -56,22 +59,12 @@
   const readout=()=>document.querySelector('.signal-readout');
   const impedance=document.querySelector('.signal-range').textContent;
   if(!impedance.includes('Ω')||!document.querySelector('.signal-assumptions strong')) throw Error('Missing impedance or assumptions');
-  click('Show worst');
-  const selected=await wait('.signal-readout .signal-extra');
-  if(!selected.textContent.includes('Effective Dk')) throw Error('Missing section details');
-  const original=readout().querySelector('b').style.color;
   click('Fit route');
   if(readout().childElementCount||readout().offsetHeight) throw Error('Fit did not clear section');
   if(document.querySelector('.inspector-content').scrollTop>1) throw Error('Fit did not restore summary');
-  document.querySelector('.signal-limits').open=true;
-  document.querySelector('.signal-limits input').value='200';
-  click('Set');
-  click('Show worst');
-  if(!original||original===readout().querySelector('b').style.color) throw Error('Impedance scale did not update');
   if(document.querySelector('.signal-panel option[value="formula"]')) throw Error('Unexpected solver selector');
   if(document.querySelector('.signal-fallback')||!document.querySelector('.signal-assumptions details').textContent.includes('2D field solver'))
     throw Error('Expected field solver on the demo route');
-  click('Fit route');
   if([...document.querySelectorAll('.signal-tab')].map(b=>b.textContent).join(',')!=='Route,Skew')
     throw Error('Expected only Route and Skew tabs');
   click('Skew');

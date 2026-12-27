@@ -37,9 +37,14 @@
   const button=text=>[...$('tools-pane').querySelectorAll('button')].find(b=>b.textContent===text);
   tools.open('signals',{name:'GPIO_01'});
   await until(()=>button('Skew'));
+  const pick=(x,y)=>clickBoard(viewer.screen(x,y),false);
+  button('Fit route').click();
+  pick(32.6,32);
+  check('inspect impedance on board',document.querySelector('.signal-readout .signal-extra')?.textContent.includes('Effective Dk'));
+  button('Fit route').click();
+  check('clear section',!document.querySelector('.signal-readout').childElementCount);
   button('Skew').click();button('Edit group').click();button('Clear').click();
   const camera=JSON.stringify(viewer.view);
-  const pick=(x,y)=>clickBoard(viewer.screen(x,y),false);
   const selected=()=>[...document.querySelectorAll('.signal-panel input:checked')].map(e=>e.parentElement.textContent);
   pick(32.6,30.85); // U1.1
   pick(33.4,32); // GPIO_02

@@ -328,14 +328,9 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 .signal-assumptions details .inspection-note{font-size:11px;margin:2px 0 6px}
 .signal-scale,.signal-summary{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:11px 12px;background:var(--surface);border-radius:7px}
 .signal-range{font-size:17px;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
-.signal-range-row{flex-wrap:wrap}
-.signal-limits[open]{width:100%}
-.signal-limits[open] summary{margin-bottom:6px}
 .signal-bar,.signal-ticks{display:grid;grid-template-columns:repeat(5,1fr);gap:2px}
 .signal-bar{height:6px;overflow:hidden;border-radius:2px}
 .signal-ticks{font:11px var(--mono);color:var(--text-secondary);text-align:center;grid-template-columns:repeat(4,1fr);margin-inline:10%}
-.signal-report{font-size:11px}
-.signal-panel .signal-report .button{min-height:22px;padding-block:1px}
 .signal-panel .tool-list .tool-result{padding:8px 10px;font-size:12px}
 .signal-panel .tool-result small{font-size:11px}
 .signal-panel .tool-result b{font:600 12px var(--mono);white-space:nowrap}

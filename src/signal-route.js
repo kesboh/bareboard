@@ -123,7 +123,7 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
   const path=pathCount===sections.length?sections:sections.slice(0,pathCount);
   const partial=pathCount>0&&pathCount<sections.length;
   let pinned=-1,active=-1;
-  const map=impedanceMap(sections,settings,redraw,pin);
+  const map=impedanceMap(sections,settings,redraw);
   const colours=new Map(),branches=new Map(),annotate=pathCount?endpoints(path,ends.names):null;
   let picking=false,start,hover;
   function markers(v) {
@@ -183,11 +183,10 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
     if(i===active) return;
     active=i;paint(i);describe(i);
   }
-  function pin(i,zoom=true) {
+  function pin(i) {
     pinned=i;
     if(i===active) describe(i);
     else preview(i);
-    if(i>=0&&zoom) focus(boardBounds([{features:marks(i)}]),2);
   }
   function fit() {
     pin(-1);
@@ -241,7 +240,7 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
     clicked(p) {
       const i=picker.section(viewer.world(...p),6/viewer.view.s);
       if(i<0) return false;
-      pin(i,false);return true;
+      pin(i);return true;
     },
     escape(){
       if(picking) {togglePick();return true;}
