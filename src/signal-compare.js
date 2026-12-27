@@ -27,6 +27,7 @@ export function skewView({target,out,settings,editGroup,clearGroup,toggleGroupNe
   if(count) stats.append(row(element('strong','signal-range',spread),note('Delay spread')));
   stats.append(note(count?valid.length+' of '+count+(count===1?' channel':' channels')+' resolved':'No nets selected.'));
   if(pairs.length>1) stats.append(note('Pair-to-pair spread '+ps(Math.max(...pairs)-Math.min(...pairs))+' by mean delay'));
+  if(valid.some(g=>g.nominal)) stats.append(note('Nominal timing assumes solid planes where no reliable reference was found.'));
   stats.append(row(link('Edit group',editGroup),clear));
   target.append(stats);
   if(ref) {
@@ -88,6 +89,7 @@ export function skewView({target,out,settings,editGroup,clearGroup,toggleGroupNe
     item.append(row(element('strong',null,g.name),element('b',null,value)),bar,
       element('small',null,ps(g.delay)+' · '+mm(g.length)));
     if(mate) item.append(element('small',null,'↔ '+mate.name+' · '+ps(Math.abs(g.delay-mate.delay))+' pair skew'));
+    if(g.nominal) item.append(element('small',null,'Includes nominal timing'));
     if(g.fallback) item.append(element('span','signal-fallback','Formula fallback'));
     return item;
   }

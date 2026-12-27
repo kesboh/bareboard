@@ -9,10 +9,21 @@ export function usedStackInputs(stack,sections) {
   function gap(i) {
     if(i>=0&&i+1<stack.length) used[i].gap=used[i].dk=true;
   }
-  for(const {i,to,w,method} of sections) {
+  for(const {i,to,w,method,refs,pairRefs} of sections) {
     if(w) {
       used[i].thickness=true;
-      gap(i-1);gap(i);
+      for(const r of [refs,pairRefs].filter(Boolean)) {
+        if(r.status==='missing') {gap(i-1);gap(i);continue;}
+        const above=r.above??0,below=r.below??stack.length-1;
+        for(let j=above;j<below;j++) gap(j);
+        for(let j=above+1;j<below;j++) used[j].thickness=true;
+        if(r.status==='one-sided'&&method==='field') {
+          const face=r.above==null?above:below;
+          used[face].thickness=true;
+          if(stack[face].cover) used[face].cover=used[face].maskDk=true;
+        }
+      }
+      if(!refs) {gap(i-1);gap(i);}
       if(stack[i].cover&&method==='field') used[i].cover=used[i].maskDk=true;
     } else {
       const first=Math.min(i,to),last=Math.max(i,to);

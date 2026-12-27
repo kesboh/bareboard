@@ -55,9 +55,12 @@
     const scale=document.querySelector('.signal-scale');
     if(document.querySelector('.signal-panel').textContent.includes('Edit stackup'))
       throw Error('Stackup editing belongs in the Stackup tab');
+    const nominal=scale.querySelector('.signal-range').textContent.startsWith('Nominal');
+    if(nominal&&(!scale.querySelector('.signal-reference')||scale.querySelector('.signal-bar')))
+      throw Error('Expected an explicit missing reference warning instead of a colour scale');
     if(document.querySelector('.signal-panel canvas,.signal-step,.signal-report,.signal-limits')||
-      scale.querySelectorAll('.signal-bar span').length!==5||
-      [...scale.querySelectorAll('.signal-ticks span')].map(t=>t.textContent).join(',')!=='40,45,55,60'||
+      !nominal&&(scale.querySelectorAll('.signal-bar span').length!==5||
+      [...scale.querySelectorAll('.signal-ticks span')].map(t=>t.textContent).join(',')!=='40,45,55,60')||
       /target|tolerance|show worst/i.test(scale.textContent))
       throw Error('Expected only the impedance range and fixed colour legend');
     if(document.querySelector('.signal-panel .tool-list,.signal-sections,.signal-section')||

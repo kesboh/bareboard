@@ -14,7 +14,7 @@ const board=path?await importBoard([new File([await readFile(path)],basename(pat
 attachNets(board.boards);
 const step=board.boards.find(s=>s.name===board.initial);
 const stack=signalStack(step.layers,step.stackup);
-const start=performance.now(),run=signalIndex(step),indexed=performance.now();
+const start=performance.now(),run=signalIndex({...step,profile:board.backdrop}),indexed=performance.now();
 const group=run({}).names.filter(n=>channelKey(n)===channelKey(name));
 const query={name,group,stack,includeMates:true};
 const first=performance.now(),result=run(query),end=performance.now();

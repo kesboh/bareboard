@@ -54,7 +54,11 @@ pub extern "C" fn capacitance(
     let base = y.span(h1, 18, false);
     let middle = y.span(t * 0.5, 3, false);
     let top = y.span(t * 0.5, 3, false);
-    let mask = if open && cover > 0. { y.span(cover, 5, false) } else { top };
+    // A one-sided buried trace can have much more dielectric above it
+    // than a coated surface trace. Grade the extra cells towards the foil.
+    let mask = if !open || cover <= 0. { top }
+        else if cover > 0.5 * h1 { y.span(cover, 12, true) }
+        else { y.span(cover, 5, false) };
     if open { y.span(reach, 26, true); } else { y.span(h2, 18, false); }
     let mut eps = [1.; SIDE];
     if open {

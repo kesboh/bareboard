@@ -1,6 +1,7 @@
 import {signalKernel} from './signal-screen.js';
 import {transmission} from './signal-stack.js';
-import {lerp,nearest} from './measure.js';
+import {dielectric} from './signal-reference.js';
+import {distance,lerp,nearest} from './measure.js';
 
 // Distances in mm. Mirror bottom microstrip so the reference plane is
 // always below the trace. For stripline h1 and h2 may differ.
@@ -9,11 +10,28 @@ function geometry(stack,i,w) {
   return [w,layer.thickness,a.gap,a.dk,b?.gap||0,b?.dk||1,layer.cover||0,layer.maskDk||1];
 }
 
+// Collapse each side to an equivalent dielectric. With only one reference
+// mirror the cross-section as needed and retain the resin on the open side.
+function localStack(stack,i,{above,below}) {
+  const foil=stack[i];
+  if(above!=null&&below!=null) return [[dielectric(stack,i,above),
+    {...foil,...dielectric(stack,i,below),reference:2},{}],1];
+  const {gap,dk}=dielectric(stack,i,above??below);
+  const trace={...foil,gap,dk,reference:1};
+  if(i>0&&i<stack.length-1) {
+    const face=above==null?0:stack.length-1,outer=stack[face];
+    const resin=dielectric(stack,i,face),depth=resin.gap+outer.thickness;
+    trace.cover=depth+(outer.cover||0);
+    trace.maskDk=trace.cover/(depth/resin.dk+(outer.cover?outer.cover/outer.maskDk:0));
+  }
+  return [[trace,{}],0];
+}
+
 // Wasm returns C / epsilon_0. The vacuum and dielectric solves use the
 // same mesh. In homogeneous stripline capacitance scales exactly with Dk.
 function mode(cap,[w,t,h1,e1,h2,e2,cover,mask],gap,odd) {
   const vacuum=cap(w,t,h1,1,h2,1,cover,1,gap,odd);
-  const c=h2&&e1===e2?vacuum*e1:cap(w,t,h1,e1,h2,e2,cover,mask,gap,odd);
+  const c=h2&&Math.abs(e1-e2)<1e-12?vacuum*e1:cap(w,t,h1,e1,h2,e2,cover,mask,gap,odd);
   const er=c/vacuum,z=376.730313668/Math.sqrt(c*vacuum);
   if(!(z>0&&Number.isFinite(z)&&er>=.999&&er<=Math.max(e1,e2,mask)*1.001)) return null;
   return {z,er,ps:Math.sqrt(er)/.299792458,pfPerM:c*8.8541878128};
@@ -29,7 +47,9 @@ export function fieldSolver() {
     const stats={solves:0,cached:0};
     const reserved=new Set();
     let modes=0;
-    function solve(stack,i,w,gap=0) {
+    function solve(stack,i,w,gap=0,refs) {
+      // Keep nominal values for timing and inspection when neither side qualifies.
+      if(refs&&refs.status!=='adjacent'&&refs.status!=='missing') [stack,i]=localStack(stack,i,refs);
       if(stack.length<2) return {};
       function fallback(reason) {
         if(gap) {stats.pairReason=reason;return null;}
@@ -37,7 +57,12 @@ export function fieldSolver() {
       }
       if(!cap) return fallback('WebAssembly unavailable');
       const dims=geometry(stack,i,w);
-      const key=[...dims,gap].join('/');
+      // Reflected striplines share the same field solution. Ignore arithmetic
+      // noise from summing plies in opposite directions.
+      const [width,t,h1,e1,h2,e2]=dims;
+      const mirror=h2&&(h1>h2||h1===h2&&e1>e2);
+      const shape=mirror?[width,t,h2,e2,h1,e1,0,1]:dims;
+      const key=[...shape,gap].map(n=>+n.toPrecision(12)).join('/');
       if(!reserved.has(key)) {
         if(modes+(gap?2:1)>96) return fallback('Cross-section limit reached');
         reserved.add(key);modes+=gap?2:1;
@@ -47,7 +72,7 @@ export function fieldSolver() {
         if(cached) {stats.cached++;return cached;}
         return fallback('Unsupported dimensions');
       }
-      if(cache.size>=256) cache.delete(cache.keys().next().value);
+      if(cache.size>=2048) cache.delete(cache.keys().next().value);
       stats.solves+=gap?2:1;
       const even=mode(cap,dims,gap,false);
       const odd=gap&&mode(cap,dims,gap,true);
@@ -77,25 +102,36 @@ export function matchingRuns(s,hits) {
 
 // Split a straight section only over the actual extent of a symmetric
 // parallel pair. Leave tapers, crossings and unmatched parts unpaired.
-export function pairedSections(s,hits,stack,solve) {
+export function pairedSections(s,hits,stack,solve,split) {
   const runs=matchingRuns(s,hits);
   if(!runs.length) return [s];
   const parts=[];
   let cursor=0;
-  function append(end,pair,mate) {
+  function append(end,pair,mate,pairRefs) {
     if(end-cursor<1e-8) return;
     const length=end-cursor;
     const a=lerp(s.a,s.b,cursor/s.length),b=lerp(s.a,s.b,end/s.length);
     const mateRun=mate&&{a:nearest(a,mate.a,mate.b),b:nearest(b,mate.a,mate.b),w:mate.w};
-    parts.push({...s,a,b,length,delay:s.delay*length/s.length,pair,mateRun});
+    parts.push({...s,a,b,length,delay:s.delay*length/s.length,pair,mateRun,pairRefs});
     cursor=end;
   }
   for(const r of runs) {
-    const pair=solve(stack,s.i,s.w,Math.round(r.gap*1000)/1000);
-    if(!pair) continue;
-    // Avoid creating sub-micron slivers from export rounding.
+    // Check a single corridor spanning both conductors. A void underneath
+    // the mate can change the pair impedance without changing this trace's Z0.
     if(r.start-cursor>.0005) append(r.start);
-    append(s.length-r.end<.0005?s.length:r.end,pair,r.neighbor);
+    const start=cursor,end=s.length-r.end<.0005?s.length:r.end;
+    const centre=d=>{
+      const p=lerp(s.a,s.b,d/s.length);
+      return lerp(p,nearest(p,r.neighbor.a,r.neighbor.b),.5);
+    };
+    const a=centre(start),b=centre(end),length=distance(a,b);
+    if(length<1e-8||end<=start) continue;
+    const pieces=split?split({i:s.i,w:2*s.w+r.gap,a,b}):[{b,refs:s.refs}];
+    for(const piece of pieces) {
+      const pair=solve(stack,s.i,s.w,Math.round(r.gap*1000)/1000,piece.refs);
+      const stop=piece.b===b?end:start+(end-start)*distance(a,piece.b)/length;
+      append(stop,pair,pair&&r.neighbor,piece.refs);
+    }
   }
   append(s.length);
   return parts;

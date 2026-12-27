@@ -1,7 +1,7 @@
 import {element,note,button} from './controls.js';
 
 const palette=['#659dff','#5ad7ff','#70e7af','#ffc86a','#ff826c'];
-const neutral='#a7a7b6';
+const neutral='#a7a7b6',unsupported='#ed94ff';
 export const ohms=z=>Number.isFinite(z)?z.toFixed(1)+' Ω':'—';
 
 // Keep the same colours for the same impedance when switching nets.
@@ -32,8 +32,12 @@ export function impedanceMap(sections,settings,redraw) {
   const diff=paired&&!!settings.differential;
   const scale=impedanceScale(diff);
   const value=s=>diff?s.pair?.differential:s.z;
-  const color=s=>scale.color(value(s));
-  const range=impedanceRange(sections,value);
+  const refs=s=>diff?s.pair&&s.pairRefs:s.refs;
+  const missing=s=>refs(s)?.status==='missing';
+  const color=s=>missing(s)?unsupported:scale.color(value(s));
+  const range=impedanceRange(sections,s=>missing(s)?undefined:value(s));
+  const nominal=!range&&impedanceRange(sections,value);
+  const unsupportedMm=sections.reduce((sum,s)=>sum+(missing(s)?s.length:0),0);
   const el=element('div','signal-scale');
   if(paired) {
     const modes=element('div','segmented signal-modes');
@@ -43,7 +47,7 @@ export function impedanceMap(sections,settings,redraw) {
     }
     el.append(modes);
   }
-  el.append(element('strong','signal-range',range||'Unavailable'));
+  el.append(element('strong','signal-range',range||(nominal?'Nominal '+nominal:'Unavailable')));
   if(range) {
     const bar=element('div','signal-bar'),ticks=element('div','signal-ticks');
     for(const c of palette) {
@@ -53,6 +57,15 @@ export function impedanceMap(sections,settings,redraw) {
     }
     for(const b of scale.bounds) ticks.append(element('span',null,b));
     el.append(bar,ticks);
-  } else el.append(note('Impedance needs a trace and an adjacent copper reference.'));
-  return {el,value,color,diff};
+  }
+  if(unsupportedMm) {
+    const length=unsupportedMm<.01?'<0.01':unsupportedMm.toFixed(2);
+    const key=element('span','signal-reference','━  '+length+' mm · No reliable reference');
+    key.style.color=unsupported;
+    el.append(key);
+    if(range) el.append(note('Purple sections are excluded.'));
+    else if(nominal) el.append(note('Nominal values assume solid adjacent planes.'));
+  }
+  if(!range&&!nominal) el.append(note('Impedance needs a trace and at least two copper layers.'));
+  return {el,value,color,diff,refs};
 }

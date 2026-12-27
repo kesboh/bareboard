@@ -17,7 +17,7 @@ for(const path of samples) {
   const board=await importBoard([new File([data],basename(path))]);
   attachNets(board.boards);
   const step=board.boards.find(s=>s.name===board.initial);
-  const stack=signalStack(step.layers,step.stackup),run=signalIndex(step);
+  const stack=signalStack(step.layers,step.stackup),run=signalIndex({...step,profile:board.backdrop});
   const names=new Set(run({}).names),results=new Map();
   let conventional=0;
   for(const name of names) {
@@ -26,15 +26,19 @@ for(const path of samples) {
     const out=run({name,stack});
     assert.ok(!out.error,out.error);
     if(!out.mate) continue;
-    const matched=out.sections.reduce((sum,s)=>sum+(Number.isFinite(s.pair?.differential)?s.length:0),0);
-    results.set(name,{mate:out.mate,source:out.pairSource,planar:out.net.planar,matched});
+    let matched=0,supported=0;
+    for(const s of out.sections) if(Number.isFinite(s.pair?.differential)) {
+      matched+=s.length;
+      if(s.pairRefs.status!=='missing') supported+=s.length;
+    }
+    results.set(name,{mate:out.mate,source:out.pairSource,planar:out.net.planar,matched,supported});
   }
   const pairs=[];
   for(const [name,a] of results) {
     const b=results.get(a.mate);
     assert.equal(b?.mate,name,'Non-reciprocal partner on '+path+' '+name);
     assert.equal(b.source,a.source);
-    if(name<a.mate) pairs.push({name,...a,otherPlanar:b.planar,otherMatched:b.matched,
+    if(name<a.mate) pairs.push({name,...a,otherPlanar:b.planar,otherMatched:b.matched,otherSupported:b.supported,
       coverage:(a.matched+b.matched)/(a.planar+b.planar)});
   }
   console.log(JSON.stringify({path,nets:names.size,conventional,pairs}));

@@ -9,13 +9,24 @@ const ink=s=>s.w?stroke([s.a,s.b],s.w,{minPixels:4}):flash(...s.a,circle(.4));
 const mm=v=>v.toFixed(3)+' mm';
 const label=(stack,s)=>stack[s.i].name+(s.w?'':' → '+stack[s.to].name);
 
-function sectionInfo(s,diff) {
+function referenceLabel(refs,stack) {
+  if(!refs) return '';
+  const {above,below,status}=refs;
+  if(status==='missing') return 'No reliable reference';
+  const names=[above!=null&&'↑ '+stack[above].name,below!=null&&'↓ '+stack[below].name];
+  const kind=status==='one-sided'?'One-sided':status==='farther'?'Farther reference':'Reference';
+  return [kind,...names].filter(Boolean).join(' · ');
+}
+
+function sectionInfo(s,diff,stack) {
   const grid=element('span','signal-extra');
   function datum(key,value) {
     grid.append(element('span',null,key),element('b',null,value));
   }
-  if(s.delay!=null) datum('Delay',s.delay.toFixed(2)+' ps');
-  if(diff&&s.w) datum('Single-ended',ohms(s.z));
+  if(s.pair&&referenceLabel(s.refs,stack)!==referenceLabel(s.pairRefs,stack))
+    datum(diff?'Single-ended':'Pair',referenceLabel(diff?s.refs:s.pairRefs,stack));
+  if(s.delay!=null) datum('Delay',s.delay.toFixed(2)+' ps'+(s.refs?.status==='missing'?' nominal':''));
+  if(diff&&s.w) datum('Single-ended',ohms(s.z)+(s.refs?.status==='missing'?' nominal':''));
   if(s.er) {
     datum('Effective Dk',s.er.toFixed(2));
     datum('Propagation',s.ps.toFixed(2)+' ps/mm');
@@ -24,7 +35,7 @@ function sectionInfo(s,diff) {
   if(s.pair) {
     const {gap,differential,even,odd,coupling}=s.pair;
     datum('Pair gap',mm(gap));
-    if(!diff) datum('Differential',ohms(differential));
+    if(!diff) datum('Differential',ohms(differential)+(s.pairRefs?.status==='missing'?' nominal':''));
     datum('Odd / even mode',ohms(odd.z)+' / '+ohms(even.z));
     datum('Capacitive coupling',(100*coupling).toFixed(1)+'%');
   }
@@ -125,6 +136,7 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
   const partial=pathCount>0&&pathCount<sections.length;
   let pinned=-1,active=-1;
   const map=impedanceMap(sections,settings,redraw);
+  const reading=s=>s.w?ohms(map.value(s))+(map.refs(s)?.status==='missing'&&Number.isFinite(map.value(s))?' nominal':''):'Via';
   const colours=new Map(),branches=new Map(),annotate=pathCount?endpoints(path,ends.names):null;
   let picking=false,start,hover;
   function markers(v) {
@@ -170,14 +182,15 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
   function describe(i) {
     if(i<0) {readout.replaceChildren();return;}
     const s=sections[i];
-    const value=s.w?ohms(map.value(s)):'Via';
+    const value=reading(s);
     const head=row(element('strong',null,label(stack,s)),element('b',null,value));
     head.lastChild.style.color=map.color(s);
     const length=s.length<.001?+(s.length*1000).toFixed(2)+' µm':mm(s.length);
     readout.replaceChildren(head,note(length+(s.w?' · '+Number((s.w*1000).toFixed(2))+' µm wide':' vertical')+
       (partial?(i<pathCount?' · On path':' · Off path'):'')));
+    if(map.refs(s)) readout.append(note(referenceLabel(map.refs(s),stack)));
     if(s.method==='formula') readout.append(element('span','signal-fallback','Formula fallback · '+s.fallbackReason));
-    if(pinned>=0) readout.append(sectionInfo(s,map.diff));
+    if(pinned>=0) readout.append(sectionInfo(s,map.diff,stack));
   }
   function preview(i) {
     if(i<0) i=pinned;
@@ -197,6 +210,8 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
   target.append(map.el);
   if(pathCount<sections.length) map.el.prepend(element('strong',null,'Entire net · Impedance'));
   if(partial&&map.diff&&!path.some(s=>s.pair)) map.el.append(note('No paired runs on the selected path.'));
+  if(out.delay!=null&&path.some(s=>s.refs?.status==='missing'))
+    map.el.append(note('Delay includes nominal estimates.'));
   map.el.append(readout);
   target.append(model);
   paint(-1);
@@ -231,8 +246,8 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
       if(!s) return;
       const net=hit?.info?.net;
       if(net&&net!==settings.name&&!(map.diff&&net===out.mate)) return;
-      const value=s.w?ohms(map.value(s))+(map.diff?' differential':''):'Via';
-      return {title:net||settings.name,detail:[value,label(stack,s),s.method==='formula'?'Formula fallback':''].filter(Boolean).join(' · ')};
+      const value=reading(s)+(map.diff&&s.pair?' differential':'');
+      return {title:net||settings.name,detail:[value,label(stack,s),referenceLabel(map.refs(s),stack),s.method==='formula'?'Formula fallback':''].filter(Boolean).join(' · ')};
     },
     pick(hit,p) {
       const point=picker.point(p,hit);

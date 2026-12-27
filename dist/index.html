@@ -27,7 +27,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ejmwVSd8cjhwi1ik1EPjHzF26G0YoBLnKj1ZGoK1oyY=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LQL2nO62owODR3536JNOnK7wYIN8lp+/OV+nyl6ZKFA=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
 <meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
@@ -373,7 +373,7 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 .signal-delta>span{position:absolute;height:100%}
 .signal-delta:after{content:'';position:absolute;left:50%;width:1px;top:-2px;bottom:-2px;background:var(--ink)}
 .signal-readout .signal-extra{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 6px;padding-top:7px;margin-top:6px;border-top:1px solid var(--accent-border);color:var(--text-control);font-size:11px;line-height:1.45;font-weight:400}
-.signal-panel .signal-extra b{text-align:right;color:var(--ink);font:11px/1.45 var(--mono)}
+.signal-panel .signal-extra b{white-space:normal;overflow-wrap:anywhere;max-width:150px;text-align:right;color:var(--ink);font:11px/1.45 var(--mono)}
 </style>
 </head>
 <body>
@@ -5966,7 +5966,7 @@ const module_signal_map_js = (()=>{
 const {element,note,button} = module_controls_js;
 
 const palette=['#659dff','#5ad7ff','#70e7af','#ffc86a','#ff826c'];
-const neutral='#a7a7b6';
+const neutral='#a7a7b6',unsupported='#ed94ff';
 const ohms=z=>Number.isFinite(z)?z.toFixed(1)+' Ω':'—';
 
 // Keep the same colours for the same impedance when switching nets.
@@ -5997,8 +5997,12 @@ function impedanceMap(sections,settings,redraw) {
   const diff=paired&&!!settings.differential;
   const scale=impedanceScale(diff);
   const value=s=>diff?s.pair?.differential:s.z;
-  const color=s=>scale.color(value(s));
-  const range=impedanceRange(sections,value);
+  const refs=s=>diff?s.pair&&s.pairRefs:s.refs;
+  const missing=s=>refs(s)?.status==='missing';
+  const color=s=>missing(s)?unsupported:scale.color(value(s));
+  const range=impedanceRange(sections,s=>missing(s)?undefined:value(s));
+  const nominal=!range&&impedanceRange(sections,value);
+  const unsupportedMm=sections.reduce((sum,s)=>sum+(missing(s)?s.length:0),0);
   const el=element('div','signal-scale');
   if(paired) {
     const modes=element('div','segmented signal-modes');
@@ -6008,7 +6012,7 @@ function impedanceMap(sections,settings,redraw) {
     }
     el.append(modes);
   }
-  el.append(element('strong','signal-range',range||'Unavailable'));
+  el.append(element('strong','signal-range',range||(nominal?'Nominal '+nominal:'Unavailable')));
   if(range) {
     const bar=element('div','signal-bar'),ticks=element('div','signal-ticks');
     for(const c of palette) {
@@ -6018,8 +6022,17 @@ function impedanceMap(sections,settings,redraw) {
     }
     for(const b of scale.bounds) ticks.append(element('span',null,b));
     el.append(bar,ticks);
-  } else el.append(note('Impedance needs a trace and an adjacent copper reference.'));
-  return {el,value,color,diff};
+  }
+  if(unsupportedMm) {
+    const length=unsupportedMm<.01?'<0.01':unsupportedMm.toFixed(2);
+    const key=element('span','signal-reference','━  '+length+' mm · No reliable reference');
+    key.style.color=unsupported;
+    el.append(key);
+    if(range) el.append(note('Purple sections are excluded.'));
+    else if(nominal) el.append(note('Nominal values assume solid adjacent planes.'));
+  }
+  if(!range&&!nominal) el.append(note('Impedance needs a trace and at least two copper layers.'));
+  return {el,value,color,diff,refs};
 }
 
 return {ohms,impedanceScale,impedanceRange,impedanceMap};
@@ -6037,13 +6050,24 @@ const ink=s=>s.w?stroke([s.a,s.b],s.w,{minPixels:4}):flash(...s.a,circle(.4));
 const mm=v=>v.toFixed(3)+' mm';
 const label=(stack,s)=>stack[s.i].name+(s.w?'':' → '+stack[s.to].name);
 
-function sectionInfo(s,diff) {
+function referenceLabel(refs,stack) {
+  if(!refs) return '';
+  const {above,below,status}=refs;
+  if(status==='missing') return 'No reliable reference';
+  const names=[above!=null&&'↑ '+stack[above].name,below!=null&&'↓ '+stack[below].name];
+  const kind=status==='one-sided'?'One-sided':status==='farther'?'Farther reference':'Reference';
+  return [kind,...names].filter(Boolean).join(' · ');
+}
+
+function sectionInfo(s,diff,stack) {
   const grid=element('span','signal-extra');
   function datum(key,value) {
     grid.append(element('span',null,key),element('b',null,value));
   }
-  if(s.delay!=null) datum('Delay',s.delay.toFixed(2)+' ps');
-  if(diff&&s.w) datum('Single-ended',ohms(s.z));
+  if(s.pair&&referenceLabel(s.refs,stack)!==referenceLabel(s.pairRefs,stack))
+    datum(diff?'Single-ended':'Pair',referenceLabel(diff?s.refs:s.pairRefs,stack));
+  if(s.delay!=null) datum('Delay',s.delay.toFixed(2)+' ps'+(s.refs?.status==='missing'?' nominal':''));
+  if(diff&&s.w) datum('Single-ended',ohms(s.z)+(s.refs?.status==='missing'?' nominal':''));
   if(s.er) {
     datum('Effective Dk',s.er.toFixed(2));
     datum('Propagation',s.ps.toFixed(2)+' ps/mm');
@@ -6052,7 +6076,7 @@ function sectionInfo(s,diff) {
   if(s.pair) {
     const {gap,differential,even,odd,coupling}=s.pair;
     datum('Pair gap',mm(gap));
-    if(!diff) datum('Differential',ohms(differential));
+    if(!diff) datum('Differential',ohms(differential)+(s.pairRefs?.status==='missing'?' nominal':''));
     datum('Odd / even mode',ohms(odd.z)+' / '+ohms(even.z));
     datum('Capacitive coupling',(100*coupling).toFixed(1)+'%');
   }
@@ -6153,6 +6177,7 @@ function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends
   const partial=pathCount>0&&pathCount<sections.length;
   let pinned=-1,active=-1;
   const map=impedanceMap(sections,settings,redraw);
+  const reading=s=>s.w?ohms(map.value(s))+(map.refs(s)?.status==='missing'&&Number.isFinite(map.value(s))?' nominal':''):'Via';
   const colours=new Map(),branches=new Map(),annotate=pathCount?endpoints(path,ends.names):null;
   let picking=false,start,hover;
   function markers(v) {
@@ -6198,14 +6223,15 @@ function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends
   function describe(i) {
     if(i<0) {readout.replaceChildren();return;}
     const s=sections[i];
-    const value=s.w?ohms(map.value(s)):'Via';
+    const value=reading(s);
     const head=row(element('strong',null,label(stack,s)),element('b',null,value));
     head.lastChild.style.color=map.color(s);
     const length=s.length<.001?+(s.length*1000).toFixed(2)+' µm':mm(s.length);
     readout.replaceChildren(head,note(length+(s.w?' · '+Number((s.w*1000).toFixed(2))+' µm wide':' vertical')+
       (partial?(i<pathCount?' · On path':' · Off path'):'')));
+    if(map.refs(s)) readout.append(note(referenceLabel(map.refs(s),stack)));
     if(s.method==='formula') readout.append(element('span','signal-fallback','Formula fallback · '+s.fallbackReason));
-    if(pinned>=0) readout.append(sectionInfo(s,map.diff));
+    if(pinned>=0) readout.append(sectionInfo(s,map.diff,stack));
   }
   function preview(i) {
     if(i<0) i=pinned;
@@ -6225,6 +6251,8 @@ function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends
   target.append(map.el);
   if(pathCount<sections.length) map.el.prepend(element('strong',null,'Entire net · Impedance'));
   if(partial&&map.diff&&!path.some(s=>s.pair)) map.el.append(note('No paired runs on the selected path.'));
+  if(out.delay!=null&&path.some(s=>s.refs?.status==='missing'))
+    map.el.append(note('Delay includes nominal estimates.'));
   map.el.append(readout);
   target.append(model);
   paint(-1);
@@ -6259,8 +6287,8 @@ function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends
       if(!s) return;
       const net=hit?.info?.net;
       if(net&&net!==settings.name&&!(map.diff&&net===out.mate)) return;
-      const value=s.w?ohms(map.value(s))+(map.diff?' differential':''):'Via';
-      return {title:net||settings.name,detail:[value,label(stack,s),s.method==='formula'?'Formula fallback':''].filter(Boolean).join(' · ')};
+      const value=reading(s)+(map.diff&&s.pair?' differential':'');
+      return {title:net||settings.name,detail:[value,label(stack,s),referenceLabel(map.refs(s),stack),s.method==='formula'?'Formula fallback':''].filter(Boolean).join(' · ')};
     },
     pick(hit,p) {
       const point=picker.point(p,hit);
@@ -6324,6 +6352,7 @@ function skewView({target,out,settings,editGroup,clearGroup,toggleGroupNet,inspe
   if(count) stats.append(row(element('strong','signal-range',spread),note('Delay spread')));
   stats.append(note(count?valid.length+' of '+count+(count===1?' channel':' channels')+' resolved':'No nets selected.'));
   if(pairs.length>1) stats.append(note('Pair-to-pair spread '+ps(Math.max(...pairs)-Math.min(...pairs))+' by mean delay'));
+  if(valid.some(g=>g.nominal)) stats.append(note('Nominal timing assumes solid planes where no reliable reference was found.'));
   stats.append(row(link('Edit group',editGroup),clear));
   target.append(stats);
   if(ref) {
@@ -6385,6 +6414,7 @@ function skewView({target,out,settings,editGroup,clearGroup,toggleGroupNet,inspe
     item.append(row(element('strong',null,g.name),element('b',null,value)),bar,
       element('small',null,ps(g.delay)+' · '+mm(g.length)));
     if(mate) item.append(element('small',null,'↔ '+mate.name+' · '+ps(Math.abs(g.delay-mate.delay))+' pair skew'));
+    if(g.nominal) item.append(element('small',null,'Includes nominal timing'));
     if(g.fallback) item.append(element('span','signal-fallback','Formula fallback'));
     return item;
   }
@@ -6432,10 +6462,21 @@ function usedStackInputs(stack,sections) {
   function gap(i) {
     if(i>=0&&i+1<stack.length) used[i].gap=used[i].dk=true;
   }
-  for(const {i,to,w,method} of sections) {
+  for(const {i,to,w,method,refs,pairRefs} of sections) {
     if(w) {
       used[i].thickness=true;
-      gap(i-1);gap(i);
+      for(const r of [refs,pairRefs].filter(Boolean)) {
+        if(r.status==='missing') {gap(i-1);gap(i);continue;}
+        const above=r.above??0,below=r.below??stack.length-1;
+        for(let j=above;j<below;j++) gap(j);
+        for(let j=above+1;j<below;j++) used[j].thickness=true;
+        if(r.status==='one-sided'&&method==='field') {
+          const face=r.above==null?above:below;
+          used[face].thickness=true;
+          if(stack[face].cover) used[face].cover=used[face].maskDk=true;
+        }
+      }
+      if(!refs) {gap(i-1);gap(i);}
       if(stack[i].cover&&method==='field') used[i].cover=used[i].maskDk=true;
     } else {
       const first=Math.min(i,to),last=Math.max(i,to);
@@ -6663,9 +6704,9 @@ function assumptions(stack,step,out,page) {
   if(step.stackup?.rows?.some(r=>r.kind==='Coverlay'))
     details.append(note('Coverlay and dielectric plies between foils share one equivalent gap and Dk. Local changes between rigid and flex areas are not modelled.'));
   if(stack.some(l=>l.cover===0)) details.append(note('Zero or missing solder mask thickness is modelled as bare copper.'));
-  details.append(note('All adjacent foils are treated as solid planes. Delay uses isolated traces. Pads and via impedance are excluded.'));
-  details.append(note('The 2D field solver uses air or a uniform mask above outer traces and the specified gaps on inner layers. Only matched parallel pairs include coupling.'));
-  if(fallback.length) details.append(note('Sections marked “Formula fallback” assume centred stripline for inner traces and omit solder mask and coupling.'));
+  details.append(note('References use the nearest broad copper covering the trace or pair plus one dielectric gap on each side. Ground connectivity is unverified. Where none qualifies, timing and nominal values assume solid adjacent planes.'));
+  details.append(note('The 2D field solver treats local references as solid. One-sided inner traces retain dielectric on the open side. Delay uses isolated traces. Pads and via impedance are excluded.'));
+  if(fallback.length) details.append(note('Sections marked “Formula fallback” use centred stripline for two references and bare microstrip for one. They omit coupling.'));
   if(out.assumed) el.append(note('Unspecified drill spans assumed through.'));
   if(out.mate) details.append(note('Differential impedance requires equal-width parallel traces on the same layer within 1 mm.'));
   if(out.net) details.append(note('Entire net · '+mm(out.net.planar)+' planar + '+mm(out.net.vertical)+' vertical.'));
@@ -7844,6 +7885,7 @@ function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,ch
       if(signal&&!reuse) {
         prepareNets();
         request.netPairs=state.step.netPairs;
+        request.profile=viewer.profile;
         request.layers=state.layers.filter(electricalLayer);
       }
       if(tracing&&!reuse) startTrace(request,()=>{
@@ -17999,389 +18041,6 @@ function snapPoint(viewer,state,point,mode) {
 return {distance,lerp,nearest,intersection,contours,segments,minimumPair,constrain,snapPoint};
 })();
 
-const module_signals_wasm_js = (()=>{
-// Generated by npm run build:signals from rust/signals.rs
-const signalBytes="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lUOLbOfvP6KiRPp+arx0k2g/oKKiIgsgDaE5AwAgCiAKKAKQCEEBaiISNgKQCAJAIA5BGUsNACALIQ0gDiAOQRpJaiIOQRtJDQELCyAKQoCAgICAgID4PzcDkAwgCkKAgICAgICA+D83A4gMIApCgICAgICAgPg/NwOADCAKQoCAgICAgID4PzcD+AsgCkKAgICAgICA+D83A/ALIApCgICAgICAgPg/NwPoCyAKQoCAgICAgID4PzcD4AsgCkKAgICAgICA+D83A9gLIApCgICAgICAgPg/NwPQCyAKQoCAgICAgID4PzcDyAsgCkKAgICAgICA+D83A8ALIApCgICAgICAgPg/NwO4CyAKQoCAgICAgID4PzcDsAsgCkKAgICAgICA+D83A6gLIApCgICAgICAgPg/NwOgCyAKQoCAgICAgID4PzcDmAsgCkKAgICAgICA+D83A5ALIApCgICAgICAgPg/NwOICyAKQoCAgICAgID4PzcDgAsgCkKAgICAgICA+D83A/gKIApCgICAgICAgPg/NwPwCiAKQoCAgICAgID4PzcD6AogCkKAgICAgICA+D83A+AKIApCgICAgICAgPg/NwPYCiAKQoCAgICAgID4PzcD0AogCkKAgICAgICA+D83A8gKIApCgICAgICAgPg/NwPACiAKQoCAgICAgID4PzcDuAogCkKAgICAgICA+D83A7AKIApCgICAgICAgPg/NwOoCiAKQoCAgICAgID4PzcDoAogCkKAgICAgICA+D83A5gKIApCgICAgICAgPg/NwOQCiAKQoCAgICAgID4PzcDiAogCkKAgICAgICA+D83A4AKIApCgICAgICAgPg/NwP4CSAKQoCAgICAgID4PzcD8AkgCkKAgICAgICA+D83A+gJIApCgICAgICAgPg/NwPgCSAKQoCAgICAgID4PzcD2AkgCkKAgICAgICA+D83A9AJIApCgICAgICAgPg/NwPICSAKQoCAgICAgID4PzcDwAkgCkKAgICAgICA+D83A7gJIApCgICAgICAgPg/NwOwCSAKQoCAgICAgID4PzcDqAkgCkKAgICAgICA+D83A6AJIApCgICAgICAgPg/NwOYCSAKQoCAgICAgID4PzcDkAkgCkKAgICAgICA+D83A4gJIApCgICAgICAgPg/NwOACSAKQoCAgICAgID4PzcD+AggCkKAgICAgICA+D83A/AIIApCgICAgICAgPg/NwPoCCAKQoCAgICAgID4PzcD4AggCkKAgICAgICA+D83A9gIIApCgICAgICAgPg/NwPQCCAKQoCAgICAgID4PzcDyAggCkKAgICAgICA+D83A8AIIApCgICAgICAgPg/NwO4CCAKQoCAgICAgID4PzcDsAggCkKAgICAgICA+D83A6gIIApCgICAgICAgPg/NwOgCCAKQoCAgICAgID4PzcDmAggCkGYCGogE0EDdGohEgJAIBNFDQAgFEH/////AXEhFiAKQZgIaiEOAkAgFEEHcUEHRg0AIBRBAWpBB3EhGSAKQZgIaiEOA0AgDiADOQMAIA5BCGohDiAZQX9qIhkNAAsLIBZBB0kNAANAIA4gAzkDACAOQThqIAM5AwAgDkEwaiADOQMAIA5BKGogAzkDACAOQSBqIAM5AwAgDkEYaiADOQMAIA5BEGogAzkDACAOQQhqIAM5AwAgDkHAAGoiDiASRw0ACwsgGCAXTQ0EIBggE0kNASAYQcAASw0CIBggE0YNBCAYQQN0IBRBA3RrQXhqIQ4DQCASIAc5AwAgEkEIaiESIA5BeGoiDg0ADAULCyASQcAAQZCAwIAAEIWAgIAAAAsgEyAYQbCAwIAAEImAgIAAAAsgGEHAAEGwgMCAABCGgICAAAALIBchEkEBIQ4DQCASQT9LDQUgCkGQBGogEkEDdGogBCAOuEQAAAAAAAAyQKMiCyALoiIPIA9EAAAAAAAA8D8gC6EiCyALoqCjoiILIA2hOQMAIAogCigCkAgiGUEBaiISNgKQCAJAIA5BEUsNACALIQ0gDiAOQRJJaiIOQRNJDQELCyAKQoCAgICAgID4PzcDkAwgCkKAgICAgICA+D83A4gMIApCgICAgICAgPg/NwOADCAKQoCAgICAgID4PzcD+AsgCkKAgICAgICA+D83A/ALIApCgICAgICAgPg/NwPoCyAKQoCAgICAgID4PzcD4AsgCkKAgICAgICA+D83A9gLIApCgICAgICAgPg/NwPQCyAKQoCAgICAgID4PzcDyAsgCkKAgICAgICA+D83A8ALIApCgICAgICAgPg/NwO4CyAKQoCAgICAgID4PzcDsAsgCkKAgICAgICA+D83A6gLIApCgICAgICAgPg/NwOgCyAKQoCAgICAgID4PzcDmAsgCkKAgICAgICA+D83A5ALIApCgICAgICAgPg/NwOICyAKQoCAgICAgID4PzcDgAsgCkKAgICAgICA+D83A/gKIApCgICAgICAgPg/NwPwCiAKQoCAgICAgID4PzcD6AogCkKAgICAgICA+D83A+AKIApCgICAgICAgPg/NwPYCiAKQoCAgICAgID4PzcD0AogCkKAgICAgICA+D83A8gKIApCgICAgICAgPg/NwPACiAKQoCAgICAgID4PzcDuAogCkKAgICAgICA+D83A7AKIApCgICAgICAgPg/NwOoCiAKQoCAgICAgID4PzcDoAogCkKAgICAgICA+D83A5gKIApCgICAgICAgPg/NwOQCiAKQoCAgICAgID4PzcDiAogCkKAgICAgICA+D83A4AKIApCgICAgICAgPg/NwP4CSAKQoCAgICAgID4PzcD8AkgCkKAgICAgICA+D83A+gJIApCgICAgICAgPg/NwPgCSAKQoCAgICAgID4PzcD2AkgCkKAgICAgICA+D83A9AJIApCgICAgICAgPg/NwPICSAKQoCAgICAgID4PzcDwAkgCkKAgICAgICA+D83A7gJIApCgICAgICAgPg/NwOwCSAKQoCAgICAgID4PzcDqAkgCkKAgICAgICA+D83A6AJIApCgICAgICAgPg/NwOYCSAKQoCAgICAgID4PzcDkAkgCkKAgICAgICA+D83A4gJIApCgICAgICAgPg/NwOACSAKQoCAgICAgID4PzcD+AggCkKAgICAgICA+D83A/AIIApCgICAgICAgPg/NwPoCCAKQoCAgICAgID4PzcD4AggCkKAgICAgICA+D83A9gIIApCgICAgICAgPg/NwPQCCAKQoCAgICAgID4PzcDyAggCkKAgICAgICA+D83A8AIIApCgICAgICAgPg/NwO4CCAKQoCAgICAgID4PzcDsAggCkKAgICAgICA+D83A6gIIApCgICAgICAgPg/NwOgCCAKQoCAgICAgID4PzcDmAggCkGYCGogFkEDdGohFAJAIBZFDQAgFkF/akH/////AXEhGgJAAkAgFkEHcSIYDQAgCkGYCGohDgwBCyAKQZgIaiEOA0AgDiADOQMAIA5BCGohDiAYQX9qIhgNAAsLIBpBB0kNAANAIA4gAzkDACAOQThqIAM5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IAdBgICACHENACALIAZrIQ1BACEBQQAhCwJAAkACQCAHQR12QQNxDgQCAAEAAgsgDSELDAELIA1B/v8DcUEBdiELCyAHQf///wBxIQYgACgCBCEJIAAoAgAhCgNAIAFB//8DcSALQf//A3FPDQJBASEMIAFBAWohASAKIAYgCSgCEBGAgICAAICAgIAARQ0ADAULCyAAIAApAggiDqdBgICA/3lxQbCAgIACcjYCCEEBIQwgACgCACIKIAAoAgQiCSAIIAIgAxCMgICAAA0DQQAhASALIAZrQf//A3EhAgNAIAFB//8DcSACTw0CQQEhDCABQQFqIQEgCkEwIAkoAhARgICAgACAgICAAEUNAAwECwtBASEMIAogCSAIIAIgAxCMgICAAA0CIAogBCAFIAkoAgwRgYCAgACAgICAAA0CQQAhASANIAtrQf//A3EhAANAIAFB//8DcSICIABJIQwgAiAATw0DIAFBAWohASAKIAYgCSgCEBGAgICAAICAgIAARQ0ADAMLC0EBIQwgCiAEIAUgCSgCDBGBgICAAICAgIAADQEgACAONwIIQQAPC0EBIQwgACgCACIBIAAoAgQiCiAIIAIgAxCMgICAAA0AIAEgBCAFIAooAgwRgYCAgACAgICAACEMCyAMC0kAAkAgAkGAgMQARg0AIAAgAiABKAIQEYCAgIAAgICAgABFDQBBAQ8LAkAgAw0AQQAPCyAAIAMgBCABKAIMEYGAgIAAgICAgAALeQIBfwF+I4CAgIAAQTBrIgMkgICAgAAgAyABNgIEIAMgADYCACADQQI2AgwgA0GUhcCAADYCCCADQgI3AhQgA0GBgICAAK1CIIYiBCADQQRqrYQ3AyggAyAEIAOthDcDICADIANBIGo2AhAgA0EIaiACEIeAgIAAAAt5AgF/AX4jgICAgABBMGsiAySAgICAACADIAE2AgQgAyAANgIAIANBAjYCDCADQciFwIAANgIIIANCAjcCFCADQYGAgIAArUIghiIEIANBBGqthDcDKCADIAQgA62ENwMgIAMgA0EgajYCECADQQhqIAIQh4CAgAAAC0MBAX8jgICAgABBIGsiASSAgICAACABQQA2AhggAUEBNgIMIAFB2ITAgAA2AgggAUIENwIQIAFBCGogABCHgICAAAAL6AIBCH8gASEEIAMhBQJAIAFB6AdJDQAgAkF8aiEGIAMhBSABIQcDQCAGIAVqIghBAWogByAHQZDOAG4iBEGQzgBsayIJQf//A3FB5ABuIgpBAXQiC0HlgsCAAGotAAA6AAAgCCALQeSCwIAAai0AADoAACAIQQNqIAkgCkHkAGxrQf//A3FBAXQiCUHlgsCAAGotAAA6AAAgCEECaiAJQeSCwIAAai0AADoAACAFQXxqIQUgB0H/rOIESyEIIAQhByAIDQALCwJAAkAgBEEJSw0AIAQhBwwBCyACIAVqQX9qIAQgBEH//wNxQeQAbiIHQeQAbGtB//8DcUEBdCIIQeWCwIAAai0AADoAACACIAVBfmoiBWogCEHkgsCAAGotAAA6AAALAkACQCABRQ0AIAdFDQELIAIgBUF/aiIFaiAHQQF0QR5xQeWCwIAAai0AADoAAAsgACADIAVrNgIEIAAgAiAFajYCAAsUACAAIAAgASAAIAFjGyABIAFiGwsUACABIAEgACAAIAFjGyAAIABiGwsL4gUBAEGAgMAAC9gFcnVzdC9maWVsZC5ycwAAAAAAEAANAAAAHAAAAA0AAAAAABAADQAAAEEAAAAMAAAAAAAQAA0AAAA+AAAAHAAAAAAAEAANAAAAWwAAABkAAAAAABAADQAAAHIAAAAlAAAAAAAQAA0AAAB0AAAAIwAAAAAAEAANAAAAdwAAABAAAAAAABAADQAAAHgAAAAXAAAAAAAQAA0AAAB9AAAAFAAAAAAAEAANAAAAgQAAAD4AAAAAABAADQAAAEwAAAANAAAAAAAQAA0AAABhAAAAGAAAAAAAEAANAAAAYQAAACIAAAAAABAADQAAAGMAAAAZAAAAAAAQAA0AAABlAAAAGQAAAAAAEAANAAAAaAAAABkAAAAAABAADQAAAGkAAAAlAAAAaW5kZXggb3V0IG9mIGJvdW5kczogdGhlIGxlbiBpcyAgYnV0IHRoZSBpbmRleCBpcyAAACABEAAgAAAAQAEQABIAAAAwMDAxMDIwMzA0MDUwNjA3MDgwOTEwMTExMjEzMTQxNTE2MTcxODE5MjAyMTIyMjMyNDI1MjYyNzI4MjkzMDMxMzIzMzM0MzUzNjM3MzgzOTQwNDE0MjQzNDQ0NTQ2NDc0ODQ5NTA1MTUyNTM1NDU1NTY1NzU4NTk2MDYxNjI2MzY0NjU2NjY3Njg2OTcwNzE3MjczNzQ3NTc2Nzc3ODc5ODA4MTgyODM4NDg1ODY4Nzg4ODk5MDkxOTI5Mzk0OTU5Njk3OTg5OWF0dGVtcHRlZCB0byBpbmRleCBzbGljZSB1cCB0byBtYXhpbXVtIHVzaXplLAIQACwAAAAgb3V0IG9mIHJhbmdlIGZvciBzbGljZSBvZiBsZW5ndGggcmFuZ2UgZW5kIGluZGV4IAAAggIQABAAAABgAhAAIgAAAHNsaWNlIGluZGV4IHN0YXJ0cyBhdCAgYnV0IGVuZHMgYXQgAKQCEAAWAAAAugIQAA0AAAA=";
-
-return {signalBytes};
-})();
-
-const module_signal_screen_js = (()=>{
-const {signalBytes} = module_signals_wasm_js;
-const {SpatialIndex} = module_spatial_js;
-const {boundsOf} = module_inspection_js;
-
-let kernel;
-function signalKernel() {
-  if(kernel) return kernel;
-  const bytes=Uint8Array.from(atob(signalBytes),c=>c.charCodeAt(0));
-  const api=new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
-  return kernel={capacitance:api.capacitance,screen:api.screen,data:new Float64Array(api.memory.buffer,api.buffer(),512*5)};
-}
-
-function parallelRuns(segments) {
-  const index=new SpatialIndex(segments,boundsOf(segments),true,r=>r.bounds);
-  const {screen,data}=signalKernel();
-  return (s,limit)=>{
-    const [x,y]=s.a,[u,v]=s.b;
-    const d=limit+s.w/2;
-    const box=[Math.min(x,u)-d,Math.min(y,v)-d,Math.max(x,u)+d,Math.max(y,v)+d];
-    const rows=(index.query(box)?.map(i=>segments[i])??segments).filter(other=>other.i===s.i);
-    const hits=[];
-    for(let j=0;j<rows.length;j+=512) {
-      const count=Math.min(rows.length-j,512);
-      for(let k=0;k<count;k++) {
-        const {a,b,w}=rows[j+k];
-        data.set([a[0],a[1],b[0],b[1],w],k*5);
-      }
-      screen(count,x,y,(u-x)/s.length,(v-y)/s.length,s.length,s.w,limit);
-      for(let k=0;k<count;k++) {
-        const i=k*5,end=data[i+1];
-        if(!end) continue;
-        hits.push({start:data[i],end,gap:data[i+2],neighbor:rows[j+k]});
-      }
-    }
-    return hits;
-  };
-}
-
-return {signalKernel,parallelRuns};
-})();
-
-const module_signal_stack_js = (()=>{
-const {compareCopperLayers} = module_model_js;
-
-const signalLayers=layers=>layers.filter(l=>l.kind==='Copper'&&l.context!=='MISC').sort(compareCopperLayers);
-
-// Limit the route's warning to inputs used by its traces and via spans.
-// The full stack and the provenance of every value remain in Model inputs.
-function usedStackInputs(stack,sections) {
-  const used=stack.map(()=>({}));
-  function gap(i) {
-    if(i>=0&&i+1<stack.length) used[i].gap=used[i].dk=true;
-  }
-  for(const {i,to,w,method} of sections) {
-    if(w) {
-      used[i].thickness=true;
-      gap(i-1);gap(i);
-      if(stack[i].cover&&method==='field') used[i].cover=used[i].maskDk=true;
-    } else {
-      const first=Math.min(i,to),last=Math.max(i,to);
-      for(let j=first;j<last;j++) {
-        used[j].thickness=used[j+1].thickness=true;
-        gap(j);
-      }
-    }
-  }
-  return used;
-}
-
-// Each gap belongs to the foil above it. Preserve known dimensions when
-// estimating missing gaps. Never shift rows across a missing copper layer.
-function signalStack(layers,stackup) {
-  const copper=signalLayers(layers),rows=stackup?.rows||[];
-  const foils=rows.filter(r=>/^copper$/i.test(r.kind));
-  const aligned=foils.length===copper.length&&copper.every((l,i)=>!l.manualAssignment&&!foils[i].group&&
-    (l.format==='Gerber'||foils[i].name.toLowerCase()===l.name.toLowerCase()));
-  const dielectric=r=>/^(diel|core|prepreg|coverlay)/i.test(r.kind);
-  const legacy=aligned&&!rows.some(dielectric);
-  const count=copper.length;
-  const positive=v=>Number.isFinite(+v)&&+v>0?+v:0;
-  const stack=copper.map((l,i)=>{
-    const foil=aligned?foils[i]:null;
-    const between=foil&&i+1<count?rows.slice(rows.indexOf(foil)+1,rows.indexOf(foils[i+1])):[];
-    const plies=between.length&&between.every(dielectric);
-    const complete=plies&&between.every(r=>positive(r.thickness));
-    const below=legacy&&i+1<count?positive(foil.gapBelow):0;
-    const gap=complete?between.reduce((s,r)=>s+Number(r.thickness),0):below;
-    const dk=complete&&between.every(r=>positive(r.dk)>=1)?gap/between.reduce((s,r)=>s+r.thickness/r.dk,0):
-      plies&&between.length===1?positive(between[0].dk):legacy?positive(foil.dk):0;
-    const thickness=positive(foil?.thickness);
-    const outer=i===0||i===count-1;
-    const face=outer&&aligned?(i===0?rows.slice(0,rows.indexOf(foil)).reverse():rows.slice(rows.indexOf(foil)+1)):[];
-    const mask=face.find(r=>/^solder[ _-]?mask$/i.test(r.kind));
-    const cover=positive(mask?.thickness),maskDk=positive(mask?.dk);
-    const origin=between.length>1?'Combined':'Imported';
-    const source={thickness:thickness?'Imported':'Assumed',
-      gap:below?'Below foil':complete?origin:'Estimated',dk:dk>=1?origin:'Assumed'};
-    if(outer) {
-      source.cover=cover?'Imported':'Omitted';
-      source.maskDk=maskDk>=1?'Imported':'Assumed';
-    }
-    return {name:l.name,...(outer?{cover,maskDk:maskDk>=1?maskDk:3.5}:{}),thickness:thickness||.035,gap,dk:dk>=1?dk:4.2,
-      reference:count===1?-1:i===count-1?i-1:i+1,source,
-      imported:{cover:!!cover,maskDk:maskDk>=1,gap:!!gap,dk:dk>=1,thickness:!!thickness}};
-  });
-  const missing=stack.slice(0,-1).filter(l=>!l.gap);
-  const remaining=(positive(stackup?.thickness)||1.6)-stack.reduce((v,l)=>v+l.thickness+l.gap,0);
-  for(const l of missing) l.gap=remaining>0?remaining/missing.length:.1;
-  return stack;
-}
-
-// First-order, single-ended Z0 and ps/mm. The inner-layer model assumes
-// centred stripline between adjacent reference foils. Outer layers use a
-// quasi-static microstrip expression with an effective-width correction.
-function transmission(stack,i,w) {
-  const {thickness:t,reference}=stack[i];
-  if(reference<0) return {};
-  const inner=i>0&&i<stack.length-1;
-  const gap=stack[Math.min(i,reference)];
-  let er=gap.dk,z;
-  if(inner) {
-    const a=stack[i-1],b=stack[i],spacing=a.gap+b.gap+t;
-    er=(a.gap+b.gap)/(a.gap/a.dk+b.gap/b.dk);
-    z=60/Math.sqrt(er)*Math.log(1.9*spacing/(.8*w+t));
-  } else {
-    const h=gap.gap;
-    const u=(w+t/Math.PI*Math.log(1+4*Math.E*h/t))/h;
-    er=(er+1)/2+(er-1)/2*(1/Math.sqrt(1+12/u)+(u<1?.04*(1-u)**2:0));
-    z=u<=1?60/Math.sqrt(er)*Math.log(8/u+u/4):
-      120*Math.PI/(Math.sqrt(er)*(u+1.393+.667*Math.log(u+1.444)));
-  }
-  return {z:z>0?z:undefined,ps:Math.sqrt(er)/.299792458};
-}
-
-function viaDelay(stack,from,to) {
-  let length=0,delay=0;
-  for(let i=Math.min(from,to);i<Math.max(from,to);i++) {
-    const d=stack[i].gap+(stack[i].thickness+stack[i+1].thickness)/2;
-    length+=d;delay+=d*Math.sqrt(stack[i].dk)/.299792458;
-  }
-  return {length,delay};
-}
-
-// Restrict suggestions to an unambiguous polarity token or trailing +/-.
-function pairName(name) {
-  const match=/([_./-]|D|TX|RX|CLK)([PN])(?=\d*$)|([+-])$/i.exec(name);
-  if(!match) return;
-  const other={P:'N',N:'P',n:'p',p:'n','+':'-','-':'+'};
-  const i=match.index+(match[1]?.length||0);
-  return name.slice(0,i)+other[name[i]]+name.slice(i+1);
-}
-
-function channelKey(name) {
-  return name.replace(/([_./-]|D|TX|RX|CLK)[PN](?=\d*$)|[+-]$/i,'$1±').replace(/\d+(?=\]?(_?±)?$)/,'#');
-}
-
-// A manual choice replaces both ends of any previous override. Keep the old
-// map intact until the worker finishes, so Cancel leaves the inspector intact.
-function setPartner(previous,name,mate) {
-  const next=new Map(previous);
-  for(const n of [name,mate]) {
-    next.delete(next.get(n));
-    next.delete(n);
-  }
-  if(mate&&mate!==name) {
-    next.set(name,mate);
-    next.set(mate,name);
-  }
-  return next;
-}
-
-return {signalLayers,usedStackInputs,signalStack,transmission,viaDelay,pairName,channelKey,setPartner};
-})();
-
-const module_signal_field_js = (()=>{
-const {signalKernel} = module_signal_screen_js;
-const {transmission} = module_signal_stack_js;
-const {lerp,nearest} = module_measure_js;
-
-// Distances in mm. Mirror bottom microstrip so the reference plane is
-// always below the trace. For stripline h1 and h2 may differ.
-function geometry(stack,i,w) {
-  const layer=stack[i],a=stack[i===0?0:i-1],b=i>0&&i<stack.length-1?layer:null;
-  return [w,layer.thickness,a.gap,a.dk,b?.gap||0,b?.dk||1,layer.cover||0,layer.maskDk||1];
-}
-
-// Wasm returns C / epsilon_0. The vacuum and dielectric solves use the
-// same mesh. In homogeneous stripline capacitance scales exactly with Dk.
-function mode(cap,[w,t,h1,e1,h2,e2,cover,mask],gap,odd) {
-  const vacuum=cap(w,t,h1,1,h2,1,cover,1,gap,odd);
-  const c=h2&&e1===e2?vacuum*e1:cap(w,t,h1,e1,h2,e2,cover,mask,gap,odd);
-  const er=c/vacuum,z=376.730313668/Math.sqrt(c*vacuum);
-  if(!(z>0&&Number.isFinite(z)&&er>=.999&&er<=Math.max(e1,e2,mask)*1.001)) return null;
-  return {z,er,ps:Math.sqrt(er)/.299792458,pfPerM:c*8.8541878128};
-}
-
-// Per-worker, geometry-keyed cache. Changing thickness, Dk, width or
-// spacing naturally invalidates only the affected cross-sections.
-function fieldSolver() {
-  const cache=new Map();
-  return function calculation() {
-    let cap;
-    try {cap=signalKernel().capacitance;} catch { /* Restricted WebAssembly host. */ }
-    const stats={solves:0,cached:0};
-    const reserved=new Set();
-    let modes=0;
-    function solve(stack,i,w,gap=0) {
-      if(stack.length<2) return {};
-      function fallback(reason) {
-        if(gap) {stats.pairReason=reason;return null;}
-        return {...transmission(stack,i,w),method:'formula',fallbackReason:reason};
-      }
-      if(!cap) return fallback('WebAssembly unavailable');
-      const dims=geometry(stack,i,w);
-      const key=[...dims,gap].join('/');
-      if(!reserved.has(key)) {
-        if(modes+(gap?2:1)>96) return fallback('Cross-section limit reached');
-        reserved.add(key);modes+=gap?2:1;
-      }
-      if(cache.has(key)) {
-        const cached=cache.get(key);
-        if(cached) {stats.cached++;return cached;}
-        return fallback('Unsupported dimensions');
-      }
-      if(cache.size>=256) cache.delete(cache.keys().next().value);
-      stats.solves+=gap?2:1;
-      const even=mode(cap,dims,gap,false);
-      const odd=gap&&mode(cap,dims,gap,true);
-      if(!even||gap&&!odd) {
-        cache.set(key,null);return fallback('Unsupported dimensions');
-      }
-      const model=gap?{gap,even,odd,differential:2*odd.z,coupling:(odd.pfPerM-even.pfPerM)/(odd.pfPerM+even.pfPerM)}:
-        {...even,method:'field'};
-      cache.set(key,model);
-      return model;
-    }
-    return {solve,stats};
-  };
-}
-
-// Use the same geometry for identifying candidates and solving their impedance.
-function matchingRuns(s,hits) {
-  const runs=hits.filter(h=>{
-    if(Math.abs(h.neighbor.w-s.w)>1e-6||h.gap<.001||h.gap>1) return false;
-    const {a,b}=h.neighbor;
-    const cross=(s.b[0]-s.a[0])*(b[1]-a[1])-(s.b[1]-s.a[1])*(b[0]-a[0]);
-    return Math.abs(cross)<.001*s.length*Math.hypot(b[0]-a[0],b[1]-a[1]);
-  }).sort((a,b)=>a.start-b.start);
-  return runs.filter((r,i)=>!(i&&r.start<runs[i-1].end-1e-6)&&
-    !(runs[i+1]&&r.end>runs[i+1].start+1e-6));
-}
-
-// Split a straight section only over the actual extent of a symmetric
-// parallel pair. Leave tapers, crossings and unmatched parts unpaired.
-function pairedSections(s,hits,stack,solve) {
-  const runs=matchingRuns(s,hits);
-  if(!runs.length) return [s];
-  const parts=[];
-  let cursor=0;
-  function append(end,pair,mate) {
-    if(end-cursor<1e-8) return;
-    const length=end-cursor;
-    const a=lerp(s.a,s.b,cursor/s.length),b=lerp(s.a,s.b,end/s.length);
-    const mateRun=mate&&{a:nearest(a,mate.a,mate.b),b:nearest(b,mate.a,mate.b),w:mate.w};
-    parts.push({...s,a,b,length,delay:s.delay*length/s.length,pair,mateRun});
-    cursor=end;
-  }
-  for(const r of runs) {
-    const pair=solve(stack,s.i,s.w,Math.round(r.gap*1000)/1000);
-    if(!pair) continue;
-    // Avoid creating sub-micron slivers from export rounding.
-    if(r.start-cursor>.0005) append(r.start);
-    append(s.length-r.end<.0005?s.length:r.end,pair,r.neighbor);
-  }
-  append(s.length);
-  return parts;
-}
-
-return {fieldSolver,matchingRuns,pairedSections};
-})();
-
-const module_signal_pairs_js = (()=>{
-const {pairName} = module_signal_stack_js;
-const {matchingRuns} = module_signal_field_js;
-const {parallelRuns,signalKernel} = module_signal_screen_js;
-
-const opposites=new Map([['P','N'],['N','P'],['POS','NEG'],['NEG','POS'],
-  ['PLUS','MINUS'],['MINUS','PLUS'],['POSITIVE','NEGATIVE'],['NEGATIVE','POSITIVE']]);
-
-// Try one polarity substitution at a time, preserving lane numbers and
-// suffixes. Do not treat arbitrary punctuation in component pin IDs as polarity.
-function* alternatives(name) {
-  for(const m of name.matchAll(/POSITIVE|NEGATIVE|PLUS|MINUS|POS|NEG|[PN]/g)) {
-    const end=m.index+m[0].length;
-    if(!/^\d*(?:[_.\/-]|$)/.test(name.slice(end))) continue;
-    yield name.slice(0,m.index)+opposites.get(m[0])+name.slice(end);
-  }
-}
-
-function length(s) {return Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1]);}
-function total(net) {return net.segments.reduce((n,s)=>n+length(s),0);}
-
-// A short coincidence near the pins is weak evidence. Require at least
-// 1 mm and a quarter of the longer trace before accepting a loose name match.
-function routedTogether(a,b) {
-  // Some hosts expose WebAssembly but disallow module compilation.
-  try {signalKernel();} catch {return false;}
-  const threshold=Math.max(1,.25*Math.max(total(a),total(b)));
-  b.scan??=parallelRuns(b.segments);
-  let matched=0;
-  for(const segment of a.segments) {
-    const s={...segment,length:length(segment)};
-    for(const run of matchingRuns(s,b.scan(s,1))) matched+=run.end-run.start;
-    if(matched>=threshold) return true;
-  }
-  return false;
-}
-
-function pairIndex(names,nets,declared=[]) {
-  const available=new Set(names),pairs=new Map();
-  // Accept one-sided declarations, but never pick a winner by file order.
-  function register(edges,source) {
-    const choices=new Map();
-    function add(a,b) {
-      if(!choices.has(a)) choices.set(a,b);
-      else if(choices.get(a)!==b) choices.set(a,null);
-    }
-    for(const [a,b] of edges) {
-      if(a===b||!available.has(a)||!available.has(b)||pairs.has(a)||pairs.has(b)) continue;
-      add(a,b);add(b,a);
-    }
-    for(const [a,b] of choices) if(b&&choices.get(b)===a&&a<b) {
-      const pair={a,b,source};
-      pairs.set(a,pair);pairs.set(b,pair);
-    }
-  }
-  register(declared,'declared');
-  const conventional=[];
-  for(const n of names) {
-    const mate=pairName(n);
-    if(mate&&n<mate) conventional.push([n,mate]);
-  }
-  register(conventional,'name');
-  const folded=new Map();
-  for(const n of names) {
-    const key=n.toUpperCase();
-    folded.set(key,folded.has(key)?null:n);
-  }
-  const candidates=[];
-  for(const [key,n] of folded) if(n&&!pairs.has(n)) {
-    for(const alt of alternatives(key)) {
-      const other=folded.get(alt);
-      if(other) candidates.push([n,other]);
-    }
-  }
-  register(candidates,'geometry');
-
-  return (name,manual)=>{
-    if(manual?.has(name)) return {mate:manual.get(name),source:'manual'};
-    const pair=pairs.get(name);
-    if(!pair) return;
-    const {a,b,source}=pair,mate=name===a?b:a;
-    if(manual?.has(mate)) return;
-    // Screen only requested candidates, once per board, never during import.
-    if(source==='geometry') {
-      pair.confirmed??=routedTogether(nets.get(a),nets.get(b));
-      if(!pair.confirmed) return;
-    }
-    return {mate,source};
-  };
-}
-
-return {pairIndex};
-})();
-
 const module_plots_js = (()=>{
 const {region,overlaps,featureBounds,flash,circle,emptyBounds,union} = module_model_js;
 const {SpatialIndex} = module_spatial_js;
@@ -18526,6 +18185,677 @@ function sectionIntervals(paths,a,b) {
 return {polygons,asRegion,islandBounds,insidePlot,combine,islands,offset,shapePaths,profilePaths,plot,translate,sectionIntervals};
 })();
 
+const module_signal_reference_js = (()=>{
+const {items,placedItem,boundsOf} = module_inspection_js;
+const {materialInverted,profileRegion} = module_materials_js;
+const {drillReachesCopper} = module_board_details_js;
+const {SpatialIndex} = module_spatial_js;
+const {contours,distance,lerp} = module_measure_js;
+const {shapePaths,polygons,profilePaths} = module_plots_js;
+
+const eps=1e-7;
+
+// Closed intervals in mm along a trace. Keep only non-empty spans.
+function union(ranges) {
+  if(ranges.length<2) return ranges;
+  const result=[];
+  for(const range of ranges.sort((a,b)=>a[0]-b[0])) {
+    const prev=result.at(-1);
+    if(prev&&prev[1]+eps>=range[0]) prev[1]=Math.max(prev[1],range[1]);
+    else result.push(range.slice());
+  }
+  return result;
+}
+
+function subtract(ranges,cuts) {
+  if(!cuts.length) return ranges;
+  const result=[];
+  for(const [start,end] of ranges) {
+    let at=start;
+    for(const [lo,hi] of cuts) {
+      if(lo>=end) break;
+      if(hi<=at) continue;
+      if(lo>at+eps) result.push([at,lo]);
+      at=Math.max(at,hi);
+    }
+    if(end>at+eps) result.push([at,end]);
+  }
+  return result;
+}
+
+// A narrow antipad must not disappear between probes. Project every boundary
+// inside the swept strip onto the trace, then test one point in each remaining
+// interval. Across such an interval the entire strip has constant occupancy.
+function boundary(paths) {
+  const edges=[];
+  for(const path of paths) {
+    let a=path.at(-1);
+    for(const b of path) {
+      if(a[0]!==b[0]||a[1]!==b[1]) edges.push({a,b,bounds:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),
+        Math.max(a[0],b[0]),Math.max(a[1],b[1])]});
+      a=b;
+    }
+  }
+  const bounds=boundsOf(edges);
+  const index=edges.length>80?new SpatialIndex(edges,bounds,true,e=>e.bounds):null;
+  // Ray queries are frequent for complex pours. Bin non-horizontal edges
+  // by height once to avoid a sorted spatial query for every interval.
+  const count=Math.min(256,Math.ceil(edges.length/32));
+  const bin=y=>Math.min(count-1,Math.max(0,Math.floor(count*(y-bounds[1])/(bounds[3]-bounds[1]||1))));
+  const bins=index&&Array.from({length:count},()=>[]);
+  if(bins) for(const e of edges) {
+    if(e.a[1]===e.b[1]) continue;
+    const last=bin(e.bounds[3]);
+    for(let j=bin(e.bounds[1]);j<=last;j++) bins[j].push(e);
+  }
+  function inside(x,y) {
+    let filled=false;
+    for(const {a,b} of bins?bins[bin(y)]:edges) {
+      if((a[1]>y)!==(b[1]>y)&&x<a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1])) filled=!filled;
+    }
+    return filled;
+  }
+  return ({x,y,u,v,length,half,box},cut)=>{
+    const blocked=[];
+    const ids=index?.query(box);
+    for(const j of ids??edges.keys()) {
+      const {a,b}=edges[j];
+      const ya=(a[1]-y)*u-(a[0]-x)*v,yb=(b[1]-y)*u-(b[0]-x)*v;
+      if(Math.min(ya,yb)>=half||Math.max(ya,yb)<=-half) continue;
+      const xa=(a[0]-x)*u+(a[1]-y)*v,xb=(b[0]-x)*u+(b[1]-y)*v;
+      const slope=ya===yb?0:(xb-xa)/(yb-ya);
+      const p=xa+slope*(Math.max(-half,Math.min(half,ya))-ya);
+      const q=xb+slope*(Math.max(-half,Math.min(half,yb))-yb);
+      const lo=Math.max(0,Math.min(p,q)),hi=Math.min(length,Math.max(p,q));
+      // Perpendicular edges have zero projected length but still split the run.
+      if(hi>=lo) blocked.push([lo,hi]);
+    }
+    const result=[];
+    let at=0;
+    function test(end) {
+      if(end-at<=eps) return;
+      const mid=(end+at)/2;
+      if(inside(x+mid*u,y+mid*v)!==cut) result.push([at,end]);
+    }
+    for(const [lo,hi] of union(blocked)) {
+      test(lo);
+      at=hi;
+    }
+    test(length);
+    return cut?subtract([[0,length]],result):result;
+  };
+}
+
+function artwork(r) {
+  const {f}=r;
+  if(f.type==='stroke'&&!f.ap?.features&&!(f.w>0)) return ()=>[];
+  if(f.toolpath) return boundary(polygons(profilePaths(f)));
+  if(f.ap?.features||f.type==='stroke') return boundary(polygons(shapePaths(r)));
+  return boundary(contours(r,.002).paths);
+}
+
+// Collect alongside the net index so a first pick never needs a second
+// traversal of all the signal strokes. Keep clearances of any size.
+function referenceCandidate(r,inverse) {
+  const {f,bounds:b}=r;
+  if(f.type==='text'||f.type==='stroke'&&!f.ap?.features&&!(f.w>0)) return;
+  const cut=r.clear!==inverse;
+  if(!cut) {
+    const width=Math.min(b[2]-b[0],b[3]-b[1]);
+    if(width<.5||f.type==='stroke'&&!(f.w*r.scale>=.5)) return;
+    if(f.type==='flash'&&(r.info.component||f.via||f.microvia||f.ap?.hole||
+      width<1||f.ap?.shape==='circle')) return;
+  }
+  return {...r,cut};
+}
+
+function lookup(rows) {
+  const index=rows.length?new SpatialIndex(rows,boundsOf(rows),true,r=>r.bounds):null;
+  return box=>index?.query(box)?.map(i=>rows[i])??rows;
+}
+
+function layerCoverage(layer,rows,profile,drills) {
+  const inverse=materialInverted(layer);
+  const mask=layer.layerProfile||profile;
+  if(inverse&&!mask) return ()=>[];
+  if(!inverse&&!rows.some(r=>!r.cut)) return ()=>[];
+  const nearby=lookup(rows);
+  const within=mask&&artwork(placedItem(mask,{}));
+  return (strip,name,mate)=>{
+    let ranges=inverse?[[0,strip.length]]:[];
+    for(const r of nearby(strip.box)) {
+      if(!r.cut) {
+        const b=r.bounds;
+        if(r.info.net&&(r.info.net===name||r.info.net===mate)) continue;
+        if(Math.min(b[2]-b[0],b[3]-b[1])<2*strip.half) continue;
+      } else if(!ranges.length) continue;
+      r.cover??=artwork(r);
+      const spans=r.cover(strip,r.cut);
+      if(spans.length) ranges=r.cut?subtract(ranges,spans):union(ranges.concat(spans));
+    }
+    if(ranges.length&&within) ranges=subtract(ranges,subtract([[0,strip.length]],within(strip,false)));
+    if(!ranges.length) return ranges;
+    const cuts=[];
+    for(const r of drills(strip.box)) {
+      r.cover??=artwork(r);
+      cuts.push(...r.cover(strip,true));
+    }
+    return subtract(ranges,union(cuts));
+  };
+}
+
+// Gap to the next copper face, including the thickness of any skipped foil.
+// Model the space where copper is absent as resin with the local dielectric Dk.
+function dielectric(stack,i,j) {
+  const lo=Math.min(i,j),hi=Math.max(i,j);
+  if(hi===lo+1) return {gap:stack[lo].gap,dk:stack[lo].dk};
+  let gap=0,inverse=0;
+  for(let k=lo;k<hi;k++) {
+    const depth=stack[k].gap+(k===lo?0:stack[k].thickness);
+    gap+=depth;inverse+=depth/stack[k].dk;
+  }
+  return {gap,dk:gap/inverse};
+}
+
+function referenceLookup(copper,layers,profile,candidates) {
+  profile??=profileRegion(layers);
+  const drills=layers.filter(l=>l.kind==='Drill'&&l.context!=='MISC').map(layer=>({
+    layer,near:lookup([...items(layer)].filter(r=>!r.clear&&r.f.type!=='text'))
+  }));
+  const coverage=[],cache=new Map();
+  let signature;
+  function get(j) {
+    if(!coverage[j]) {
+      const passes=drills.filter(d=>drillReachesCopper(d.layer,copper[j],copper));
+      coverage[j]=layerCoverage(copper[j],candidates[j],profile,box=>passes.flatMap(d=>d.near(box)));
+    }
+    return coverage[j];
+  }
+  function split(s,stack,name,mate) {
+    if(!s.w) return [s];
+    const key=JSON.stringify([s.i,s.w,s.a,s.b,name,mate]);
+    let runs=cache.get(key);
+    const {a,b,i}=s;
+    const length=distance(a,b);
+    if(!runs) {
+      const [x,y]=a,u=(b[0]-x)/length,v=(b[1]-y)/length;
+      runs=[{start:0,end:length,above:null,below:null}];
+      for(const dir of [-1,1]) {
+        const side=dir<0?'above':'below';
+        for(let j=i+dir;j>=0&&j<stack.length;j+=dir) {
+          const half=s.w/2+dielectric(stack,i,j).gap;
+          const box=[Math.min(x,b[0])-half,Math.min(y,b[1])-half,Math.max(x,b[0])+half,Math.max(y,b[1])+half];
+          const spans=get(j)({x,y,u,v,length,half,box},name,mate);
+          if(!spans.length) continue;
+          const next=[];
+          for(const r of runs) {
+            if(r[side]!=null) {next.push(r);continue;}
+            let start=r.start;
+            for(const [lo,hi] of spans) {
+              if(hi<=start+eps||lo>=r.end-eps) continue;
+              if(lo>start+eps) next.push({...r,start,end:lo});
+              next.push({...r,start:Math.max(lo,start),end:Math.min(hi,r.end),[side]:j});
+              start=hi;
+            }
+            if(start<r.end-eps) next.push({...r,start});
+          }
+          runs=next;
+          if(runs.every(r=>r[side]!=null)) break;
+        }
+      }
+      // Evict in batches. Repeatedly finding the oldest Map entry becomes
+      // expensive on power nets with tens of thousands of short strokes.
+      if(cache.size>=16384) cache.clear();
+      cache.set(key,runs);
+    }
+    return runs.map(({start,end,above,below})=>{
+      const status=above==null&&below==null?'missing':
+        i>0&&i<stack.length-1&&(above==null||below==null)?'one-sided':
+        above!=null&&above!==i-1||below!=null&&below!==i+1?'farther':'adjacent';
+      return {...s,a:start===0?a:lerp(a,b,start/length),b:end===length?b:lerp(a,b,end/length),
+        refs:{above,below,status}};
+    });
+  }
+  return stack=>{
+    const next=stack.map(l=>l.thickness+'/'+l.gap).join('|');
+    if(signature!==next) {signature=next;cache.clear();}
+    return (s,name,mate)=>split(s,stack,name,mate);
+  };
+}
+
+return {referenceCandidate,dielectric,referenceLookup};
+})();
+
+const module_signals_wasm_js = (()=>{
+// Generated by npm run build:signals from rust/signals.rs
+const signalBytes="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ABCFgICAAAALIBghGkEBIRIDQCAaQT9LDQ0gCkGQBGogGkEDdGogBCASuEQAAAAAAAAyQKMiCyALoiIPIA9EAAAAAAAA8D8gC6EiCyALoqCjoiILIA2hOQMAIAogCigCkAgiGUEBaiIaNgKQCAJAIBJBEUsNACALIQ0gEiASQRJJaiISQRNJDQELCyAKQoCAgICAgID4PzcDkAwgCkKAgICAgICA+D83A4gMIApCgICAgICAgPg/NwOADCAKQoCAgICAgID4PzcD+AsgCkKAgICAgICA+D83A/ALIApCgICAgICAgPg/NwPoCyAKQoCAgICAgID4PzcD4AsgCkKAgICAgICA+D83A9gLIApCgICAgICAgPg/NwPQCyAKQoCAgICAgID4PzcDyAsgCkKAgICAgICA+D83A8ALIApCgICAgICAgPg/NwO4CyAKQoCAgICAgID4PzcDsAsgCkKAgICAgICA+D83A6gLIApCgICAgICAgPg/NwOgCyAKQoCAgICAgID4PzcDmAsgCkKAgICAgICA+D83A5ALIApCgICAgICAgPg/NwOICyAKQoCAgICAgID4PzcDgAsgCkKAgICAgICA+D83A/gKIApCgICAgICAgPg/NwPwCiAKQoCAgICAgID4PzcD6AogCkKAgICAgICA+D83A+AKIApCgICAgICAgPg/NwPYCiAKQoCAgICAgID4PzcD0AogCkKAgICAgICA+D83A8gKIApCgICAgICAgPg/NwPACiAKQoCAgICAgID4PzcDuAogCkKAgICAgICA+D83A7AKIApCgICAgICAgPg/NwOoCiAKQoCAgICAgID4PzcDoAogCkKAgICAgICA+D83A5gKIApCgICAgICAgPg/NwOQCiAKQoCAgICAgID4PzcDiAogCkKAgICAgICA+D83A4AKIApCgICAgICAgPg/NwP4CSAKQoCAgICAgID4PzcD8AkgCkKAgICAgICA+D83A+gJIApCgICAgICAgPg/NwPgCSAKQoCAgICAgID4PzcD2AkgCkKAgICAgICA+D83A9AJIApCgICAgICAgPg/NwPICSAKQoCAgICAgID4PzcDwAkgCkKAgICAgICA+D83A7gJIApCgICAgICAgPg/NwOwCSAKQoCAgICAgID4PzcDqAkgCkKAgICAgICA+D83A6AJIApCgICAgICAgPg/NwOYCSAKQoCAgICAgID4PzcDkAkgCkKAgICAgICA+D83A4gJIApCgICAgICAgPg/NwOACSAKQoCAgICAgID4PzcD+AggCkKAgICAgICA+D83A/AIIApCgICAgICAgPg/NwPoCCAKQoCAgICAgID4PzcD4AggCkKAgICAgICA+D83A9gIIApCgICAgICAgPg/NwPQCCAKQoCAgICAgID4PzcDyAggCkKAgICAgICA+D83A8AIIApCgICAgICAgPg/NwO4CCAKQoCAgICAgID4PzcDsAggCkKAgICAgICA+D83A6gIIApCgICAgICAgPg/NwOgCCAKQoCAgICAgID4PzcDmAggCkGYCGogF0EDdGohFSAXRQ0EIBdBf2pB/////wFxIRsgF0EHcSIcDQIgCkGYCGohEgwDCyAKQZAEaiASQQN0aiAGIA2hOQMAIAogCigCkAhBAWoiGTYCkAgLRAAAAAAAAAAAIQ0gGSEaQQEhEgNAIBpBP0sNCiAKQZAEaiAaQQN0aiAAIBK4RAAAAAAAADpAoyILIAsgC0SBlUOLbOfvP6KiRPp+arx0k2g/oKKiIgsgDaE5AwAgCiAKKAKQCEEBaiIaNgKQCAJAIBJBGUsNACALIQ0gEiASQRpJaiISQRtJDQELCyAKQoCAgICAgID4PzcDkAwgCkKAgICAgICA+D83A4gMIApCgICAgICAgPg/NwOADCAKQoCAgICAgID4PzcD+AsgCkKAgICAgICA+D83A/ALIApCgICAgICAgPg/NwPoCyAKQoCAgICAgID4PzcD4AsgCkKAgICAgICA+D83A9gLIApCgICAgICAgPg/NwPQCyAKQoCAgICAgID4PzcDyAsgCkKAgICAgICA+D83A8ALIApCgICAgICAgPg/NwO4CyAKQoCAgICAgID4PzcDsAsgCkKAgICAgICA+D83A6gLIApCgICAgICAgPg/NwOgCyAKQoCAgICAgID4PzcDmAsgCkKAgICAgICA+D83A5ALIApCgICAgICAgPg/NwOICyAKQoCAgICAgID4PzcDgAsgCkKAgICAgICA+D83A/gKIApCgICAgICAgPg/NwPwCiAKQoCAgICAgID4PzcD6AogCkKAgICAgICA+D83A+AKIApCgICAgICAgPg/NwPYCiAKQoCAgICAgID4PzcD0AogCkKAgICAgICA+D83A8gKIApCgICAgICAgPg/NwPACiAKQoCAgICAgID4PzcDuAogCkKAgICAgICA+D83A7AKIApCgICAgICAgPg/NwOoCiAKQoCAgICAgID4PzcDoAogCkKAgICAgICA+D83A5gKIApCgICAgICAgPg/NwOQCiAKQoCAgICAgID4PzcDiAogCkKAgICAgICA+D83A4AKIApCgICAgICAgPg/NwP4CSAKQoCAgICAgID4PzcD8AkgCkKAgICAgICA+D83A+gJIApCgICAgICAgPg/NwPgCSAKQoCAgICAgID4PzcD2AkgCkKAgICAgICA+D83A9AJIApCgICAgICAgPg/NwPICSAKQoCAgICAgID4PzcDwAkgCkKAgICAgICA+D83A7gJIApCgICAgICAgPg/NwOwCSAKQoCAgICAgID4PzcDqAkgCkKAgICAgICA+D83A6AJIApCgICAgICAgPg/NwOYCSAKQoCAgICAgID4PzcDkAkgCkKAgICAgICA+D83A4gJIApCgICAgICAgPg/NwOACSAKQoCAgICAgID4PzcD+AggCkKAgICAgICA+D83A/AIIApCgICAgICAgPg/NwPoCCAKQoCAgICAgID4PzcD4AggCkKAgICAgICA+D83A9gIIApCgICAgICAgPg/NwPQCCAKQoCAgICAgID4PzcDyAggCkKAgICAgICA+D83A8AIIApCgICAgICAgPg/NwO4CCAKQoCAgICAgID4PzcDsAggCkKAgICAgICA+D83A6gIIApCgICAgICAgPg/NwOgCCAKQoCAgICAgID4PzcDmAggCkGYCGogFEEDdGohGgJAIBRFDQAgFUH/////AXEhFyAKQZgIaiESAkAgFUEHcUEHRg0AIBVBAWpBB3EhHCAKQZgIaiESA0AgEiADOQMAIBJBCGohEiAcQX9qIhwNAAsLIBdBB0kNAANAIBIgAzkDACASQThqIAM5AwAgEkEwaiADOQMAIBJBKGogAzkDACASQSBqIAM5AwAgEkEYaiADOQMAIBJBEGogAzkDACASQQhqIAM5AwAgEkHAAGoiEiAaRw0ACwsgGSAYTQ0DIBkgFEkNBiAZQcAASw0FIBkgFEYNAyAZQQN0IBVBA3RrQXhqIRIDQCAaIAc5AwAgGkEIaiEaIBJBeGoiEg0ADAQLCyAKQZgIaiESA0Ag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BE8NAEEAIQFBACEKDAELIANBDHEhC0EAIQFBACEKA0AgASACIApqIgwsAABBv39KaiAMQQFqLAAAQb9/SmogDEECaiwAAEG/f0pqIAxBA2osAABBv39KaiEBIAsgCkEEaiIKRw0ACwsgCUUNACACIApqIQwDQCABIAwsAABBv39KaiEBIAxBAWohDCAJQX9qIgkNAAsLIAEgBmohBgsCQAJAIAYgAC8BDCILTw0AAkACQAJAIAdBgICACHENACALIAZrIQ1BACEBQQAhCwJAAkACQCAHQR12QQNxDgQCAAEAAgsgDSELDAELIA1B/v8DcUEBdiELCyAHQf///wBxIQYgACgCBCEJIAAoAgAhCgNAIAFB//8DcSALQf//A3FPDQJBASEMIAFBAWohASAKIAYgCSgCEBGAgICAAICAgIAARQ0ADAULCyAAIAApAggiDqdBgICA/3lxQbCAgIACcjYCCEEBIQwgACgCACIKIAAoAgQiCSAIIAIgAxCMgICAAA0DQQAhASALIAZrQf//A3EhAgNAIAFB//8DcSACTw0CQQEhDCABQQFqIQEgCkEwIAkoAhARgICAgACAgICAAEUNAAwECwtBASEMIAogCSAIIAIgAxCMgICAAA0CIAogBCAFIAkoAgwRgYCAgACAgICAAA0CQQAhASANIAtrQf//A3EhAANAIAFB//8DcSICIABJIQwgAiAATw0DIAFBAWohASAKIAYgCSgCEBGAgICAAICAgIAARQ0ADAMLC0EBIQwgCiAEIAUgCSgCDBGBgICAAICAgIAADQEgACAONwIIQQAPC0EBIQwgACgCACIBIAAoAgQiCiAIIAIgAxCMgICAAA0AIAEgBCAFIAooAgwRgYCAgACAgICAACEMCyAMC0kAAkAgAkGAgMQARg0AIAAgAiABKAIQEYCAgIAAgICAgABFDQBBAQ8LAkAgAw0AQQAPCyAAIAMgBCABKAIMEYGAgIAAgICAgAALeQIBfwF+I4CAgIAAQTBrIgMkgICAgAAgAyABNgIEIAMgADYCACADQQI2AgwgA0GUhcCAADYCCCADQgI3AhQgA0GBgICAAK1CIIYiBCADQQRqrYQ3AyggAyAEIAOthDcDICADIANBIGo2AhAgA0EIaiACEIeAgIAAAAt5AgF/AX4jgICAgABBMGsiAySAgICAACADIAE2AgQgAyAANgIAIANBAjYCDCADQciFwIAANgIIIANCAjcCFCADQYGAgIAArUIghiIEIANBBGqthDcDKCADIAQgA62ENwMgIAMgA0EgajYCECADQQhqIAIQh4CAgAAAC0MBAX8jgICAgABBIGsiASSAgICAACABQQA2AhggAUEBNgIMIAFB2ITAgAA2AgggAUIENwIQIAFBCGogABCHgICAAAAL6AIBCH8gASEEIAMhBQJAIAFB6AdJDQAgAkF8aiEGIAMhBSABIQcDQCAGIAVqIghBAWogByAHQZDOAG4iBEGQzgBsayIJQf//A3FB5ABuIgpBAXQiC0HlgsCAAGotAAA6AAAgCCALQeSCwIAAai0AADoAACAIQQNqIAkgCkHkAGxrQf//A3FBAXQiCUHlgsCAAGotAAA6AAAgCEECaiAJQeSCwIAAai0AADoAACAFQXxqIQUgB0H/rOIESyEIIAQhByAIDQALCwJAAkAgBEEJSw0AIAQhBwwBCyACIAVqQX9qIAQgBEH//wNxQeQAbiIHQeQAbGtB//8DcUEBdCIIQeWCwIAAai0AADoAACACIAVBfmoiBWogCEHkgsCAAGotAAA6AAALAkACQCABRQ0AIAdFDQELIAIgBUF/aiIFaiAHQQF0QR5xQeWCwIAAai0AADoAAAsgACADIAVrNgIEIAAgAiAFajYCAAsUACAAIAAgASAAIAFjGyABIAFiGwsUACABIAEgACAAIAFjGyAAIABiGwsL4gUBAEGAgMAAC9gFcnVzdC9maWVsZC5ycwAAAAAAEAANAAAAHAAAAA0AAAAAABAADQAAAEUAAAAMAAAAAAAQAA0AAABCAAAAHAAAAAAAEAANAAAAXwAAABkAAAAAABAADQAAAHYAAAAlAAAAAAAQAA0AAAB4AAAAIwAAAAAAEAANAAAAewAAABAAAAAAABAADQAAAHwAAAAXAAAAAAAQAA0AAACBAAAAFAAAAAAAEAANAAAAhQAAAD4AAAAAABAADQAAAFAAAAANAAAAAAAQAA0AAABlAAAAGAAAAAAAEAANAAAAZQAAACIAAAAAABAADQAAAGcAAAAZAAAAAAAQAA0AAABpAAAAGQAAAAAAEAANAAAAbAAAABkAAAAAABAADQAAAG0AAAAlAAAAaW5kZXggb3V0IG9mIGJvdW5kczogdGhlIGxlbiBpcyAgYnV0IHRoZSBpbmRleCBpcyAAACABEAAgAAAAQAEQABIAAAAwMDAxMDIwMzA0MDUwNjA3MDgwOTEwMTExMjEzMTQxNTE2MTcxODE5MjAyMTIyMjMyNDI1MjYyNzI4MjkzMDMxMzIzMzM0MzUzNjM3MzgzOTQwNDE0MjQzNDQ0NTQ2NDc0ODQ5NTA1MTUyNTM1NDU1NTY1NzU4NTk2MDYxNjI2MzY0NjU2NjY3Njg2OTcwNzE3MjczNzQ3NTc2Nzc3ODc5ODA4MTgyODM4NDg1ODY4Nzg4ODk5MDkxOTI5Mzk0OTU5Njk3OTg5OWF0dGVtcHRlZCB0byBpbmRleCBzbGljZSB1cCB0byBtYXhpbXVtIHVzaXplLAIQACwAAAAgb3V0IG9mIHJhbmdlIGZvciBzbGljZSBvZiBsZW5ndGggcmFuZ2UgZW5kIGluZGV4IAAAggIQABAAAABgAhAAIgAAAHNsaWNlIGluZGV4IHN0YXJ0cyBhdCAgYnV0IGVuZHMgYXQgAKQCEAAWAAAAugIQAA0AAAA=";
+
+return {signalBytes};
+})();
+
+const module_signal_screen_js = (()=>{
+const {signalBytes} = module_signals_wasm_js;
+const {SpatialIndex} = module_spatial_js;
+const {boundsOf} = module_inspection_js;
+
+let kernel;
+function signalKernel() {
+  if(kernel) return kernel;
+  const bytes=Uint8Array.from(atob(signalBytes),c=>c.charCodeAt(0));
+  const api=new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+  return kernel={capacitance:api.capacitance,screen:api.screen,data:new Float64Array(api.memory.buffer,api.buffer(),512*5)};
+}
+
+function parallelRuns(segments) {
+  const index=new SpatialIndex(segments,boundsOf(segments),true,r=>r.bounds);
+  const {screen,data}=signalKernel();
+  return (s,limit)=>{
+    const [x,y]=s.a,[u,v]=s.b;
+    const d=limit+s.w/2;
+    const box=[Math.min(x,u)-d,Math.min(y,v)-d,Math.max(x,u)+d,Math.max(y,v)+d];
+    const rows=(index.query(box)?.map(i=>segments[i])??segments).filter(other=>other.i===s.i);
+    const hits=[];
+    for(let j=0;j<rows.length;j+=512) {
+      const count=Math.min(rows.length-j,512);
+      for(let k=0;k<count;k++) {
+        const {a,b,w}=rows[j+k];
+        data.set([a[0],a[1],b[0],b[1],w],k*5);
+      }
+      screen(count,x,y,(u-x)/s.length,(v-y)/s.length,s.length,s.w,limit);
+      for(let k=0;k<count;k++) {
+        const i=k*5,end=data[i+1];
+        if(!end) continue;
+        hits.push({start:data[i],end,gap:data[i+2],neighbor:rows[j+k]});
+      }
+    }
+    return hits;
+  };
+}
+
+return {signalKernel,parallelRuns};
+})();
+
+const module_signal_stack_js = (()=>{
+const {compareCopperLayers} = module_model_js;
+
+const signalLayers=layers=>layers.filter(l=>l.kind==='Copper'&&l.context!=='MISC').sort(compareCopperLayers);
+
+// Limit the route's warning to inputs used by its traces and via spans.
+// The full stack and the provenance of every value remain in Model inputs.
+function usedStackInputs(stack,sections) {
+  const used=stack.map(()=>({}));
+  function gap(i) {
+    if(i>=0&&i+1<stack.length) used[i].gap=used[i].dk=true;
+  }
+  for(const {i,to,w,method,refs,pairRefs} of sections) {
+    if(w) {
+      used[i].thickness=true;
+      for(const r of [refs,pairRefs].filter(Boolean)) {
+        if(r.status==='missing') {gap(i-1);gap(i);continue;}
+        const above=r.above??0,below=r.below??stack.length-1;
+        for(let j=above;j<below;j++) gap(j);
+        for(let j=above+1;j<below;j++) used[j].thickness=true;
+        if(r.status==='one-sided'&&method==='field') {
+          const face=r.above==null?above:below;
+          used[face].thickness=true;
+          if(stack[face].cover) used[face].cover=used[face].maskDk=true;
+        }
+      }
+      if(!refs) {gap(i-1);gap(i);}
+      if(stack[i].cover&&method==='field') used[i].cover=used[i].maskDk=true;
+    } else {
+      const first=Math.min(i,to),last=Math.max(i,to);
+      for(let j=first;j<last;j++) {
+        used[j].thickness=used[j+1].thickness=true;
+        gap(j);
+      }
+    }
+  }
+  return used;
+}
+
+// Each gap belongs to the foil above it. Preserve known dimensions when
+// estimating missing gaps. Never shift rows across a missing copper layer.
+function signalStack(layers,stackup) {
+  const copper=signalLayers(layers),rows=stackup?.rows||[];
+  const foils=rows.filter(r=>/^copper$/i.test(r.kind));
+  const aligned=foils.length===copper.length&&copper.every((l,i)=>!l.manualAssignment&&!foils[i].group&&
+    (l.format==='Gerber'||foils[i].name.toLowerCase()===l.name.toLowerCase()));
+  const dielectric=r=>/^(diel|core|prepreg|coverlay)/i.test(r.kind);
+  const legacy=aligned&&!rows.some(dielectric);
+  const count=copper.length;
+  const positive=v=>Number.isFinite(+v)&&+v>0?+v:0;
+  const stack=copper.map((l,i)=>{
+    const foil=aligned?foils[i]:null;
+    const between=foil&&i+1<count?rows.slice(rows.indexOf(foil)+1,rows.indexOf(foils[i+1])):[];
+    const plies=between.length&&between.every(dielectric);
+    const complete=plies&&between.every(r=>positive(r.thickness));
+    const below=legacy&&i+1<count?positive(foil.gapBelow):0;
+    const gap=complete?between.reduce((s,r)=>s+Number(r.thickness),0):below;
+    const dk=complete&&between.every(r=>positive(r.dk)>=1)?gap/between.reduce((s,r)=>s+r.thickness/r.dk,0):
+      plies&&between.length===1?positive(between[0].dk):legacy?positive(foil.dk):0;
+    const thickness=positive(foil?.thickness);
+    const outer=i===0||i===count-1;
+    const face=outer&&aligned?(i===0?rows.slice(0,rows.indexOf(foil)).reverse():rows.slice(rows.indexOf(foil)+1)):[];
+    const mask=face.find(r=>/^solder[ _-]?mask$/i.test(r.kind));
+    const cover=positive(mask?.thickness),maskDk=positive(mask?.dk);
+    const origin=between.length>1?'Combined':'Imported';
+    const source={thickness:thickness?'Imported':'Assumed',
+      gap:below?'Below foil':complete?origin:'Estimated',dk:dk>=1?origin:'Assumed'};
+    if(outer) {
+      source.cover=cover?'Imported':'Omitted';
+      source.maskDk=maskDk>=1?'Imported':'Assumed';
+    }
+    return {name:l.name,...(outer?{cover,maskDk:maskDk>=1?maskDk:3.5}:{}),thickness:thickness||.035,gap,dk:dk>=1?dk:4.2,
+      reference:count===1?-1:i===count-1?i-1:i+1,source,
+      imported:{cover:!!cover,maskDk:maskDk>=1,gap:!!gap,dk:dk>=1,thickness:!!thickness}};
+  });
+  const missing=stack.slice(0,-1).filter(l=>!l.gap);
+  const remaining=(positive(stackup?.thickness)||1.6)-stack.reduce((v,l)=>v+l.thickness+l.gap,0);
+  for(const l of missing) l.gap=remaining>0?remaining/missing.length:.1;
+  return stack;
+}
+
+// First-order, single-ended Z0 and ps/mm. The inner-layer model assumes
+// centred stripline between adjacent reference foils. Outer layers use a
+// quasi-static microstrip expression with an effective-width correction.
+function transmission(stack,i,w) {
+  const {thickness:t,reference}=stack[i];
+  if(reference<0) return {};
+  const inner=i>0&&i<stack.length-1;
+  const gap=stack[Math.min(i,reference)];
+  let er=gap.dk,z;
+  if(inner) {
+    const a=stack[i-1],b=stack[i],spacing=a.gap+b.gap+t;
+    er=(a.gap+b.gap)/(a.gap/a.dk+b.gap/b.dk);
+    z=60/Math.sqrt(er)*Math.log(1.9*spacing/(.8*w+t));
+  } else {
+    const h=gap.gap;
+    const u=(w+t/Math.PI*Math.log(1+4*Math.E*h/t))/h;
+    er=(er+1)/2+(er-1)/2*(1/Math.sqrt(1+12/u)+(u<1?.04*(1-u)**2:0));
+    z=u<=1?60/Math.sqrt(er)*Math.log(8/u+u/4):
+      120*Math.PI/(Math.sqrt(er)*(u+1.393+.667*Math.log(u+1.444)));
+  }
+  return {z:z>0?z:undefined,ps:Math.sqrt(er)/.299792458};
+}
+
+function viaDelay(stack,from,to) {
+  let length=0,delay=0;
+  for(let i=Math.min(from,to);i<Math.max(from,to);i++) {
+    const d=stack[i].gap+(stack[i].thickness+stack[i+1].thickness)/2;
+    length+=d;delay+=d*Math.sqrt(stack[i].dk)/.299792458;
+  }
+  return {length,delay};
+}
+
+// Restrict suggestions to an unambiguous polarity token or trailing +/-.
+function pairName(name) {
+  const match=/([_./-]|D|TX|RX|CLK)([PN])(?=\d*$)|([+-])$/i.exec(name);
+  if(!match) return;
+  const other={P:'N',N:'P',n:'p',p:'n','+':'-','-':'+'};
+  const i=match.index+(match[1]?.length||0);
+  return name.slice(0,i)+other[name[i]]+name.slice(i+1);
+}
+
+function channelKey(name) {
+  return name.replace(/([_./-]|D|TX|RX|CLK)[PN](?=\d*$)|[+-]$/i,'$1±').replace(/\d+(?=\]?(_?±)?$)/,'#');
+}
+
+// A manual choice replaces both ends of any previous override. Keep the old
+// map intact until the worker finishes, so Cancel leaves the inspector intact.
+function setPartner(previous,name,mate) {
+  const next=new Map(previous);
+  for(const n of [name,mate]) {
+    next.delete(next.get(n));
+    next.delete(n);
+  }
+  if(mate&&mate!==name) {
+    next.set(name,mate);
+    next.set(mate,name);
+  }
+  return next;
+}
+
+return {signalLayers,usedStackInputs,signalStack,transmission,viaDelay,pairName,channelKey,setPartner};
+})();
+
+const module_signal_field_js = (()=>{
+const {signalKernel} = module_signal_screen_js;
+const {transmission} = module_signal_stack_js;
+const {dielectric} = module_signal_reference_js;
+const {distance,lerp,nearest} = module_measure_js;
+
+// Distances in mm. Mirror bottom microstrip so the reference plane is
+// always below the trace. For stripline h1 and h2 may differ.
+function geometry(stack,i,w) {
+  const layer=stack[i],a=stack[i===0?0:i-1],b=i>0&&i<stack.length-1?layer:null;
+  return [w,layer.thickness,a.gap,a.dk,b?.gap||0,b?.dk||1,layer.cover||0,layer.maskDk||1];
+}
+
+// Collapse each side to an equivalent dielectric. With only one reference
+// mirror the cross-section as needed and retain the resin on the open side.
+function localStack(stack,i,{above,below}) {
+  const foil=stack[i];
+  if(above!=null&&below!=null) return [[dielectric(stack,i,above),
+    {...foil,...dielectric(stack,i,below),reference:2},{}],1];
+  const {gap,dk}=dielectric(stack,i,above??below);
+  const trace={...foil,gap,dk,reference:1};
+  if(i>0&&i<stack.length-1) {
+    const face=above==null?0:stack.length-1,outer=stack[face];
+    const resin=dielectric(stack,i,face),depth=resin.gap+outer.thickness;
+    trace.cover=depth+(outer.cover||0);
+    trace.maskDk=trace.cover/(depth/resin.dk+(outer.cover?outer.cover/outer.maskDk:0));
+  }
+  return [[trace,{}],0];
+}
+
+// Wasm returns C / epsilon_0. The vacuum and dielectric solves use the
+// same mesh. In homogeneous stripline capacitance scales exactly with Dk.
+function mode(cap,[w,t,h1,e1,h2,e2,cover,mask],gap,odd) {
+  const vacuum=cap(w,t,h1,1,h2,1,cover,1,gap,odd);
+  const c=h2&&Math.abs(e1-e2)<1e-12?vacuum*e1:cap(w,t,h1,e1,h2,e2,cover,mask,gap,odd);
+  const er=c/vacuum,z=376.730313668/Math.sqrt(c*vacuum);
+  if(!(z>0&&Number.isFinite(z)&&er>=.999&&er<=Math.max(e1,e2,mask)*1.001)) return null;
+  return {z,er,ps:Math.sqrt(er)/.299792458,pfPerM:c*8.8541878128};
+}
+
+// Per-worker, geometry-keyed cache. Changing thickness, Dk, width or
+// spacing naturally invalidates only the affected cross-sections.
+function fieldSolver() {
+  const cache=new Map();
+  return function calculation() {
+    let cap;
+    try {cap=signalKernel().capacitance;} catch { /* Restricted WebAssembly host. */ }
+    const stats={solves:0,cached:0};
+    const reserved=new Set();
+    let modes=0;
+    function solve(stack,i,w,gap=0,refs) {
+      // Keep nominal values for timing and inspection when neither side qualifies.
+      if(refs&&refs.status!=='adjacent'&&refs.status!=='missing') [stack,i]=localStack(stack,i,refs);
+      if(stack.length<2) return {};
+      function fallback(reason) {
+        if(gap) {stats.pairReason=reason;return null;}
+        return {...transmission(stack,i,w),method:'formula',fallbackReason:reason};
+      }
+      if(!cap) return fallback('WebAssembly unavailable');
+      const dims=geometry(stack,i,w);
+      // Reflected striplines share the same field solution. Ignore arithmetic
+      // noise from summing plies in opposite directions.
+      const [width,t,h1,e1,h2,e2]=dims;
+      const mirror=h2&&(h1>h2||h1===h2&&e1>e2);
+      const shape=mirror?[width,t,h2,e2,h1,e1,0,1]:dims;
+      const key=[...shape,gap].map(n=>+n.toPrecision(12)).join('/');
+      if(!reserved.has(key)) {
+        if(modes+(gap?2:1)>96) return fallback('Cross-section limit reached');
+        reserved.add(key);modes+=gap?2:1;
+      }
+      if(cache.has(key)) {
+        const cached=cache.get(key);
+        if(cached) {stats.cached++;return cached;}
+        return fallback('Unsupported dimensions');
+      }
+      if(cache.size>=2048) cache.delete(cache.keys().next().value);
+      stats.solves+=gap?2:1;
+      const even=mode(cap,dims,gap,false);
+      const odd=gap&&mode(cap,dims,gap,true);
+      if(!even||gap&&!odd) {
+        cache.set(key,null);return fallback('Unsupported dimensions');
+      }
+      const model=gap?{gap,even,odd,differential:2*odd.z,coupling:(odd.pfPerM-even.pfPerM)/(odd.pfPerM+even.pfPerM)}:
+        {...even,method:'field'};
+      cache.set(key,model);
+      return model;
+    }
+    return {solve,stats};
+  };
+}
+
+// Use the same geometry for identifying candidates and solving their impedance.
+function matchingRuns(s,hits) {
+  const runs=hits.filter(h=>{
+    if(Math.abs(h.neighbor.w-s.w)>1e-6||h.gap<.001||h.gap>1) return false;
+    const {a,b}=h.neighbor;
+    const cross=(s.b[0]-s.a[0])*(b[1]-a[1])-(s.b[1]-s.a[1])*(b[0]-a[0]);
+    return Math.abs(cross)<.001*s.length*Math.hypot(b[0]-a[0],b[1]-a[1]);
+  }).sort((a,b)=>a.start-b.start);
+  return runs.filter((r,i)=>!(i&&r.start<runs[i-1].end-1e-6)&&
+    !(runs[i+1]&&r.end>runs[i+1].start+1e-6));
+}
+
+// Split a straight section only over the actual extent of a symmetric
+// parallel pair. Leave tapers, crossings and unmatched parts unpaired.
+function pairedSections(s,hits,stack,solve,split) {
+  const runs=matchingRuns(s,hits);
+  if(!runs.length) return [s];
+  const parts=[];
+  let cursor=0;
+  function append(end,pair,mate,pairRefs) {
+    if(end-cursor<1e-8) return;
+    const length=end-cursor;
+    const a=lerp(s.a,s.b,cursor/s.length),b=lerp(s.a,s.b,end/s.length);
+    const mateRun=mate&&{a:nearest(a,mate.a,mate.b),b:nearest(b,mate.a,mate.b),w:mate.w};
+    parts.push({...s,a,b,length,delay:s.delay*length/s.length,pair,mateRun,pairRefs});
+    cursor=end;
+  }
+  for(const r of runs) {
+    // Check a single corridor spanning both conductors. A void underneath
+    // the mate can change the pair impedance without changing this trace's Z0.
+    if(r.start-cursor>.0005) append(r.start);
+    const start=cursor,end=s.length-r.end<.0005?s.length:r.end;
+    const centre=d=>{
+      const p=lerp(s.a,s.b,d/s.length);
+      return lerp(p,nearest(p,r.neighbor.a,r.neighbor.b),.5);
+    };
+    const a=centre(start),b=centre(end),length=distance(a,b);
+    if(length<1e-8||end<=start) continue;
+    const pieces=split?split({i:s.i,w:2*s.w+r.gap,a,b}):[{b,refs:s.refs}];
+    for(const piece of pieces) {
+      const pair=solve(stack,s.i,s.w,Math.round(r.gap*1000)/1000,piece.refs);
+      const stop=piece.b===b?end:start+(end-start)*distance(a,piece.b)/length;
+      append(stop,pair,pair&&r.neighbor,piece.refs);
+    }
+  }
+  append(s.length);
+  return parts;
+}
+
+return {fieldSolver,matchingRuns,pairedSections};
+})();
+
+const module_signal_pairs_js = (()=>{
+const {pairName} = module_signal_stack_js;
+const {matchingRuns} = module_signal_field_js;
+const {parallelRuns,signalKernel} = module_signal_screen_js;
+
+const opposites=new Map([['P','N'],['N','P'],['POS','NEG'],['NEG','POS'],
+  ['PLUS','MINUS'],['MINUS','PLUS'],['POSITIVE','NEGATIVE'],['NEGATIVE','POSITIVE']]);
+
+// Try one polarity substitution at a time, preserving lane numbers and
+// suffixes. Do not treat arbitrary punctuation in component pin IDs as polarity.
+function* alternatives(name) {
+  for(const m of name.matchAll(/POSITIVE|NEGATIVE|PLUS|MINUS|POS|NEG|[PN]/g)) {
+    const end=m.index+m[0].length;
+    if(!/^\d*(?:[_.\/-]|$)/.test(name.slice(end))) continue;
+    yield name.slice(0,m.index)+opposites.get(m[0])+name.slice(end);
+  }
+}
+
+function length(s) {return Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1]);}
+function total(net) {return net.segments.reduce((n,s)=>n+length(s),0);}
+
+// A short coincidence near the pins is weak evidence. Require at least
+// 1 mm and a quarter of the longer trace before accepting a loose name match.
+function routedTogether(a,b) {
+  // Some hosts expose WebAssembly but disallow module compilation.
+  try {signalKernel();} catch {return false;}
+  const threshold=Math.max(1,.25*Math.max(total(a),total(b)));
+  b.scan??=parallelRuns(b.segments);
+  let matched=0;
+  for(const segment of a.segments) {
+    const s={...segment,length:length(segment)};
+    for(const run of matchingRuns(s,b.scan(s,1))) matched+=run.end-run.start;
+    if(matched>=threshold) return true;
+  }
+  return false;
+}
+
+function pairIndex(names,nets,declared=[]) {
+  const available=new Set(names),pairs=new Map();
+  // Accept one-sided declarations, but never pick a winner by file order.
+  function register(edges,source) {
+    const choices=new Map();
+    function add(a,b) {
+      if(!choices.has(a)) choices.set(a,b);
+      else if(choices.get(a)!==b) choices.set(a,null);
+    }
+    for(const [a,b] of edges) {
+      if(a===b||!available.has(a)||!available.has(b)||pairs.has(a)||pairs.has(b)) continue;
+      add(a,b);add(b,a);
+    }
+    for(const [a,b] of choices) if(b&&choices.get(b)===a&&a<b) {
+      const pair={a,b,source};
+      pairs.set(a,pair);pairs.set(b,pair);
+    }
+  }
+  register(declared,'declared');
+  const conventional=[];
+  for(const n of names) {
+    const mate=pairName(n);
+    if(mate&&n<mate) conventional.push([n,mate]);
+  }
+  register(conventional,'name');
+  const folded=new Map();
+  for(const n of names) {
+    const key=n.toUpperCase();
+    folded.set(key,folded.has(key)?null:n);
+  }
+  const candidates=[];
+  for(const [key,n] of folded) if(n&&!pairs.has(n)) {
+    for(const alt of alternatives(key)) {
+      const other=folded.get(alt);
+      if(other) candidates.push([n,other]);
+    }
+  }
+  register(candidates,'geometry');
+
+  return (name,manual)=>{
+    if(manual?.has(name)) return {mate:manual.get(name),source:'manual'};
+    const pair=pairs.get(name);
+    if(!pair) return;
+    const {a,b,source}=pair,mate=name===a?b:a;
+    if(manual?.has(mate)) return;
+    // Screen only requested candidates, once per board, never during import.
+    if(source==='geometry') {
+      pair.confirmed??=routedTogether(nets.get(a),nets.get(b));
+      if(!pair.confirmed) return;
+    }
+    return {mate,source};
+  };
+}
+
+return {pairIndex};
+})();
+
 const module_signal_path_js = (()=>{
 const {distance,nearest} = module_measure_js;
 const {drillReachesCopper} = module_board_details_js;
@@ -18638,7 +18968,7 @@ function pathGraph(net,copper,holes,picks=[]) {
 function measureSections(spans,stack,solve) {
   return spans.map(s=>{
     if(!s.w) return {...s,...viaDelay(stack,s.i,s.to)};
-    const model=solve(stack,s.i,s.w),length=distance(s.a,s.b);
+    const model=solve(stack,s.i,s.w,0,s.refs),length=distance(s.a,s.b);
     return {...s,...model,length,delay:Number.isFinite(model.ps)?length*model.ps:null};
   });
 }
@@ -18662,6 +18992,7 @@ return {position,endpointId,pathGraph,measureSections,dimensions,pathTiming};
 })();
 
 const module_signals_js = (()=>{
+const {referenceLookup,referenceCandidate} = module_signal_reference_js;
 const {items} = module_inspection_js;
 const {contours,segments,distance} = module_measure_js;
 const {materialInverted} = module_materials_js;
@@ -18672,17 +19003,20 @@ const {position,endpointId,pathGraph,measureSections,dimensions,pathTiming} = mo
 const {parallelRuns} = module_signal_screen_js;
 
 // Worker-local index. No graph, spatial index or polygon conversion on import.
-function signalIndex({layers,netPairs},progress=()=>{}) {
+function signalIndex({layers,netPairs,profile},progress=()=>{}) {
   const copper=signalLayers(layers),nets=new Map(),holes=new Map();
+  const candidates=copper.map(()=>[]);
   function net(name) {
     if(!nets.has(name)) nets.set(name,{segments:[],pads:[]});
     return nets.get(name);
   }
   for(const [i,l] of copper.entries()) {
     progress('Indexing '+l.name);
-    if(materialInverted(l)) continue;
+    const inverse=materialInverted(l);
     for(const r of items(l)) {
-      if(r.clear) continue;
+      const candidate=referenceCandidate(r,inverse);
+      if(candidate) candidates[i].push(candidate);
+      if(inverse||r.clear) continue;
       const {f,info:{net:name}}=r;
       if(name&&f.type==='flash'&&r.info.component&&r.info.pin) net(name).pads.push({i,r});
       if(f.type!=='stroke'||f.ap||f.approximateWidth||!(f.w>0)||!name) continue;
@@ -18703,6 +19037,7 @@ function signalIndex({layers,netPairs},progress=()=>{}) {
   }
   const names=[...nets.keys()].filter(name=>nets.get(name).segments.length);
   const resolve=pairIndex(names,nets,netPairs);
+  const references=referenceLookup(copper,layers,profile,candidates);
   const graphs=new Map(),calculate=fieldSolver();
   function graph(name,pair) {
     const picks=pair?.filter(e=>typeof e!=='string');
@@ -18738,22 +19073,23 @@ function signalIndex({layers,netPairs},progress=()=>{}) {
     // sections reach the solver budget. Orient path edges from start to end.
     const spans=selected.spans.slice();
     for(const s of chosen.path||[]) spans[s.edge]=s;
-    const measured=measureSections(spans,stack,solve);
-    const path=chosen.path?.map(s=>measured[s.edge]);
+    const split=references(stack);
+    const measured=spans.map(s=>measureSections(split(s,name,mate),stack,solve));
+    const path=chosen.path?.flatMap(s=>measured[s.edge]);
     const timing=path?pathTiming(path):{delay:null};
     const out={ends:selected.ends,ids,assumed:selected.assumed,stats,mate:mate??null,pairSource:source,group:[],
-      net:dimensions(measured),pathError:chosen.error,pathCount:0,...timing};
+      net:dimensions(measured.flat()),pathError:chosen.error,pathCount:0,...timing};
     // Only paired impedance needs a neighbourhood search. Index the inferred
     // mate on demand, and leave unrelated nets out of the WebAssembly batches.
     function inspect(s) {
       if(!partner?.segments.length||!s.w||s.method!=='field') return [s];
       partner.scan??=parallelRuns(partner.segments);
-      return pairedSections(s,partner.scan(s,1),stack,solve);
+      return pairedSections(s,partner.scan(s,1),stack,solve,p=>split(p,name,mate));
     }
     // Keep the selected path first, including any pair splits, so the
     // board overlay can dim the remaining branches.
-    const parts=measured.map(inspect),sections=[];
-    for(const s of path||[]) {
+    const parts=measured.map(row=>row.flatMap(inspect)),sections=[];
+    for(const s of chosen.path||[]) {
       for(const piece of parts[s.edge]) sections.push(piece);
       parts[s.edge]=null;
     }
@@ -18768,10 +19104,11 @@ function signalIndex({layers,netPairs},progress=()=>{}) {
     for(const n of group) {
       const r=n===name?chosen:graph(n,pair(n))?.route(pair(n)?.map(endpointId))??{error:'No path'};
       if(r.error) {out.group.push({name:n,error:r.error});continue;}
-      const channel=n===name?path:measureSections(r.path,stack,solve);
+      const other=resolve(n,partners)?.mate;
+      const channel=n===name?path:measureSections(r.path.flatMap(s=>split(s,n,other)),stack,solve);
       const {length,delay,vias}=n===name?timing:pathTiming(channel);
       const item={name:n,length,delay,vias,fallback:channel.some(s=>s.method==='formula')};
-      const other=resolve(n,partners)?.mate;
+      item.nominal=channel.some(s=>s.refs?.status==='missing');
       if(other&&group.includes(other)) item.mate=other;
       if(delay!=null) {
         points+=channel.length+1;

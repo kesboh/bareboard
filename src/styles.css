@@ -340,4 +340,4 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 .signal-delta>span{position:absolute;height:100%}
 .signal-delta:after{content:'';position:absolute;left:50%;width:1px;top:-2px;bottom:-2px;background:var(--ink)}
 .signal-readout .signal-extra{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 6px;padding-top:7px;margin-top:6px;border-top:1px solid var(--accent-border);color:var(--text-control);font-size:11px;line-height:1.45;font-weight:400}
-.signal-panel .signal-extra b{text-align:right;color:var(--ink);font:11px/1.45 var(--mono)}
+.signal-panel .signal-extra b{white-space:normal;overflow-wrap:anywhere;max-width:150px;text-align:right;color:var(--ink);font:11px/1.45 var(--mono)}

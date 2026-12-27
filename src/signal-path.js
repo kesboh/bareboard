@@ -109,7 +109,7 @@ export function pathGraph(net,copper,holes,picks=[]) {
 export function measureSections(spans,stack,solve) {
   return spans.map(s=>{
     if(!s.w) return {...s,...viaDelay(stack,s.i,s.to)};
-    const model=solve(stack,s.i,s.w),length=distance(s.a,s.b);
+    const model=solve(stack,s.i,s.w,0,s.refs),length=distance(s.a,s.b);
     return {...s,...model,length,delay:Number.isFinite(model.ps)?length*model.ps:null};
   });
 }
