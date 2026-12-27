@@ -3,6 +3,7 @@ import {element,note,row} from './controls.js';
 import {stroke,flash,circle,boardBounds,emptyBounds,union} from './model.js';
 import {distance,nearest} from './measure.js';
 import {SpatialIndex} from './spatial.js';
+import {netDim} from './inspection.js';
 
 const ink=s=>s.w?stroke([s.a,s.b],s.w,{minPixels:4}):flash(...s.a,circle(.4));
 const mm=v=>v.toFixed(3)+' mm';
@@ -162,7 +163,7 @@ export function routeView({target,settings,out,viewer,highlight,focus,redraw,mod
     const groups=Array.from(branches,([c,fs])=>[c,fs,i>=0 ? .3 : partial&&!picking ? .58 : 1]);
     for(const [c,fs] of colours) groups.push([c,fs,i>=0 ? .48 : 1]);
     if(i>=0) groups.push(['#fff',marks(i)]);
-    highlight(groups,.68,null,null,picking?markers:annotate);
+    highlight(groups,netDim,null,null,picking?markers:annotate);
   }
   const picker=routePicker(out,viewer,settings,map);
   const readout=element('div','signal-readout');

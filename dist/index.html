@@ -27,7 +27,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-jhT7MV2omtHhQXFIRpJbHiblHtOEvCq3xsanahVhjNM=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-HDUDBnKq9C35p5e8G7mubuwH+bO7GehnwgU3+PxAN94=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Bareboard — PCB Manufacturing Viewer</title>
 <meta name="description" content="Inspect Gerber, Excellon, ODB++ and IPC-2581 boards locally.">
 <style>
@@ -5568,6 +5568,9 @@ const module_inspection_js = (()=>{
 const {featureBounds,localPoint,transformedBounds,emptyBounds,union} = module_model_js;
 const {holeDimensions,holeType,placedFlash} = module_board_details_js;
 
+// Keep single-net highlights at the same brightness across inspection modes.
+const netDim=.45;
+
 function placedItem(f,layer,parents=[],inherited={},clear=false) {
   const info={...inherited};
   for(const k of ['net','component','pin','plating','tool']) if(f[k]) info[k]=f[k];
@@ -5723,7 +5726,7 @@ function drillCsv(holes) {
       r.info.net,r.info.component,r.info.pin].map(quote).join(','))].join('\r\n');
 }
 
-return {placedItem,items,worldPoint,boundsOf,artworkOf,placementKey,componentPicker,attachNets,electricalLayer,catalog,drillCsv};
+return {netDim,placedItem,items,worldPoint,boundsOf,artworkOf,placementKey,componentPicker,attachNets,electricalLayer,catalog,drillCsv};
 })();
 
 const module_measure_js = (()=>{
@@ -5994,6 +5997,7 @@ const {element,note,row} = module_controls_js;
 const {stroke,flash,circle,boardBounds,emptyBounds,union} = module_model_js;
 const {distance,nearest} = module_measure_js;
 const {SpatialIndex} = module_spatial_js;
+const {netDim} = module_inspection_js;
 
 const ink=s=>s.w?stroke([s.a,s.b],s.w,{minPixels:4}):flash(...s.a,circle(.4));
 const mm=v=>v.toFixed(3)+' mm';
@@ -6153,7 +6157,7 @@ function routeView({target,settings,out,viewer,highlight,focus,redraw,model,ends
     const groups=Array.from(branches,([c,fs])=>[c,fs,i>=0 ? .3 : partial&&!picking ? .58 : 1]);
     for(const [c,fs] of colours) groups.push([c,fs,i>=0 ? .48 : 1]);
     if(i>=0) groups.push(['#fff',marks(i)]);
-    highlight(groups,.68,null,null,picking?markers:annotate);
+    highlight(groups,netDim,null,null,picking?markers:annotate);
   }
   const picker=routePicker(out,viewer,settings,map);
   const readout=element('div','signal-readout');
@@ -6648,8 +6652,10 @@ function signalPanel({panel,name,state,settings,viewer,groupPreview,preview,run,
   function load() {
     if(last) return render(last);
     if(!settings.stack.length) return render({error:'Assign copper layers to inspect signals.'});
+    // Keep the net highlighted until its impedance colours are ready.
+    if(settings.page==='Impedance') preview(false);
+    panel.replaceChildren(button('Retry analysis',load));
     if(!settings.names) {
-      panel.replaceChildren(button('Retry analysis',load));
       run('signal',{query:{}},out=>{
         settings.names=out.names.sort(new Intl.Collator(undefined,{numeric:true}).compare);
         settings.available=new Set(settings.names);
@@ -6764,11 +6770,6 @@ function signalPanel({panel,name,state,settings,viewer,groupPreview,preview,run,
   }
   function analyse(fit=false,changes={}) {
     const {stack,group,paths}={...settings,...changes};
-    // Preserve the current view while recalculating a path or group.
-    if(!view) {
-      reset();
-      panel.replaceChildren(button('Retry analysis',load));
-    }
     run('signal',{query:{name,stack,group,paths:Object.fromEntries(paths)}},out=>{
       // A cancelled request must leave the current route and its controls in sync.
       Object.assign(settings,changes);
@@ -6836,7 +6837,7 @@ return {editStack,signalPanel};
 
 const module_selection_js = (()=>{
 const {element,note,row,button,result,list} = module_controls_js;
-const {artworkOf,boundsOf,componentPicker,placementKey} = module_inspection_js;
+const {artworkOf,boundsOf,componentPicker,placementKey,netDim} = module_inspection_js;
 const {featureBounds,emptyBounds,union} = module_model_js;
 const {svg} = module_icons_js;
 const {signalPanel,editStack} = module_signal_panel_js;
@@ -7112,9 +7113,9 @@ function selectionController({state,viewer,data,enter,refreshSelection,highlight
     refreshSelection();
   }
   function displayNet(groups,bounds,fit) {
-    if(!fit) return highlight(groups,.45,null);
+    if(!fit) return highlight(groups,netDim);
     focus(bounds,2);
-    highlight(groups.map(([color,features,alpha])=>[color,features,alpha]),.74);
+    highlight(groups.map(([color,features,alpha])=>[color,features,alpha]),netDim);
   }
   // Reuse the net picker's layer visibility and artwork. Only build new
   // highlights when a net enters the draft group.
@@ -16924,6 +16925,9 @@ const module_inspection_js = (()=>{
 const {featureBounds,localPoint,transformedBounds,emptyBounds,union} = module_model_js;
 const {holeDimensions,holeType,placedFlash} = module_board_details_js;
 
+// Keep single-net highlights at the same brightness across inspection modes.
+const netDim=.45;
+
 function placedItem(f,layer,parents=[],inherited={},clear=false) {
   const info={...inherited};
   for(const k of ['net','component','pin','plating','tool']) if(f[k]) info[k]=f[k];
@@ -17079,7 +17083,7 @@ function drillCsv(holes) {
       r.info.net,r.info.component,r.info.pin].map(quote).join(','))].join('\r\n');
 }
 
-return {placedItem,items,worldPoint,boundsOf,artworkOf,placementKey,componentPicker,attachNets,electricalLayer,catalog,drillCsv};
+return {netDim,placedItem,items,worldPoint,boundsOf,artworkOf,placementKey,componentPicker,attachNets,electricalLayer,catalog,drillCsv};
 })();
 
 const module_spatial_js = (()=>{

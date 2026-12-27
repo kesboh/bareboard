@@ -1,6 +1,9 @@
 import {featureBounds,localPoint,transformedBounds,emptyBounds,union} from './model.js';
 import {holeDimensions,holeType,placedFlash} from './board-details.js';
 
+// Keep single-net highlights at the same brightness across inspection modes.
+export const netDim=.45;
+
 export function placedItem(f,layer,parents=[],inherited={},clear=false) {
   const info={...inherited};
   for(const k of ['net','component','pin','plating','tool']) if(f[k]) info[k]=f[k];

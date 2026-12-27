@@ -177,8 +177,10 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
   function load() {
     if(last) return render(last);
     if(!settings.stack.length) return render({error:'Assign copper layers to inspect signals.'});
+    // Keep the net highlighted until its impedance colours are ready.
+    if(settings.page==='Impedance') preview(false);
+    panel.replaceChildren(button('Retry analysis',load));
     if(!settings.names) {
-      panel.replaceChildren(button('Retry analysis',load));
       run('signal',{query:{}},out=>{
         settings.names=out.names.sort(new Intl.Collator(undefined,{numeric:true}).compare);
         settings.available=new Set(settings.names);
@@ -293,11 +295,6 @@ export function signalPanel({panel,name,state,settings,viewer,groupPreview,previ
   }
   function analyse(fit=false,changes={}) {
     const {stack,group,paths}={...settings,...changes};
-    // Preserve the current view while recalculating a path or group.
-    if(!view) {
-      reset();
-      panel.replaceChildren(button('Retry analysis',load));
-    }
     run('signal',{query:{name,stack,group,paths:Object.fromEntries(paths)}},out=>{
       // A cancelled request must leave the current route and its controls in sync.
       Object.assign(settings,changes);

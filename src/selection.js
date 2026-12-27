@@ -1,5 +1,5 @@
 import {element,note,row,button,result,list} from './controls.js';
-import {artworkOf,boundsOf,componentPicker,placementKey} from './inspection.js';
+import {artworkOf,boundsOf,componentPicker,placementKey,netDim} from './inspection.js';
 import {featureBounds,emptyBounds,union} from './model.js';
 import {svg} from './icons.js';
 import {signalPanel,editStack} from './signal-panel.js';
@@ -275,9 +275,9 @@ export function selectionController({state,viewer,data,enter,refreshSelection,hi
     refreshSelection();
   }
   function displayNet(groups,bounds,fit) {
-    if(!fit) return highlight(groups,.45,null);
+    if(!fit) return highlight(groups,netDim);
     focus(bounds,2);
-    highlight(groups.map(([color,features,alpha])=>[color,features,alpha]),.74);
+    highlight(groups.map(([color,features,alpha])=>[color,features,alpha]),netDim);
   }
   // Reuse the net picker's layer visibility and artwork. Only build new
   // highlights when a net enters the draft group.
