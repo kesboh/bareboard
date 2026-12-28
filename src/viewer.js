@@ -1,3 +1,4 @@
+import {dimension,unitScale} from './units.js';
 import {boardBounds, featureBounds, overlaps, radians, TAU, transformedBounds} from './model.js';
 import {Artwork, makePath, setLine} from './artwork.js';
 import {placedFlash,drillReachesCopper,holeDimensions} from './board-details.js';
@@ -80,7 +81,7 @@ export class Viewer {
   grid(ctx,state) {
     if(!state.grid) return;
     const s=this.view.s;
-    const unit=state.units==='in'?25.4:1;
+    const unit=unitScale(state.units);
     const desired=24/s/unit, base=10**Math.floor(Math.log10(desired));
     const minor=([1,2,5,10].find(v=>v*base>=desired)||10)*base*unit;
     const [x0,y0]=this.world(0,this.height),[x1,y1]=this.world(this.width,0);
@@ -283,8 +284,7 @@ export class Viewer {
         ctx.strokeStyle=overlayInk;ctx.lineWidth=3.5;ctx.stroke();
         ctx.strokeStyle=overlayAccent;ctx.lineWidth=1.5;ctx.stroke();
         ctx.beginPath();ctx.arc(xx,yy,3.4,0,TAU);ctx.fill();
-        const val=Math.hypot(a[0]-b[0],a[1]-b[1])/(st.units==='in'?25.4:1);
-        const text=val.toFixed(st.units==='in'?4:3)+' '+st.units;
+        const text=dimension(Math.hypot(a[0]-b[0],a[1]-b[1]),st.units);
         ctx.font='12px Consolas,monospace';const w=ctx.measureText(text).width+18;
         const lx=(x+xx-w)/2, ly=(y+yy)/2-23;
         ctx.beginPath();ctx.roundRect(lx,ly,w,22,5);ctx.fillStyle=overlayInk;ctx.fill();ctx.stroke();
@@ -301,7 +301,7 @@ export class Viewer {
       ctx.fillStyle='#7af1d1';ctx.fillText(st.snap.type,x+16,y-7);
     }
     if(st.hideScale) return;
-    const pixelLimit=this.width<590?75:110, unit=st.units==='in'?25.4:1;
+    const pixelLimit=this.width<590?75:110, unit=unitScale(st.units);
     const value=pixelLimit/this.view.s/unit, exp=10**Math.floor(Math.log10(value));
     const n=([5,2,1].find(v=>v*exp<=value)||1)*exp, w=n*this.view.s*unit;
     const x=24,y=this.height-28;

@@ -1,5 +1,14 @@
 # Bareboard changelog
 
+## 1.1.1 · 28 December 2026
+
+- Added **mil** alongside mm and inches in the status bar. Switch units without losing measurements or revision alignment.
+- Added **Compare board** to review all layer pairs together, including hidden layers. Inspect individual differences, adjust pairings, and align revisions by drill patterns or manual quarter turns and offsets. The summary includes drill changes, component placements, pin net assignments and stackup changes where available.
+- Read numbered Allegro drill tool comments with dimensions, plating and quantities. Recognise Allegro autosilk films and infer complete numbered Gerber stacks for review.
+- Added **Board → Review import** with layer assignments, missing artwork, drill alignment and per-file Excellon coordinate overrides.
+- Replaced threshold checks with **Tools → Manufacturing measurements**. Inspect board and layer minima for trace widths, copper gaps, edge distances, holes, slots, spacing, pad rings and mask webs. Select a measurement to locate it on the board.
+- Accelerated gap measurements on hatched copper planes and large artwork layers. Larger jobs process layers in parallel and use embedded WebAssembly for stroke expansion, polygon clipping and distance searches, with a JavaScript fallback. Repeated apertures reuse their contours. Gap searches skip entire groups of edges that cannot improve the minimum.
+
 ## 1.1 · 27 December 2026
 
 Press **N** and select a named net, or search **Tools → Nets**. The net inspector now includes **Impedance**, **Skew** and **Power** alongside **Overview**. All three run locally in the browser and desktop apps.

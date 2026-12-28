@@ -133,11 +133,11 @@ export function parseGerber(source,name,jobAttributes={}) {
   let filmFunction='';
   if(allegro) {
     const etch=/^G04\s+Layer:\s+ETCH\/([^*]+)\*/im.exec(header)?.[1].trim();
-    const surface=/^G04\s+Layer:\s+[^*\/]+\/(SOLDERMASK|PASTEMASK|SILKSCREEN)_(TOP|BOTTOM)\s*\*/im.exec(header);
+    const surface=/^G04\s+Layer:\s+[^*\/]+\/(SOLDERMASK|PASTEMASK|SILKSCREEN|AUTOSILK)_(TOP|BOTTOM)\s*\*/im.exec(header);
     if(etch) filmFunction='Copper,'+(/^(TOP|BOTTOM)$/i.test(etch)?etch:'Inner');
     else if(surface) {
       const [,,side]=surface;
-      const kind={SOLDERMASK:'Soldermask',PASTEMASK:'Paste',SILKSCREEN:'Legend'}[surface[1].toUpperCase()];
+      const kind={SOLDERMASK:'Soldermask',PASTEMASK:'Paste',SILKSCREEN:'Legend',AUTOSILK:'Legend'}[surface[1].toUpperCase()];
       filmFunction=kind+','+side;
     }
   }

@@ -4,7 +4,7 @@ The Linux release asset is a single Flatpak bundle. Bareboard comes from the Git
 
 ## Install a GitHub release
 
-Install Flatpak and your desktop's portal backend through your distribution. Download `Bareboard-x86_64.flatpak` and the matching `.sha256` file from [Bareboard 1.1](https://github.com/kesboh/bareboard/releases/tag/v1.1). Run these commands in the download directory.
+Install Flatpak and your desktop's portal backend through your distribution. Download `Bareboard-x86_64.flatpak` and the matching `.sha256` file from [the latest Bareboard release](https://github.com/kesboh/bareboard/releases/latest). Run these commands in the download directory.
 
 ```sh
 sha256sum -c Bareboard-x86_64.flatpak.sha256

@@ -1,4 +1,6 @@
+import {coordinate,dimension} from './units.js';
 import {pickFolder} from './controls.js';
+import {importReview} from './import-review.js';
 import {demo} from './demo.js';
 import {svg} from './icons.js';
 import {Viewer} from './viewer.js';
@@ -64,9 +66,9 @@ document.addEventListener('pointerdown',e=>{
 });
 const count=l=>l.features.length;
 const n=(v,precision=0)=>Number.isFinite(v)?v.toFixed(precision):'—';
-const length=(v,precision=3)=>n(v/(state.units==='in'?25.4:1),state.units==='in'?precision+1:precision)+' '+state.units;
+const length=(v,precision=3)=>dimension(v,state.units,precision);
 const dimensionPair=(w,h)=>length(w).split(' ')[0]+' × '+length(h);
-const position=(p,d=3)=>p.map(v=>n(v/(state.units==='in'?25.4:1),state.units==='in'?4:d));
+const position=(p,d=3)=>p.map(v=>coordinate(v,state.units,d));
 const plural=(number,singular,more=singular+'s')=>countFormat.format(number)+' '+(number===1?singular:more);
 const layerRoles=new Map([['Copper','Copper'],['Solder mask','Solder mask'],['Paste','Paste'],['Silkscreen','Silkscreen'],
   ['Drill','Drill & Route'],['Outline','Outline'],['Components','Components'],['Netlist','Netlist'],['Other','Other']]);
@@ -104,9 +106,14 @@ function interpretLayer(original,override,index,inner) {
 }
 function setStatus(text) { $('status').textContent=text; }
 
-function installBoard(board,importWorker=null) {
+function installBoard(board,importWorker=null,files=null,retained=null) {
+  state.files=files;
   state.board=board;
   state.assignments=new WeakMap();
+  if(retained) for(const step of board.boards) for(const layer of step.layers) {
+    const assignment=retained.get(layer.entryIndex);
+    if(assignment) state.assignments.set(layer,assignment);
+  }
   state.viewSide='Top'; state.solo=false; state.tab='board';state.selectionMode='feature';
   viewer.view.flip=false;
   $('project-name').textContent=board.name;
@@ -360,8 +367,9 @@ function renderInspector() {
   $('opacity').disabled=!l;
   $('opacity-value').textContent=$('opacity').value+'%';
   const warnings=state.board.warnings?.length||0;
-  $('warnings-button').hidden=!warnings;
-  $('warning-count').textContent=plural(warnings,'import warning');
+  $('warnings-button').hidden=!!state.board.demo;
+  $('warnings-button').classList.toggle('has-warnings',!!warnings);
+  $('warning-count').textContent='Review import'+(warnings?' · '+plural(warnings,'warning'):'');
   if(state.tab!=='selection') return;
   tools.selection.render();
   if(state.selectionMode!=='feature') return;
@@ -461,7 +469,7 @@ function setUnits(units) {
   if(state.units===units) return;
   state.units=units;
   tools.updateUnits();
-  press('metric',units==='mm');press('imperial',units==='in');
+  press('metric',units==='mm');press('imperial',units==='in');press('mil',units==='mil');
   renderInspector();refreshStatus();viewer.schedule();
 }
 function changeSide(side) {
@@ -657,7 +665,7 @@ function help() {
   const keyboard=shortcuts.map(([t,k])=>{const row=node('div','shortcut-row');row.append(node('span',null,t),node('kbd',null,k));return row;});
   const folder=node('button','button secondary','Open ODB++ folder');folder.type='button';folder.dataset.action='folder';
   const demoButton=node('button','button secondary','Reload demo board');demoButton.type='button';demoButton.dataset.action='demo';demoButton.style.marginLeft='8px';
-  openDialog('Bareboard 1.1 · Viewer help','help',[
+  openDialog('Bareboard 1.1.1 · Viewer help','help',[
     node('h3',null,'Files you can open'),
     node('p',null,'Open loose Gerber and Excellon layers together, a ZIP of fabrication files, an ODB++ ZIP/TGZ/TAR or folder, IPC-2581 XML, or an IPC-D-356 netlist.'),
     node('p',null,'Import warnings flag geometry that may be missing or approximate. Use the board view for inspection and measurements.'),
@@ -666,7 +674,7 @@ function help() {
     node('h3',null,'Selection'),node('p',null,'Use the arrow beside the selection button to choose Feature, Net or Component. Click a footprint or connection to inspect it. In Selection, follow a net or component name to switch modes, or use the target button to zoom to a pin.'),
     node('p',null,'Press N and click a named net, or search Tools → Nets. In Selection, choose Overview for connections, Impedance for trace colours and path measurements, Skew to compare channels or Power to model DC sources and loads.'),
     folder,demoButton,node('h3',null,'Keyboard shortcuts'),...keyboard,
-    node('h3',null,'Inspection tools'),node('p',null,'Open Tools to find components and nets, inspect drills, check manufacturing limits, cut a cross-section or compare two board revisions. Press M to measure. Hold Alt for a free point. Escape cancels the current pick or clears a highlight. Export saves a PNG locally.')
+    node('h3',null,'Inspection tools'),node('p',null,'Open Tools to find components and nets, inspect drills, measure manufacturing dimensions, cut a cross-section or compare two board revisions. Press M to measure. Hold Alt for a free point. Escape cancels the current pick or clears a highlight. Export saves a PNG locally.')
   ]);
 }
 function finishImport() {
@@ -674,8 +682,12 @@ function finishImport() {
   if(workerURL) URL.revokeObjectURL(workerURL);
   workerURL=null;importing=false;document.body.removeAttribute('aria-busy');
 }
-function importFiles(files) {
+function importFiles(files,drillOverrides) {
   if(!files.length) return;
+  const retained=new Map();
+  if(drillOverrides) for(const step of state.board.boards) for(const layer of step.layers) {
+    if(layer.entryIndex!==undefined&&state.assignments.has(layer)) retained.set(layer.entryIndex,state.assignments.get(layer));
+  }
   finishImport();
   importing=true;document.body.setAttribute('aria-busy','true');
   setStatus('Reading files…');
@@ -692,14 +704,15 @@ function importFiles(files) {
       }
       finishImport();
       if(data.error) {setStatus('Import could not open these files');showToast('Could not open board',data.error,'warning',0);return;}
-      installBoard(data.board,imported);
+      if(drillOverrides&&data.board.boards.some(b=>b.name===state.step.name)) data.board.initial=state.step.name;
+      installBoard(data.board,imported,files,retained);
       const warnings=data.board.warnings?.length;
       showToast('Board opened',data.board.name+' · '+plural(state.layers.length,'layer')+(warnings?' · '+plural(warnings,'warning'):''));
     };
     worker.onerror=()=>{
       finishImport();setStatus('Import could not start');showToast('Could not start the import worker','Reopen Bareboard in a current desktop build or in Chromium, Firefox or Safari.','warning',0);
     };
-    worker.postMessage({files});
+    worker.postMessage({files,drillOverrides});
   } catch(error) {
     finishImport();setStatus('Import could not start');showToast('Could not open board',error.message,'warning',0);
   }
@@ -752,7 +765,7 @@ const run={
   fit:()=>{wheel.reset();viewer.fit();refreshStatus();},
   grid:()=>{state.grid=!state.grid;refreshTool();viewer.schedule();},
   'zoom-in':()=>{viewer.zoom(1.28);refreshStatus();},'zoom-out':()=>{viewer.zoom(1/1.28);refreshStatus();},
-  metric:()=>setUnits('mm'),imperial:()=>setUnits('in'),
+  metric:()=>setUnits('mm'),imperial:()=>setUnits('in'),mil:()=>setUnits('mil'),
   solo:b=>{
     const layer=state.layers[Number(b.dataset.layer)];
     state.solo=!state.solo||state.active!==layer;
@@ -761,10 +774,8 @@ const run={
     if(!state.solo&&state.selection?.layer===layer&&!layer.visible) state.selection=null;
     refresh();
   },
-  warnings:()=>{
-    const list=node('ul');list.append(...state.board.warnings.map(w=>node('li',null,w)));
-    openDialog('Import diagnostics','warning',[node('p',null,'Review these messages before relying on the rendered geometry.'),list]);
-  },
+  warnings:()=>importReview({state,profile:viewer.profile,classification,hasAssignmentIssue,editLayerAssignment,openDialog,
+    reload:overrides=>{$('dialog').close();importFiles(state.files,overrides);}}),
   inspector:()=>{
     if(matchMedia('(max-width:850px)').matches) workspace.classList.toggle('inspector-overlay');
     else workspace.classList.toggle('inspector-hidden');

@@ -1,3 +1,5 @@
+import {dimension,coordinate} from './units.js';
+import {measurementPool,measurementLayers} from './measurement-pool.js';
 import {element,note,row,button,choice,field,number,toggle,result,list} from './controls.js';
 import {catalog,artworkOf,drillCsv,attachNets,electricalLayer} from './inspection.js';
 import {snapPoint,constrain,distance} from './measure.js';
@@ -7,10 +9,9 @@ import {svg} from './icons.js';
 import {revisionPanel,sectionView} from './review.js';
 
 const entries=[['parts','Components','chip'],['nets','Nets','nets'],['drills','Drill table','holes'],
-  ['checks','Manufacturing checks','check'],['section','Cross-section','section'],['revision','Compare revisions','revisions'],
+  ['manufacturing','Manufacturing measurements','ruler'],['section','Cross-section','section'],['revision','Compare revisions','revisions'],
   ['measure','Measurements','ruler'],['export','Export image','download']];
 const accent='#73efcf',palette=['#6ce0cc','#ffbe75','#92b7ff','#ed93de','#f8df76','#a7e883','#ff967d'];
-const size=v=>Number(v.toFixed(4))+' mm';
 const link=(text,click)=>button(text,click,'link-button');
 
 export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelection,changeSide,openDialog,showToast}) {
@@ -19,8 +20,9 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   let current='',index,netIndex,worker,tracer,overlay,first,mode='Auto',sectionStart,cutting=false;
   let signalWorker,busyPanel;
   const queuedPicks=[];
-  let findings=null,revision={},dispose,sectionResult;
-  const format=v=>state.units==='in'?(v/25.4).toFixed(4)+' in':size(v);
+  let measurements=null,revision={},dispose,sectionResult;
+  const size=v=>dimension(v,state.units,4,true);
+  let redrawUnits;
   const isGerber=()=>(state.step.format||state.board.format)==='Gerber';
   function prepareNets() {
     if(!isGerber()) attachNets(state.board.boards);
@@ -107,7 +109,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     const metadata=layers.map(({features,layerProfile,featureIds,...rest})=>rest);
     worker.postMessage({...request,layers:metadata,profile,copperCount,port},[port]);
   }
-  function run(task,params,done,source='analysis-source') {
+  function run(task,params,done,source='analysis-source',preview) {
     cancel();
     const tracing=task==='connectivity',signal=task==='signal'||task==='power',reuse=tracing?tracer:signal&&signalWorker;
     (state.tab==='selection'?document.getElementById('selection-pane'):content).prepend(status);
@@ -118,14 +120,14 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     status.replaceChildren(label,link('Cancel',cancel));
     const fail=message=>{cancel();showToast('Could not finish',message,'warning',0);};
     try {
-      worker=reuse||makeWorker(source);
+      worker=reuse||(task==='manufacturing'?measurementPool(()=>makeWorker(source)):makeWorker(source));
       if(tracing) tracer=worker;
       if(signal) signalWorker=worker;
       const pending=worker;
       worker.onmessage=({data})=>{
         if(pending!==worker) return;
         if(tracing) viewer.queue.releaseTrace();
-        if(data.progress) {label.textContent=data.progress;return;}
+        if(data.progress) {label.textContent=data.progress;if(data.partial) preview?.(data.partial);return;}
         if(data.error) return fail(data.error);
         if(tracing||signal) {
           pending.onmessage=pending.onerror=null;
@@ -157,7 +159,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     leave();
     body.replaceChildren();redrawMeasures=null;
     tracer?.terminate();tracer=null;
-    selection.reset();index=netIndex=findings=sectionResult=null;
+    selection.reset();index=netIndex=measurements=sectionResult=null;
     revision.output?.bitmaps?.forEach(b=>b.close());revision={};
     if(!keepDimensions) state.dimensions=[];
     current='';state.tool='select';
@@ -165,7 +167,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
   function leave(keepSignals=false) {
     queuedPicks.length=0;
     if(!keepSignals) {signalWorker?.terminate();signalWorker=null;}
-    cancel();dispose?.();dispose=null;clearOverlay();
+    cancel();dispose?.();dispose=redrawUnits=null;clearOverlay();
     if(first) state.selection=null;
     state.snap=null;state.measure=[];first=sectionStart=null;cutting=false;
     if(state.tool==='measure') state.tool='select';
@@ -189,9 +191,12 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     if(id==='measure') measurePanel();
     if(id==='parts'||id==='nets') selection.browser(body,id);
     if(id==='drills') drillPanel();
-    if(id==='checks') checkPanel();
+    if(id==='manufacturing') manufacturingPanel();
     if(id==='section') sectionPanel(initial);
-    if(id==='revision') dispose=revisionPanel({body,state,viewer,run,revision,highlight,clearOverlay,focus,showToast});
+    if(id==='revision') {
+      const panel=revisionPanel({body,state,viewer,run,revision,highlight,clearOverlay,focus,showToast});
+      dispose=panel.dispose;redrawUnits=panel.updateUnits;
+    }
   }
   function menu() {
     const el=element('div','tool-links');
@@ -207,17 +212,18 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     const {groups,holes}=data();
     const controls=element('div','tool-detail'),rows=element('div','tool-list');
     let filter='',colored=false,isolate=false,selected,position=-1;
-    const colors=new Map([...new Set(holes.map(h=>size(h.diameter)))].sort((a,b)=>parseFloat(a)-parseFloat(b)).map((d,i)=>[d,palette[i%palette.length]]));
+    const colors=new Map([...new Set(holes.map(h=>h.diameter))].sort((a,b)=>a-b).map((d,i)=>[d,palette[i%palette.length]]));
     const filtered=()=>groups.filter(([r])=>!filter||(r.info.plating||'Unknown')===filter);
     function paint() {
       const all=selected?[selected]:filtered();
       const active=selected?.[position];
-      highlight(all.map(g=>[colored?colors.get(size(g[0].diameter)):accent,g.map(artworkOf)]),isolate?1:.65,active?.bounds);
+      highlight(all.map(g=>[colored?colors.get(g[0].diameter):accent,g.map(artworkOf)]),isolate?1:.65,active?.bounds);
     }
     function select(g) {
-      selected=g;position=-1;
+      if(selected!==g) position=-1;
+      selected=g;
       const h=g[0];
-      const counter=element('span',null,g.length+' hits');
+      const counter=element('span',null,position<0?g.length+' hits':(position+1)+' / '+g.length);
       function move(n) {
         position=position<0?(n>0?0:g.length-1):(position+n+g.length)%g.length;
         counter.textContent=(position+1)+' / '+g.length;focus(g[position].bounds,4);paint();
@@ -227,15 +233,17 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
         row(button('Prev',()=>move(-1)),counter,button('Next',()=>move(1))),link('All sizes',()=>{selected=null;controls.replaceChildren();paint();viewer.fit();refreshStatus();}));
       paint();
     }
-    function render() {
-      selected=null;controls.replaceChildren();
+    function render(retain=false) {
+      if(!retain) {selected=null;controls.replaceChildren();}
       list(rows,filtered(),g=>result(size(g[0].diameter)+' · '+g.length+'×',
-        [g[0].type,g[0].info.plating,g[0].span].filter(Boolean).join(' · '),()=>select(g),colored?colors.get(size(g[0].diameter)):null),'No sized holes in this selection.');
-      if(holes.length) paint();
+        [g[0].type,g[0].info.plating,g[0].span].filter(Boolean).join(' · '),()=>select(g),colored?colors.get(g[0].diameter):null),'No sized holes in this selection.');
+      if(selected) select(selected);
+      else if(holes.length) paint();
     }
     body.append(field('Plating',choice([['','All holes'],'Plated','Non-plated','Unknown'],'',value=>{filter=value;render();})),
       toggle('Colour by diameter',colored,v=>{colored=v;render();}),toggle('Isolate holes',isolate,v=>{isolate=v;paint();}),
       row(button('Export CSV',()=>saveBlob(new Blob([drillCsv(selected||filtered().flat())],{type:'text/csv'}),state.board.name+'-drills.csv')),link('Clear',clearOverlay)),controls,rows);
+    redrawUnits=()=>render(true);
     render();
   }
 
@@ -252,7 +260,7 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     body.append(field('Mode',choice(modes,mode,change)),hint,
       row(link('Clear dimensions',()=>{state.dimensions=[];change(mode);redrawMeasures();})),listEl);
     redrawMeasures=()=>list(listEl,state.dimensions,([a,b],i)=> {
-      const r=result((i+1)+' · '+format(distance(a,b)),'ΔX '+format(b[0]-a[0])+' · ΔY '+format(b[1]-a[1]),
+      const r=result((i+1)+' · '+size(distance(a,b)),'ΔX '+size(b[0]-a[0])+' · ΔY '+size(b[1]-a[1]),
         ()=>focus([Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]));
       const remove=link('×',()=>{state.dimensions.splice(i,1);redrawMeasures();viewer.schedule();});
       remove.setAttribute('aria-label','Remove dimension '+(i+1));
@@ -302,32 +310,81 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     refresh();return true;
   }
 
-  function checkPanel() {
-    const settings=[['trace','Trace width',.1],['drill','Hole diameter',.2],['ring','Annular ring',.1],
-      ['edge','Copper to edge',.25],['mask','Mask web',.1],['spacing','Hole spacing',.2]];
-    const controls=element('div','limit-grid'),rows=element('div','tool-list');
-    const inputs=settings.map(([key,name,value])=>{
-      const input=number(findings?.limits[key]??value);controls.append(field(name,input));return [key,input];
-    });
-    function show() {
-      if(!findings) return;
-      const {total,notes,findings:results,counts}=findings;
-      const listEl=element('div','tool-list');
-      const filter=choice([['','All findings · '+total],...Object.entries(counts).map(([name,n])=>[name,name+' · '+n])]);
-      rows.replaceChildren(field('Results',filter),note((total>results.length?'First 1,000 per type. ':'')+notes.join(' ')),listEl);
-      filter.onchange=()=>list(listEl,results.filter(r=>!filter.value||filter.value===r.name),r=>result(r.name,[r.estimate?'Estimate':'',r.value!==undefined?size(r.value):'',r.layer].filter(Boolean).join(' · '),()=>{
-        if(r.bounds) {focus(r.bounds,4);highlight([],0,r.bounds);}
-        else clearOverlay();
-      }),'No findings for the checks performed.');
-      filter.onchange();
+  let redrawManufacturing;
+  function manufacturingPanel() {
+    const rows=element('div','tool-list');
+    const valueOf=r=>dimension(r.value,state.units,state.units==='in'?5:6,true);
+    const sortedBySize=results=>[...results].sort((a,b)=>a.name.localeCompare(b.name)||a.value-b.value);
+    let prior;
+    function restore() {
+      clearOverlay();
+      if(!prior) return;
+      state.layers.forEach((l,i)=>{l.visible=prior.visible[i];l.opacity=prior.opacity[i];});
+      state.active=prior.active;state.solo=prior.solo;prior=null;refresh();
     }
-    body.append(note('Minimum values in mm. Zero disables a limit. These are editable examples.'),
-      controls,button('Run checks',()=>{
-        if(inputs.some(([,e])=>!(e.valueAsNumber>=0))) return showToast('Invalid limit','Enter non-negative numbers in mm.','warning');
-        const limits=Object.fromEntries(inputs.map(([k,e])=>[k,e.valueAsNumber]));
-        clearOverlay();run('checks',{...sources(),limits,declared:state.step.stackup?.copperCount},out=>{findings={...out,limits};show();});
-      },'primary'),note('Screening only. Checks drawn traces, concentric pad rings and mask openings. Curves, margins and alignment are approximate. Review with your fabricator.'),rows);
-    show();
+    dispose=()=>{restore();redrawManufacturing=null;};
+    function locate(m) {
+      prior??={visible:state.layers.map(l=>l.visible),opacity:state.layers.map(l=>l.opacity),active:state.active,solo:state.solo};
+      state.solo=false;
+      state.active=state.layers[m.index];
+      state.layers.forEach((l,i)=>{
+        l.visible=i===m.index||i===m.related||l.kind==='Outline';
+        if(l.visible) l.opacity=1;
+      });
+      refresh();
+      focus(m.bounds,Math.max(.5,Math.abs(m.value)*3));
+      highlight([],0,m.bounds,null,v=>{
+        if(!m.pair) return;
+        const {ctx,dpr}=v,[a,b]=m.pair.map(p=>v.screen(...p));
+        ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);
+        ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);
+        ctx.strokeStyle='#171717';ctx.lineWidth=4;ctx.stroke();
+        ctx.strokeStyle=ctx.fillStyle=accent;ctx.lineWidth=2;ctx.stroke();
+        for(const p of [a,b]) {ctx.beginPath();ctx.arc(...p,3,0,Math.PI*2);ctx.fill();}
+        ctx.restore();
+      });
+    }
+    function show() {
+      const {results,notes}=measurements;
+      const names=[...new Set(results.map(r=>r.name))].sort();
+      const filter=choice([['','Board minima'],['all','All layer minima'],...names]);
+      const output=element('div','tool-list');
+      redrawManufacturing=()=>{
+        const selected=filter.value;
+        const sorted=sortedBySize(results);
+        const display=sorted.filter((r,i)=>selected==='all'||(selected?r.name===selected:r.name!==sorted[i-1]?.name));
+        list(output,display,r=>{
+          const layer=[r.layer,state.layers[r.related]?.name].filter(Boolean).join(' · ');
+          return result(r.name+' · '+valueOf(r),layer,()=>locate(r));
+        },'No measurable geometry for this selection.');
+      };
+      filter.onchange=()=>{restore();redrawManufacturing();};
+      rows.replaceChildren(field('Show',filter),row(note('Select a value to locate it.'),link('Restore layers',restore)),output,
+        ...notes.map(note),note('Gaps are between separate copper areas or mask openings on one layer. Curves are approximate.'),
+        note('Pad rings use round holes in circular or rectangular pads. Negative values show overhang. Hole to copper uses round holes outside the copper.'));
+      redrawManufacturing();
+    }
+    const partial=element('div','tool-list');
+    function preview(results) {
+      redrawManufacturing=()=>{
+        const minima=sortedBySize(results).filter((r,i,all)=>r.name!==all[i-1]?.name);
+        if(minima.length) partial.replaceChildren(note('Partial minima so far'),...minima.map(r=>row(element('span',null,r.name),element('strong',null,valueOf(r)))));
+      };
+      redrawManufacturing();
+    }
+    function start() {
+      partial.replaceChildren();
+      // Keep the original indices for locating results without cloning
+      // component, documentation and other unused artwork into the worker.
+      const layers=measurementLayers(state.layers);
+      run('manufacturing',{layers,profile:viewer.profile,declared:state.step.stackup?.copperCount},out=>{
+        measurements=out;show();
+      },'analysis-source',preview);
+    }
+    body.append(note('Minimum dimensions across all assigned layers, including hidden artwork.'),rows);
+    if(state.board.warnings?.length||state.layers.some(l=>l.assignmentUnassigned)) body.insertBefore(note('See Board → Review import for coverage and layer assignments.'),rows);
+    if(measurements) show();
+    else {rows.append(partial,button('Measure board',start,'primary'));start();}
   }
 
   function cut(a,b) {
@@ -356,7 +413,12 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
       const [x,y]=h.centre,d=Math.max(2,h.diameter*3);
       focus(h.bounds,8);cut([x-d,y],[x+d,y]);
     };
-    list(listEl,data().holes,h=>result(h.type+' · '+size(h.diameter),h.span+' · '+h.centre.map(n=>n.toFixed(2)).join(', '),()=>through(h)),'No drill records.');
+    redrawUnits=()=>{
+      const caption=body.querySelector('.section-result p');
+      if(caption&&sectionResult) caption.textContent=size(sectionResult.length)+' cut · '+sectionResult.holes.length+' holes';
+      list(listEl,data().holes,h=>result(h.type+' · '+size(h.diameter),h.span+' · '+h.centre.map(n=>coordinate(n,state.units)).join(', '),()=>through(h)),'No drill records.');
+    };
+    redrawUnits();
     body.append(listEl);
     if(initial) through(initial);
   }
@@ -426,5 +488,10 @@ export function inspectionTools({state,viewer,refresh,refreshStatus,refreshSelec
     get cutting(){return cutting;},
     get picking(){return !!first;},
     get active(){return current;},
-    updateUnits(){if(state.tab==='tools'&&current==='measure') redrawMeasures?.();}};
+    updateUnits(){
+      if(state.tab!=='tools') return;
+      redrawUnits?.();
+      if(current==='measure') redrawMeasures?.();
+      if(current==='manufacturing') redrawManufacturing?.();
+    }};
 }

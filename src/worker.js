@@ -3,7 +3,7 @@ import {summarizeBoard} from './board-details.js';
 import {renderHandler} from './render-handler.js';
 self.onmessage=async ({data})=>{
   try {
-    const board=await importBoard(data.files);
+    const board=await importBoard(data.files,data.drillOverrides);
     for(const step of board.boards) step.summary=summarizeBoard(step.layers);
     self.onmessage=renderHandler(board.boards);
     // EDA records are only needed for inspection on the UI side.

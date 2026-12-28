@@ -161,7 +161,10 @@ kbd{font:10px var(--mono);border:1px solid var(--border-strong);border-radius:3p
 .opacity output{font:11px var(--mono);color:var(--text-strong)}
 .opacity input{width:100%;margin:0;accent-color:var(--accent);display:block;cursor:pointer}
 .warnings-button{width:100%;justify-content:flex-start;min-height:32px;background:var(--surface);border-color:var(--border);color:#d1d6ce;font-size:11px}
-.warnings-button{margin-top:10px;color:var(--warning)}
+.warnings-button{margin-top:10px}
+.warnings-button.has-warnings{color:var(--warning)}
+#dialog-content .inspection-disclosure{overflow-wrap:anywhere}
+#dialog-content .tool-result{display:block}
 .warnings-button span:last-child{margin-left:auto}
 .feature-placeholder{font-size:12px;color:var(--text-secondary);line-height:1.6;margin:8px 1px}
 .inspection-note{margin:9px 0 12px;color:var(--text-secondary);font-size:10px;line-height:1.5}
@@ -199,7 +202,6 @@ kbd{font:10px var(--mono);border:1px solid var(--border-strong);border-radius:3p
 .tool-detail:empty,.tool-list:empty,.revision-output:empty{display:none}
 .tool-list{gap:4px}
 .tool-list .tool-list,.tool-detail .tool-list{max-height:225px;overflow-y:auto;scrollbar-width:thin;grid-auto-rows:max-content}
-.limit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .revision-output{border-top:1px solid var(--line);padding-top:10px}
 .added{color:#55e69a}.removed{color:#ff8484}
 .revision-label{font-size:12px;font-weight:650}
@@ -221,6 +223,7 @@ dialog:has(.cut-view){width:min(840px,96vw)}
 @media(max-width:620px){.top-actions .export-button{grid-area:2/3;justify-self:end;min-height:24px}.local-badge span:last-child{display:inline}.tabs{margin-inline:9px}}
 .statusbar{z-index:4;display:flex;align-items:center;justify-content:space-between;background:var(--chrome);border-top:1px solid var(--line);padding:0 13px;font-size:10px;color:var(--text-secondary)}
 .status-left,.status-right{display:flex;align-items:center;gap:9px;min-width:0}
+.status-right{flex-shrink:0}
 #status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ready-dot{background:var(--accent);width:6px;height:6px;flex:0 0 6px;border-radius:50%}
 .status-divider{display:inline-block;width:1px;height:13px;background:var(--line)}
@@ -275,6 +278,11 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
  .workspace.layers-overlay .layer-panel{display:flex}.viewport-head{top:10px;inset-inline:10px}.tool-rail{top:48px;left:9px}.tool-rail .icon{width:26px;height:26px}
  .viewport-bottom{inset-inline:9px;bottom:12px}.zoom-control{margin-left:102px}.minimap{width:98px}.minimap figcaption{height:19px}.tool-message{bottom:54px}
  .status-left .status-divider,.status-features{display:none}.statusbar{padding-inline:7px}.status-left,.status-right{gap:5px}
+}
+@media(max-width:400px){
+ .status-right .status-divider{display:none}
+ .unit-toggle button{padding-inline:3px}
+ .coordinates{font-size:9px}
 }
 @media(max-width:490px){.view-controls{gap:5px}.segmented button{padding-inline:8px}}
 @media(max-height:500px){.minimap{display:none}.panel-heading{height:40px;min-height:40px}.tool-rail{gap:1px}.tool-rail .icon{height:26px;width:26px}}
@@ -361,3 +369,13 @@ dialog::backdrop{background:#141614bb;backdrop-filter:blur(3px)}
 .power-groups:empty{display:none}
 .power-group{padding:6px 9px;border-left:2px solid var(--accent);border-radius:4px;background:var(--surface);font-size:11px;color:var(--text-secondary)}
 .power-group strong{color:var(--ink);font-size:12px}
+
+/* Board-wide revision review */
+.revision-pairs{min-width:0;font-size:11px}
+.revision-pairs summary{cursor:pointer;color:var(--accent-text);padding:5px 0}
+.revision-pairs[open]>:not(summary){margin-top:7px}
+.revision-totals{display:grid;grid-template-columns:1fr 1fr;gap:5px;font:11px/1.4 var(--mono)}
+.revision-totals .changed,.revision-output strong.changed{color:var(--accent-text)}
+.revision-output .unavailable{color:#f0bf75}
+.revision-output .revision-list{max-height:260px;overflow:auto;scrollbar-width:thin;grid-auto-rows:max-content}
+.revision-output>strong,.revision-controls>strong{overflow-wrap:anywhere}

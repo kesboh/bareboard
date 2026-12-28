@@ -23,7 +23,7 @@
   key('m');clickBoard([200,200],true);clickBoard([300,250],true);
   check('dimension',state.dimensions.length===1);
   key('h');check('pan tool',state.tool==='pan');
-  run.imperial();check('units',state.units==='in');run.metric();
+  run.imperial();check('units',state.units==='in');run.mil();check('mils',state.units==='mil');run.metric();
   run.bottom();await settle();check('flip',viewer.view.flip&&state.viewSide==='Bottom');
   run.top();run['layer-colors']();await settle();check('colors',!viewer.view.flip&&!state.realistic);
   run.realistic();
@@ -165,18 +165,17 @@
     while(!test()&&performance.now()-start<10000) await frame();
     return !!test();
   }
-  for(const id of ['parts','nets','drills','checks','section','revision']){
+  for(const id of ['parts','nets','drills','manufacturing','section','revision']){
     tools.open(id);await frame();
     check(id,!!document.querySelector('.tool-title')&&state.tab==='tools');
     if(id==='nets'){
       $('tools-pane').querySelector('.tool-result')?.click();
       check('net highlight',state.tab==='selection'&&!!state.decorate);
     }
-    if(id==='checks'){
-      button('Run checks').click();
-      const results=()=>[...$('tools-pane').querySelectorAll('option')].find(o=>o.textContent.startsWith('All findings'));
+    if(id==='manufacturing'){
+      const results=()=>[...$('tools-pane').querySelectorAll('option')].find(o=>o.textContent.startsWith('Board minima'));
       check('analysis worker',await until(results));
-      audit.findings=results()?.textContent;
+      audit.measurements=results()?.textContent;
     }
     if(id==='section'){
       button('Draw section line').click();
@@ -193,11 +192,14 @@
         };
         button('Open revision B').click();
       }finally{HTMLInputElement.prototype.click=click;}
-      if(await until(()=>button('Compare'))) button('Compare').click();
+      if(await until(()=>button('Compare board'))) button('Compare board').click();
+      check('board comparison',await until(()=>document.querySelector('.revision-totals')));
+      document.querySelector('.revision-output .tool-result')?.click();
       check('revision diff',await until(()=>document.querySelector('.revision-label')?.textContent==='Difference'));
       const method=document.querySelector('.revision-controls option[value=raster]').parentElement;
       method.value='raster';method.dispatchEvent(new Event('change'));
-      button('Compare').click();
+      document.querySelector('.revision-controls .revision-pairs').open=true;
+      button('Compare layer').click();
       check('raster diff',await until(()=>document.querySelector('.revision-label')?.textContent==='Difference'));
     }
   }

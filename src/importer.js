@@ -11,7 +11,7 @@ const clean=name=>name.replace(/\.(?:tar\.gz|zip|tgz|tar|xml)$/i,'');
 const rank=l=>l.kind==='Copper' ? (l.side==='Top'?10:l.side==='Bottom'?30:20) :
   ({'Solder mask':40,Silkscreen:50,Paste:60,Drill:70,Outline:80,Components:90,Netlist:91})[l.kind]??100;
 
-export async function importBoard(files) {
+export async function importBoard(files,drillOverrides=new Map()) {
   const entries=await unpack(files);
   const matrix=entries.find(e=>/(?:^|\/)matrix\/matrix$/i.test(e.name));
   const step=entries.find(e=>/(?:^|\/)steps\/[^/]+\/layers\/[^/]+\/features(?:\.z)?$/i.test(e.name));
@@ -25,7 +25,7 @@ export async function importBoard(files) {
   const xml=loose.find(e=>/<(?:[\w.-]+:)?IPC-2581(?:\s|>)/i.test(decode(e.data.subarray(0,4096))));
   if(xml) record(()=>parseIPC(decode(xml.data),clean(basename(xml.name))));
   const sourceName=files.length===1?clean(basename(files[0].name)):'';
-  record(()=>importArtwork(loose.filter(e=>e!==xml),sourceName,imports.length>0));
+  record(()=>importArtwork(loose.filter(e=>e!==xml),sourceName,imports.length>0,drillOverrides));
   if(!imports.length) throw Error(failures[0]||'No supported board geometry found. Choose a Gerber set, ODB++ archive, or IPC-2581 XML.');
   const [first]=imports;
   if(imports.length===1) return {...first,warnings:[...first.warnings,...failures]};
@@ -35,7 +35,29 @@ export async function importBoard(files) {
     warnings:[...imports.flatMap(b=>b.warnings),...failures]};
 }
 
-function importArtwork(entries,sourceName,hasPrimary) {
+// Bare L1.gbr names are ambiguous on their own. Infer a stack only for
+// a complete, unique sequence with no competing copper declarations.
+function inferStack(layers,declared) {
+  if(layers.some(l=>l.kind==='Copper')) return;
+  const numbered=layers.filter(l=>l.assignmentUnassigned&&!l.fileFunction&&/^L\d+\.gbr$/i.test(l.name));
+  numbered.sort((a,b)=>parseInt(a.name.slice(1))-parseInt(b.name.slice(1)));
+  if(numbered.length<2||declared&&declared!==numbered.length||numbered.some((l,i)=>parseInt(l.name.slice(1))!==i+1)) return;
+  function infer(l,kind,side) {
+    Object.assign(l,{kind,side,assignmentUnassigned:false,assignmentSource:'Filename sequence'});
+    l.assignmentIssues.push('Inferred from filenames. Verify the layer order and board side.');
+  }
+  numbered.forEach((l,i)=>{
+    infer(l,'Copper',i===0?'Top':i===numbered.length-1?'Bottom':'Inner');
+    l.copperNumber=i+1;
+  });
+  for(const l of layers) {
+    const match=/^(Resist|Silk|Paste)(A|B)\.gbr$/i.exec(l.name);
+    if(!match||l.fileFunction) continue;
+    infer(l,({resist:'Solder mask',silk:'Silkscreen',paste:'Paste'})[match[1].toLowerCase()],match[2].toUpperCase()==='A'?'Top':'Bottom');
+  }
+}
+
+function importArtwork(entries,sourceName,hasPrimary,drillOverrides) {
   const layers=[],warnings=[],job=new Map(),manifests=[];
   for(const e of entries.filter(e=>/\.gbrjob$/i.test(e.name))) {
     try {
@@ -45,7 +67,7 @@ function importArtwork(entries,sourceName,hasPrimary) {
     } catch { warnings.push('Could not read the Gerber job manifest'); }
   }
   const errors=[];
-  for(const e of entries) {
+  for(const [entryIndex,e] of entries.entries()) {
     const name=basename(e.name);
     if(!name||/\.(?:apr_lib|apr|pdf|drr|extrep|rep|ldp|rul|zip|tgz|tar|gbrjob)$/i.test(name)||e.data.subarray(0,400).includes(0)) continue;
     const text=decode(e.data);
@@ -53,10 +75,13 @@ function importArtwork(entries,sourceName,hasPrimary) {
     try {
       if(/%\s*(?:FS|MO|AD)|^G04[^\n]*\*|\.ger$|\.(?:gbr|pho|art|gtl|gbl|gto|gbo|gts|gbs|gtp|gbp|gko|gm1|gml|gp?\d+)$/im.test(text.slice(0,12000)+'\n'+name) &&
         !/^\s*M48\b/m.test(text)) layer=parseGerber(text,name,job.get(name.toLowerCase()));
-      else if(/^\s*M48\b|^\s*(?:INCH|METRIC)(?:,|$)|\.(?:drl|xln|exc|drd|tap)$/im.test(text.slice(0,12000)+'\n'+name)) layer=parseDrill(text,name);
+      else if(/^\s*M48\b|^\s*(?:INCH|METRIC)(?:,|$)|\.(?:drl|xln|exc|drd|tap)$/im.test(text.slice(0,12000)+'\n'+name)) {
+        layer=parseDrill(text,name,drillOverrides.get(entryIndex));
+      }
       else if(/\.(?:d356|ipc|net)$/i.test(name)||/^(?:317|327|367).{17,}X[+\- ]\d{6}Y[+\- ]\d{6}/m.test(text)) layer=parseNetlist(text,name);
     } catch(error) { errors.push(name+' — '+error.message); }
     if(layer) {
+      layer.entryIndex=entryIndex;
       const empty=layer.format==='Gerber'&&['Solder mask','Drill'].includes(layer.kind)&&layer.finished&&!layer.warnings.length;
       if(layer.features.length||empty&&layer.kind==='Solder mask') layers.push(layer);
       else if(!empty) warnings.push(name+' — no supported geometry found');
@@ -69,11 +94,12 @@ function importArtwork(entries,sourceName,hasPrimary) {
   }
   const format=layers.some(l=>l.format==='Gerber')?'Gerber':layers[0].format;
   const name=sourceName||basename(entries.find(e=>/\.gbrjob$/i.test(e.name))?.name||'').replace(/\.gbrjob$/i,'')||'Imported board';
+  const manifest=manifests.length===1?manifests[0]:undefined;
+  inferStack(layers,manifest?.GeneralSpecs?.LayerNumber);
   recoverGerberOutline(layers);
   layers.sort((a,b)=>rank(a)-rank(b)||a.name.localeCompare(b.name,undefined,{numeric:true}));
   const artwork=layers.filter(l=>l.kind!=='Netlist');
   const netlists=layers.filter(l=>l.kind==='Netlist');
-  const manifest=manifests.length===1?manifests[0]:undefined;
   const materials=Array.isArray(manifest?.MaterialStackup)?manifest.MaterialStackup:[];
   const rules=Array.isArray(manifest?.DesignRules)?manifest.DesignRules:[];
   const declaredCopperCount=manifest?.GeneralSpecs?.LayerNumber;

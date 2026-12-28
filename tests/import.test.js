@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import {parseGerber} from '../src/gerber.js';
 import {parseDrill,parseNetlist} from '../src/drill.js';
 import {importBoard} from '../src/importer.js';
+import {registration} from '../src/import-review.js';
 import {boardBounds} from '../src/model.js';
 import {layerThickness, materialInverted, profileBounds, profileRegion} from '../src/materials.js';
 import {Artwork} from '../src/artwork.js';
@@ -383,4 +384,54 @@ test('Standalone HTML embeds executable worker and authorizes the app by hash',a
   });
   assert.equal(imported.board.format,'Gerber',imported.error);
   assert.equal(imported.board.boards[0].summary.widths[0].width,.25);
+});
+
+test('numbered Allegro tool comments preserve metric and imperial sizes, repeats and plating',()=>{
+  const metric=parseDrill([';T06 Holesize 1. = 1.600000 Tolerance = +0.0/-0.0 NON_PLATED MM Quantity = 2',
+    '%','G90','T06','X-00048260Y00117500','R1X00001000Y00000000','M30'].join('\r\n'),'mechanical.drl');
+  assert.equal(metric.features.length,2);
+  assert.equal(metric.features[0].plating,'Non-plated');
+  assert.equal(metric.features[0].ap.w,1.6);
+  assert.equal(metric.features[1].x,-47.26);
+  assert.equal(metric.features[1].y,117.5);
+  assert.equal(metric.drillFormat.format,'5:3');
+  assert.ok(metric.warnings.every(w=>w.includes('inferred')));
+  const imperial=parseDrill(';T01 Holesize 1. = 24.000 PLATED MILS Quantity = 1\n%\nT01\nX00950Y00400\nM30','test.drl');
+  assert.equal(imperial.features[0].plating,'Plated');
+  assert.equal(imperial.features[0].ap.w,24*.0254);
+  assert.equal(imperial.features[0].x,.95*25.4);
+  assert.equal(imperial.drillFormat.format,'2:3');
+});
+
+test('drill interpretation overrides apply to individual entries and can be reset',async()=>{
+  const source='M48\n;FILE_FORMAT=2:4\nINCH,LZ\nT01C0.25\n%\nT01\nX010Y025\nM30';
+  const files=['first.drl','second.drl'].map(name=>new File([source],name));
+  const parsed=await importBoard(files,new Map([[1,{units:'mm',format:'3:3',zero:'L'}]]));
+  const [first,second]=parsed.boards[0].layers;
+  assert.equal(first.features[0].x,25.4);
+  assert.equal(second.features[0].x,.01);
+  assert.equal(second.features[0].ap.w,.25);
+  assert.equal(second.entryIndex,1);
+  assert.equal((await importBoard(files)).boards[0].layers[1].features[0].x,25.4);
+});
+
+test('registration compares eligible drill hits against pad centres with coordinate rounding',()=>{
+  const holes=parseDrill('M48\nMETRIC\nT01C0.3\n%\nT01\nX1.002Y2.0\nX1.1Y2.0\nM30','holes.drl');
+  const pads=parseGerber('%FSLAX33Y33*%\n%MOMM*%\n%ADD10C,1*%\nD10*\nX1000Y2000D03*M02*','pads.gtl');
+  assert.deepEqual(registration([holes,pads]).get(holes),{matched:1,total:2});
+  holes.features[1].plating='Non-plated';
+  assert.deepEqual(registration([holes,pads]).get(holes),{matched:1,total:1});
+});
+
+test('numbered Gerbers infer a reviewable stack only for contiguous unambiguous sets',async()=>{
+  const artwork='%FSLAX33Y33*%\n%MOMM*%\n%ADD10C,1*%\nD10*\nX1000Y2000D03*M02*';
+  const load=async names=>(await importBoard(names.map(n=>new File([artwork],n)))).boards[0].layers;
+  const layers=await load(['L3.gbr','L1.gbr','L2.gbr','ResistB.gbr','SilkA.gbr']);
+  assert.deepEqual(layers.map(l=>l.side),['Top','Inner','Bottom','Bottom','Top']);
+  assert.deepEqual(layers.slice(0,3).map(l=>l.copperNumber),[1,2,3]);
+  assert.ok(layers.every(l=>l.assignmentIssues.length));
+  assert.equal(layers[3].kind,'Solder mask');
+  for(const names of [['L1.gbr'],['L1.gbr','L3.gbr'],['L1.gbr','L2.gbr','L2.gbr'],['L1.gbr','L2.gbr','top.gtl']]) {
+    assert.ok((await load(names)).find(l=>l.name==='L1.gbr').assignmentUnassigned);
+  }
 });

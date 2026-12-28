@@ -284,7 +284,7 @@ export function parseIPC(source,name) {
       if(!components.has(side)) components.set(side,[]);
       components.get(side).push(flash(x,y,circle(.35),{component:ref,part:a(c,'part')||a(c,'packageRef')}),label(x+.3,y,ref,.8,{component:ref}));
     }
-    for(const [side,fs] of components) layers.push(sheet(side+' components','Components',side,fs,'IPC-2581',{assignmentSource:'IPC-2581 component records'}));
+    for(const [side,fs] of components) layers.push(sheet(side+' components','Components',side,fs,'IPC-2581',{placementRecords:true,assignmentSource:'IPC-2581 component records'}));
     if(layers.length) {
       const stackup=stackupFor(step);
       const rows=stackup?.rows.filter(row=>row.kind==='Copper')||[];

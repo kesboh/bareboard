@@ -4,16 +4,16 @@ Bareboard is an offline PCB manufacturing file viewer for **Windows and Linux**.
 
 You can also [open the standalone HTML viewer](#use-bareboard-in-a-browser) in a browser without installing the desktop app.
 
-**New in 1.1** · Select a net to inspect [impedance and skew](#signal-integrity) or model [DC power distribution](#dc-power-integrity). See the [changelog](CHANGELOG.md) for details.
+**New in 1.1.1** · Review layer assignments and drill alignment after import, inspect manufacturing measurements, switch to mils and compare entire board revisions. See the [changelog](CHANGELOG.md) for details.
 
-## Download Bareboard 1.1
+## Download the latest desktop release
 
 | Platform | Download | Also available |
 | --- | --- | --- |
-| **Windows x64** | [Download EXE](https://github.com/kesboh/bareboard/releases/download/v1.1/Bareboard.exe) | [ZIP with license notices](https://github.com/kesboh/bareboard/releases/download/v1.1/Bareboard-WebView2-win-x64.zip) |
-| **Linux x86-64** | [Download Flatpak](https://github.com/kesboh/bareboard/releases/download/v1.1/Bareboard-x86_64.flatpak) | [SHA-256 checksum](https://github.com/kesboh/bareboard/releases/download/v1.1/Bareboard-x86_64.flatpak.sha256) |
+| **Windows x64** | [Download EXE](https://github.com/kesboh/bareboard/releases/latest/download/Bareboard.exe) | [ZIP with license notices](https://github.com/kesboh/bareboard/releases/latest/download/Bareboard-WebView2-win-x64.zip) |
+| **Linux x86-64** | [Download Flatpak](https://github.com/kesboh/bareboard/releases/latest/download/Bareboard-x86_64.flatpak) | [SHA-256 checksum](https://github.com/kesboh/bareboard/releases/latest/download/Bareboard-x86_64.flatpak.sha256) |
 
-[View the 1.1 release on GitHub](https://github.com/kesboh/bareboard/releases/tag/v1.1)
+[View the latest release on GitHub](https://github.com/kesboh/bareboard/releases/latest)
 
 ### Windows
 
@@ -35,7 +35,7 @@ The first installation may download the GNOME runtime from Flathub. See the [Fla
 
 ## Use Bareboard in a browser
 
-Open [the standalone HTML file for 1.1](https://github.com/kesboh/bareboard/blob/v1.1/dist/index.html) on GitHub, choose **Download raw file**, then open the saved `index.html` in your browser. It works offline.
+Open [the standalone HTML file](dist/index.html) on GitHub, choose **Download raw file**, then open the saved `index.html` in your browser. It works offline.
 
 ## Open a board
 
@@ -47,7 +47,15 @@ Bareboard starts with the Atlas Controller demo. Choose **Open files** (`Ctrl+O`
 | ODB++ | Open a ZIP, TGZ or TAR archive. For an unpacked job, choose **Layer actions → Open ODB++ folder** and select the folder containing `matrix` and `steps`. |
 | IPC-2581 | Open the XML file or a ZIP containing it. |
 
-Review any import warnings and check layer assignments in **Layer stack**. Scroll to zoom, drag to pan and press `F` to fit the board.
+Scroll to zoom, drag to pan and press `F` to fit the board.
+
+### Review an import
+
+Choose **Board → Review import** to see the available artwork, import messages and layer assignments. Select a layer to correct its role, side or copper number. Bareboard can infer copper order from a consecutive sequence of filenames such as `L1.gbr` through `L8.gbr`. Verify the first and last layers and the inferred A/B sides before relying on them.
+
+For Excellon files, the review counts round drill centres within 0.005 mm of a flashed copper pad centre on a reachable layer. Known non-plated holes are excluded. A low count can also mean that pads were drawn with other primitives. Inspect the drill overlay before changing coordinates.
+
+Expand an Excellon filename to override units, coordinate digits or zero suppression for that file. For example, `2:4` means two integer and four fractional digits. Use **Reimport drills** to reopen the original files locally. This keeps manual layer assignments and resets measurements, view and electrical settings. Clear the digits and select **Automatic** for both menus to return to the file defaults.
 
 ## Selection
 
@@ -69,17 +77,26 @@ Component picking requires reference data. An identified feature takes priority 
 
 Open **Tools** in the inspector. Analysis uses the current board step, including hidden manufacturing layers. Snapping follows the visible layers.
 
+Use **mm**, **in** or **mil** in the status bar to switch the coordinate display, grid, scale bar, dimensions, manufacturing measurements, drill table, cross-section distances and revision offsets. One mil is 0.001 inch (0.0254 mm). Switching units preserves stored positions and results. Drill CSV files use millimetres. Stackup editing and electrical analysis retain their labelled engineering units.
+
 - **Measurements** (`M`) lets you measure between centres or edges, constrain a dimension horizontally or vertically, or find the minimum distance between features. Hold Alt to bypass snapping. Esc cancels an unfinished measurement. Completed dimensions can be removed individually and last until you change boards or steps.
 - **Components** and **Nets** let you search by reference, part number or net name. A component result zooms to its footprint. A net result opens in **Selection** at the current pan and zoom. Use **Fit net** to frame it. Use **Browse components** or **Browse nets** to return to your filtered results.
 - **Trace copper islands** in Nets lists all estimated islands. **Browse nets** after an island pick also builds this list. Island numbers follow discovery order and can change when the analysis restarts. The tracer links layers at identified plated holes within their span. Missing plating data, small gaps, slots and incomplete geometry can affect the result. Inferred names come from matching net metadata at pads, drills and test points.
   - Numbered IPC-D-356 test points name copper only on the matching layer. Check inner layer numbers and the board's copper count if artwork is missing. For unnumbered bottom copper, Bareboard uses the declared copper count or estimates it from the loaded stack. Points with A00 or no access code can match multiple layers.
 - **Drill table** groups holes and slots by size, type, plating and span. Isolate holes, colour by diameter or step through individual hits. **Export CSV** saves the selected group or the filtered list, with locations in mm.
-- **Manufacturing checks** flag narrow traces, small holes, tight hole spacing, thin concentric rings, copper near the board edge and narrow mask webs. They also flag missing artwork and possible drill misalignment. Set limits in mm for your fabricator, or enter zero to disable a limit. Results list up to 1,000 locations per finding type. This screening cannot verify production readiness. For example, filled copper regions do not provide drawn trace widths.
+- Open **Manufacturing measurements** to measure the board automatically. Choose **Board minima**, **All layer minima** or a single dimension. Select a result to isolate its layers and zoom to one location where that minimum occurs. **Restore layers** or leaving the panel restores visibility.
+  - Drawn trace width comes from positive strokes. Filled regions contribute to gaps and edge distances, but have no drawn trace width. Copper gaps and mask webs are measured between separate areas of copper or separate mask openings on the same layer. This excludes gaps within one continuous shape and does not determine electrical connectivity.
+  - Hole diameter and slot width use the finished dimension when available, followed by nominal and tool sizes. Hole spacing is edge to edge and includes slots. Pad ring measures the remaining radial distance from a round drill wall to the nearest edge of its associated circular or rectangular pad flash. A negative value means the hole extends past that edge. Hole-to-copper distance covers round holes centred outside copper and includes non-plated holes overlapping copper at zero.
+  - Edge distances require a closed outline. Curves use polygon approximations with a 0.002 mm target tolerance. Inspect very small gaps in the original artwork. Partial results can change as additional layers finish.
 - **Cross-section** takes a line between two points or a cut through a selected hole. Horizontal distances follow the cut. Vertical spacing is schematic. Layer names, reported thicknesses and drill spans depend on the source data.
-- **Compare revisions** opens a separate file set or folder as B. Verify the suggested layer pairing and X/Y translation before comparing. There is no automatic rotation or mirroring. Green shows additions, red shows removals and grey shows unchanged artwork. Step through changes, switch A/B or flicker between revisions. Geometric comparison excludes text and approximates curves with a 0.002 mm target tolerance. Quick raster compares pixels at 1,800 pixels on the longer axis. Small changes may be missed. Drill moves within 1 mm are inferred from nearby unmatched hits.
+- **Compare revisions** opens a separate file set or folder as revision B. Select the B step and choose **Compare board** to compare the current step with B, including hidden artwork. The summary separates changed, added, removed, unchanged and unavailable layers. Select a row to inspect its overlay, flicker between revisions or step through individual differences. **Board summary** returns to the results without running the full comparison again.
+  - Verify the alignment before interpreting differences. Auto alignment looks for a matching drill pattern at quarter turns and keeps the original orientation if the evidence is ambiguous. It falls back to profile corners or artwork bounds for translation. Choose **B rotation** to force a counterclockwise quarter turn, then adjust X and Y in the selected display unit.
+  - Expand **Layer matches** to review or correct pairings, restore automatic matches, or use **Compare layer**. Reassigning a B layer leaves its former partner unmatched. A unique layer name can match even if its classification changed.
+  - **Geometric** compares vector regions with a 0.002 mm curve tolerance and excludes text. **Quick raster** compares rendered coverage at 1,800 pixels on the longer axis. Its cells can miss fine differences. Colour and visibility settings do not affect the comparison.
+  - The comparison also reports changes in drill plating, size and layer span. Moves are inferred from nearby hits within 1 mm. When both revisions supply records, review component placement and part changes, pin net assignments and stackup properties. Pin comparisons use imported net names and cannot establish physical connectivity. Stackup rows are compared in order.
 - **Export image** renders visible artwork or one layer to PNG at a requested pixel width or DPI. Choose the board or current view, background, grid, scale and dimensions. Images are limited to 64 megapixels and 16,384 pixels per side. Use **Copy image** when clipboard access is available. The Linux Flatpak saves PNG and CSV exports to Downloads.
 
-Polygon analysis runs on demand in a separate worker and can be cancelled. Curves and compound geometry are approximated for analysis. The viewer and PNG export render from the original artwork. The viewer includes Clipper and JSBN. See the [Boost license](LICENSE-Boost.txt) and [JSBN notice](LICENSE-JSBN.txt).
+Polygon analysis runs on demand in background workers and can be cancelled. Manufacturing measurements distribute larger jobs across up to four workers, depending on the artwork and available CPU cores. Workers use embedded WebAssembly for stroke expansion, polygon clipping and distance searches on large layers. They fall back to JavaScript if needed. Each layer shares one spatial index across gap, outline and drill queries. Curves and compound geometry are approximated for analysis. The viewer and PNG export render from the original artwork. The viewer includes Clipper and JSBN. See the [Boost license](LICENSE-Boost.txt) and [JSBN notice](LICENSE-JSBN.txt).
 
 ## Signal integrity
 
@@ -229,6 +246,14 @@ Run `node scripts/check-pairs.mjs` with the example files installed to check rec
 Run `node scripts/bench-signals.mjs` on the demo, or pass a board and a signal name, for example `node scripts/bench-signals.mjs examples/ODB++/allegro-parallella-meta-carrier.zip CLK_P1`. It times indexing, the first route and group analysis, and the median of seven repeated checks, excluding import, worker messaging and rendering. The desktop parity harness and Windows smoke test share [the same signal controls probe](scripts/smoke-signals.js).
 
 Run `node scripts/bench-connectivity.mjs` for median timings over three runs on synthetic two-layer pad arrays. It measures the first pick, repeat picks and total time through listing all islands in the analysis engine. It excludes file import, worker messaging and the UI.
+
+Run `node scripts/bench-manufacturing.mjs examples/ODB++/designodb-rigidflex.tgz` to time manufacturing measurements on the initial board step. Omit the path for the demo. The JSON report includes elapsed time, worker count, job timings, WebAssembly use and measured minima in mm. Timing includes worker startup and messaging and excludes import and rendering. Parallel job times overlap. Use `--workers=1` for serial processing, `--js` to disable WebAssembly, or both for the JavaScript baseline.
+
+Add `--profile` to report time spent on setup, drills, feature preparation, polygon construction, indexing and distance searches. Each stage totals the elapsed milliseconds across workers. Node versions with `process.threadCpuUsage` also report worker CPU milliseconds. The stage totals exclude worker startup and message transfers. Compare `totalMs` for elapsed time including these costs.
+
+The [WebAssembly clipping module](src/clipper-wasm.js) includes the MIT notice for `js-angusj-clipper`. Run `npm run build:clipper` after updating that dependency, then rebuild the HTML. The generator adapts the bindings to the viewer’s offline content security policy.
+
+The [edge index and distance search](rust/measurements.rs) use the same Rust toolchain and WebAssembly target as the signal solver. After changes, run `npm run build:measurements` and `npm run build` to regenerate [the embedded module](src/measurements-wasm.js) and standalone HTML. Normal builds use the checked-in module.
 
 `npm run bench` renders a synthetic IPC-2581 board with 1,000 identical pads. Pass file or directory paths to measure your own boards. Use `--loose` to skip subdirectories and archives inside a Gerber directory.
 

@@ -1,11 +1,22 @@
 import {circle, diagnostics, flash, layerType, sheet, stroke} from './model.js';
 
-export function parseDrill(source,name) {
+export function parseDrill(source,name,override={}) {
   const messages=diagnostics(), warn=messages.warn, tools=new Map(), features=[];
   let unit=25.4, digits=[2,4], zero='L', tool, current=[0,0], mode=5, relative=false, down=false;
   let explicitFormat=false, explicitUnits=false;
   let plating=/npth|non.?plated/i.test(name)?'Non-plated':/pth|plated/i.test(name)?'Plated':undefined;
   const legacyTools=new Map();
+  // Allegro can describe numbered tools only in comments. The Holesize
+  // ordinal can differ from the actual T number, especially for NPTH.
+  const headerUnits=new Set();
+  for(const [,id,size,type,units,count] of source.matchAll(/^;\s*T(\d+)\s+Holesize\s+\d+\.?\s*=\s*([\d.]+).*?\b(NON[_ -]?PLATED|PLATED)\s+(MILS|MM)\b(?:\s+Quantity\s*=\s*(\d+))?/gim)) {
+    const metric=units.toUpperCase()==='MM';
+    headerUnits.add(metric?1:25.4);
+    if(+size>0) legacyTools.set(+id,{width:+size*(metric?1:.0254),
+      plating:type.toUpperCase()==='PLATED'?'Plated':'Non-plated',count:count===undefined?undefined:+count});
+  }
+  const numbered=legacyTools.size>0;
+  if(headerUnits.size===1) unit=[...headerUnits][0];
   const legacyGroups=/^\s*M00\s*$/mi.test(source)&&
     !/^\s*T\d+/mi.test(source);
   if(legacyGroups) {
@@ -14,7 +25,14 @@ export function parseDrill(source,name) {
         plating:type.toUpperCase()==='PLATED'?'Plated':'Non-plated',count:count===undefined?undefined:+count});
     }
   }
-  const toolOrder=[...legacyTools.keys()];
+  const toolOrder=legacyGroups?[...legacyTools.keys()]:[];
+  for(const [id,definition] of legacyTools) tools.set(id,definition);
+  function applyOverrides() {
+    if(override.units) unit=override.units==='mm'?1:25.4;
+    if(override.format) {digits=override.format.split(':').map(Number);explicitFormat=true;}
+    if(override.zero) zero=override.zero;
+  }
+  applyOverrides();
   const groupCounts=new Map();
   let groupIndex=0, checkedFormat=false;
   function implicitFormat(line) {
@@ -23,7 +41,7 @@ export function parseDrill(source,name) {
     if(!coordinate) return;
     const size=coordinate[1].replace(/^[+-]/,'').length;
     if(coordinate[2].replace(/^[+-]/,'').length!==size) return;
-    const whole=unit===25.4?2:3;
+    const whole=unit===25.4?2:numbered&&size===8?5:3;
     digits=[whole,size-whole];
     explicitFormat=true;
     warn('Drill coordinate format inferred as '+digits.join(':')+' from fixed-width fields. Verify hole alignment.');
@@ -43,11 +61,10 @@ export function parseDrill(source,name) {
   for (const raw of source.split(/\r?\n/)) {
     const line=raw.trim().toUpperCase();
     let m;
-    if ((m=/FILE_FORMAT\s*=\s*(\d)\s*:\s*(\d)/.exec(line))) { digits=[+m[1],+m[2]]; explicitFormat=true; }
+    if (!override.format&&(m=/FILE_FORMAT\s*=\s*(\d)\s*:\s*(\d)/.exec(line))) { digits=[+m[1],+m[2]]; explicitFormat=true; }
     if ((m=/^;\s*TYPE\s*=\s*(NON[_ -]?PLATED|PLATED)\b/.exec(line))) plating=m[1]==='PLATED'?'Plated':'Non-plated';
     if (!line || line.startsWith(';')) continue;
     if(line==='%'&&toolOrder.length) {
-      for(const [id,definition] of legacyTools) tools.set(id,definition);
       tool=toolOrder[groupIndex];
       continue;
     }
@@ -57,11 +74,12 @@ export function parseDrill(source,name) {
       if (m[3]) { digits=[m[3].length,m[4].length]; explicitFormat=true; }
       // Excellon LZ/TZ describe the zeros retained in the file.
       zero=m[2]==='LZ'?'T':'L';
+      applyOverrides();
       continue;
     }
     if ((m=/^T(\d+)(?:[^C]*C([\d.]+))?/.exec(line))) {
       tool=+m[1];
-      if (m[2]) tools.set(tool,{width:+m[2]*unit,plating});
+      if (m[2]) tools.set(tool,{width:+m[2]*unit,plating:plating??legacyTools.get(tool)?.plating});
       if (!/[XY]/.test(line)) continue;
     }
     if (line==='M00'&&toolOrder.length) { tool=toolOrder[++groupIndex];continue; }
@@ -71,7 +89,7 @@ export function parseDrill(source,name) {
     if (/^G9[01]/.test(line)) relative=line.startsWith('G91');
     if (/^ICI,(ON|OFF)/.test(line)) { relative=line.endsWith('ON'); continue; }
     if ((m=/^G0?([01235])(?!\d)/.exec(line))) mode=+m[1];
-    if(toolOrder.length&&!explicitFormat&&!checkedFormat&&/^[XY]/.test(line)) {
+    if(legacyTools.size&&!explicitFormat&&!checkedFormat&&/^[XY]/.test(line)) {
       checkedFormat=true;
       implicitFormat(line);
     }
@@ -105,18 +123,20 @@ export function parseDrill(source,name) {
     } else if (!w && mode!==0) warn('Coordinate references an undefined drill tool');
     current=next;
   }
-  if(toolOrder.length) {
+  if(legacyTools.size) {
     for(const f of features) groupCounts.set(f.tool,(groupCounts.get(f.tool)||0)+1);
     for(const [id,{count}] of legacyTools) {
       if(count!==undefined&&count!==(groupCounts.get('T'+id)||0)) warn('Drill group T'+id+' count differs from its header');
     }
   }
-  if (!explicitUnits) warn('Drill units missing. Assuming inches.');
+  if (!explicitUnits&&!override.units) warn(headerUnits.size===1?
+    'Drill units inferred from tool sizes. Verify hole alignment.':'Drill units missing. Assuming inches.');
   const edgeRout=/board[_. -]*edge[_. -]*rout(?:e|ing)?\.[^.]+$/i.test(name)&&
     features.length>0&&features.every(f=>f.type==='stroke')&&/^\s*M15\b/m.test(source)&&/^\s*M1[67]\b/m.test(source);
   return sheet(name,edgeRout?'Outline':'Drill',layerType(name).side,features,'Excellon',{
     assignmentSource:edgeRout?'Excellon route and filename':'Excellon records',assignmentSideSource:'Filename',
-    warnings:messages.list(),toolCount:tools.size,toolpath:edgeRout
+    warnings:messages.list(),toolCount:tools.size,toolpath:edgeRout,
+    drillFormat:{units:unit===1?'mm':'in',format:digits.join(':'),zero,override}
   });
 }
 

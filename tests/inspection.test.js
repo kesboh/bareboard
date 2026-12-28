@@ -13,7 +13,7 @@ import {exportCamera,density,exportPng} from '../src/export.js';
 import {parseODB} from '../src/odb.js';
 
 globalThis.ClipperLib=Clip;
-const {checkBoard,section,comparePlots,connectivity,rules}=await import('../src/analysis.js');
+const {measureBoard,section,comparePlots,connectivity}=await import('../src/analysis.js');
 const {insidePlot,plot}=await import('../src/plots.js');
 const layer=(features,side='Top',kind='Copper')=>({...sheet(side+' '+kind,kind,side,features,'Gerber'),visible:true,opacity:1});
 const hole=(x,y,d=.4,plating='Plated')=>flash(x,y,circle(d),{plating});
@@ -155,22 +155,84 @@ test('a non-plated hole can sever a drawn trace',()=>{
   assert.equal(connectivity({layers:[top,drills([hole(4,2,.7,'Non-plated')])],profile}).length,2);
 });
 
-test('unit conversion roundoff at the configured minimum does not trigger a finding',()=>{
-  const top=layer([stroke([[1,2],[8,2]],.1-1e-12)]);
-  const mask=layer([pad(5,5),pad(7.1,5)],'Top','Solder mask');
-  assert.equal(checkBoard({layers:[top,mask,drills([hole(3,4,.2-1e-12)])],profile}).total,0);
-});
-
-test('sanity checks report undersized features, missing layers and adjacent openings',()=>{
+test('manufacturing returns measured dimensions and locations without fabrication limits',()=>{
   const top=layer([stroke([[.05,2],[.05,3]],.08),pad(2,5,.2)]);
   const mask=layer([pad(5,5),pad(7.05,5)],'Top','Solder mask');
   const d=drills([hole(2,5,.15),hole(2.3,5,.2)]);
-  const {findings}=checkBoard({layers:[top,mask,d],profile,declared:2});
-  for(const name of ['Small concentric ring','Small hole or slot','Narrow drawn trace','Drill spacing','Thin mask web','Copper inside edge margin','Missing copper artwork']) {
-    assert.ok(findings.some(r=>r.name===name),name);
+  const {results,notes}=measureBoard({layers:[top,mask,d],profile,declared:2});
+  assert.ok(notes.includes('Copper stack incomplete.'));
+  for(const [name,expected] of Object.entries({'Pad ring':.025,'Hole diameter':.15,'Drawn trace':.08,
+    'Hole spacing':.125,'Mask web':.05,'Copper to edge':.01,'Hole to copper':.1})) {
+    const measurement=results.find(r=>r.name===name);
+    assert.ok(measurement?.bounds.every(Number.isFinite),name);
+    assert.ok(Math.abs(measurement.value-expected)<.002,name+' '+measurement.value);
   }
-  const zero=Object.fromEntries(Object.keys(rules).map(k=>[k,0]));
-  assert.equal(checkBoard({layers:[top,mask,d],profile,limits:zero}).total,0);
+});
+
+test('copper gaps use separate resolved regions including cutouts, hidden layers and negative planes',()=>{
+  const top=layer([pad(4,4),pad(6.05,4)]);
+  const bottom={...layer([pad(5,5,4),{...pad(5,5,2),clear:true},pad(5,5,1)],'Bottom'),visible:false};
+  const negative={...layer([pad(5,5,4),{...pad(5,5,2),clear:true}],'Inner'),negative:true};
+  const {results}=measureBoard({layers:[top,bottom,negative],profile});
+  const gaps=results.filter(r=>r.name==='Copper gap');
+  assert.equal(gaps.length,3);
+  for(const gap of gaps) {
+    assert.ok(Math.abs(gap.value-[.05,.5,1][gap.index])<.003);
+    assert.equal(distance(...gap.pair),gap.value);
+  }
+  const joined=layer([pad(4,4),pad(5,4)]);
+  assert.ok(!measureBoard({layers:[joined]}).results.some(r=>r.name==='Copper gap'));
+  assert.ok(measureBoard({layers:[negative]}).notes.some(n=>n.includes('needs a closed outline')));
+});
+
+test('pad ring uses nearest pad centre, offset, rotation and reached layers',()=>{
+  const top=layer([flash(4,4,rectangle(2,1),{angle:90}),pad(4.85,4,1)]);
+  const bottom=layer([pad(4.4,4,.6)],'Bottom');
+  const d={...drills([hole(4.4,4,.4)]),span:'Top'};
+  const {results}=measureBoard({layers:[top,bottom,d],profile});
+  const rings=results.filter(r=>r.name==='Pad ring');
+  assert.equal(rings.length,1);
+  assert.ok(Math.abs(rings[0].value+.1)<1e-8);
+  assert.equal(rings[0].related,2);
+});
+
+test('large films merge across batches and preserve holes and clear polarity',()=>{
+  // The grid is one large island with many cutouts. A small island inside
+  // a cutout and two other pads exercise both directions of the gap search.
+  const grid=[];
+  for(let i=0;i<=24;i++) {
+    for(let j=0;j<24;j++) {
+      grid.push(flash(1.5+j,i+1,rectangle(1.1,.2)));
+      grid.push(flash(1+i,j+1.5,rectangle(.2,1.1)));
+    }
+  }
+  const area=region([[[0,0],[32,0],[32,27],[0,27]]]);
+  const top=layer([...grid,pad(12.5,12.5,.4),pad(28,2,1),pad(29.15,2,1)]);
+  const gap=()=>measureBoard({layers:[top],profile:area}).results.find(r=>r.name==='Copper gap');
+  assert.ok(Math.abs(gap().value-.15)<1e-8);
+  top.features.push({...pad(29.15,2,1.2),clear:true});
+  assert.ok(Math.abs(gap().value-.2)<1e-8);
+  top.features.push(pad(29.05,2,1));
+  assert.ok(Math.abs(gap().value-.05)<1e-8);
+});
+
+test('batched negative planes and masks respect the layer profile and keep nested islands',()=>{
+  const features=Array.from({length:500},(_,i)=>flash(1+i%25,1+Math.floor(i/25),rectangle(.8)));
+  const area=region([[[0,0],[26,0],[26,21],[0,21]]]);
+  const mask={...layer(features,'Top','Solder mask'),layerProfile:area};
+  const plane={...layer(features,'Inner'),layerProfile:area,negative:true};
+  const {results}=measureBoard({layers:[mask,plane]});
+  assert.ok(Math.abs(results.find(r=>r.name==='Mask web').value-.2)<1e-8);
+  assert.ok(!results.some(r=>r.name==='Copper gap'));
+});
+
+test('drill minima preserve converted dimensions, slots and zero spacing without a pass/fail cutoff',()=>{
+  const d=drills([hole(3,4,.199898),hole(3,4,.2),stroke([[1,2],[3,2]],.32)]);
+  const {results}=measureBoard({layers:[d]});
+  const value=name=>results.find(r=>r.name===name).value;
+  assert.equal(value('Hole diameter'),.199898);
+  assert.equal(value('Hole spacing'),0);
+  assert.equal(value('Slot width'),.32);
 });
 
 test('section through a via cuts only the drill span and preserves plane clearances',()=>{
@@ -242,6 +304,8 @@ test('offline analysis worker handles vector and raster differences without chan
   const scope={navigator:{userAgent:'Chrome',appName:'Netscape'},OffscreenCanvas,Path2D,postMessage:m=>messages.push(m)};
   scope.self=scope;vm.runInNewContext(source,scope);
   const a=layer([pad(1,1)]),b=layer([pad(4,4)]);
+  scope.onmessage({data:{task:'manufacturing',layers:[a,b],profile}});
+  assert.ok(messages.pop().result.results.some(r=>r.name==='Copper to edge'));
   for(const task of ['geometry','raster']) {
     scope.onmessage({data:{task,a,b,profileA:profile,profileB:profile,shift:[0,0]}});
     const {result,error}=messages.pop();

@@ -201,7 +201,7 @@ export function parseODB(entries,root) {
         fs.push(part,label(x*factor+.4,y*factor,ref,.85,{angle:-a,component:ref}));
       }
       if(fs.length) step.layers.push(sheet(layer,'Components',layer.includes('bot')?'Bottom':'Top',fs,'ODB++',{
-        order:metadata.get(layer)?.order,source:path,assignmentSource:'ODB++ component records',assignmentSideSource:'Layer name'
+        order:metadata.get(layer)?.order,source:path,placementRecords:true,assignmentSource:'ODB++ component records',assignmentSideSource:'Layer name'
       }));
     } else {
       const definition=metadata.get(layer)||{};
